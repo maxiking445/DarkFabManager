@@ -5,8 +5,8 @@ const assert = require('node:assert/strict')
 async function test() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
   try {
-    const entries = Array.from({length: 50}, (_, id) => ({id, key: String(id), name: 'Entry ' + id}))
-    for (const [width, height] of [[1280,800], [320,568]]) {
+    const entries = Array.from({length: 50}, (_, id) => ({id, roles: [], key: String(id), name: 'Entry ' + id}))
+    for (const [width, height] of [[1280,800], [320,568], [568,320]]) {
       const page = await browser.newPage({viewport: {width, height}})
       page.setDefaultTimeout(4000)
       await page.route("https://fonts.googleapis.com/**", route => route.abort())
