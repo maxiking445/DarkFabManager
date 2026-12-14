@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "DarkFab",
+  "definition": {
+    "purpose": "",
+    "audience": "",
+    "behavior": "",
+    "scope": "",
+    "boundaries": "",
+    "languages": "",
+    "frameworks": "",
+    "runtime": "",
+    "packageManager": "",
+    "database": "",
+    "architecture": "",
+    "conventions": "",
+    "installCommand": "",
+    "startCommand": "",
+    "buildCommand": "",
+    "testCommand": "",
+    "testEnvironment": "",
+    "qualityRules": "",
+    "requiredChecks": [],
+    "workerLimit": 2,
+    "mergeMethod": "squash",
+    "codeReview": false,
+    "notes": ""
+  }
+}
