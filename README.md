@@ -4,13 +4,13 @@ DarkFabManager is a local, single-user development manager. The UI is in English
 
 ## Start with Docker
 
-Requirements: Docker Compose, a local Git repository with an `origin` remote, and an existing GitHub repository. Set `PROJECTS_DIR` to the parent directory containing your repositories:
+Requirements: Docker Compose and an existing GitHub repository accessible to the GitHub CLI in the container.
 
 ```sh
-PROJECTS_DIR=/absolute/path/to/projects docker compose up --build
+docker compose up --build
 ```
 
-Open <http://127.0.0.1:3000>. In the project wizard, use the path visible **inside the container**, such as `/projects/my-app`, and enter the GitHub repository as `owner/name`. Docker publishes the UI to the host's loopback interface only. SQLite and worktrees are kept in `./data`.
+Open <http://127.0.0.1:3000>. Select a GitHub repository in the project wizard. DarkFab clones it automatically into `./data/repos/<owner>/<name>` and uses separate ticket worktrees under `./data/worktrees`. It fetches and fast-forwards the target branch before an agent run. No host project repository is mounted or modified. SQLite, checkouts, and worktrees are kept in `./data`.
 
 The image includes Git, GitHub CLI, Codex CLI and Claude Code CLI. Use **Agents & roles → Sign in** for each provider; CLI credentials persist in `./data/home` inside the Docker volume. Login starts the provider's browser or device flow and shows its instructions in the UI. For Ollama, Compose points to `host.docker.internal:11434`; configure Ollama to accept connections from Docker. The app does not automatically use paid API credentials.
 
@@ -24,7 +24,7 @@ npm run build
 npm start
 ```
 
-The app listens on `127.0.0.1:3000` by default. `npm run dev` starts the API and Vite development server; open the Vite URL. Set `DATA_DIR` for persistent data and `PROJECT_ROOT` to restrict project paths. The Docker configuration uses `/projects` as that root. `HOST` and `PORT` control the bind address.
+The app listens on `127.0.0.1:3000` by default. `npm run dev` starts the API and Vite development server; open the Vite URL. Set `DATA_DIR` for persistent data and `PROJECT_ROOT` to restrict project paths. The Docker configuration uses `/data/repos` as that root. `HOST` and `PORT` control the bind address.
 
 Run `npm test` for API, persistence and a complete simulated workflow using local Git and fake provider/GitHub CLIs. Run `npm run build` for TypeScript and frontend checks.
 

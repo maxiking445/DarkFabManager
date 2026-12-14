@@ -6,6 +6,7 @@ import { row, rows, run, json, parse, transaction, defaults, importProjectTicket
 import { availability } from './agents.ts';
 import { tick, recover, cancel, listeners, preview } from './engine.ts';
 import { command } from './process.ts';
+import { ensureManagedClone, managedRepoPath } from './repositories.ts';
 import { setupMcp } from './mcp-setup.ts';
 import { startLogin, loginStatus } from './auth.ts';
 import { z } from 'zod';
@@ -18,13 +19,13 @@ function ticket(id:number) { return row('SELECT * FROM tickets WHERE id=?',id); 
 function settings() { return Object.fromEntries(rows('SELECT * FROM settings').map(x=>[x.key,parse(x.value,x.value)])); }
 function body(req:any) { return req.body as any||{}; }
 function allowedPath(path:string) { const root=resolve(process.env.PROJECT_ROOT||'/'); const value=resolve(path); return root==='/'||value===root||value.startsWith(root+'/'); }
-const projectSchema=z.object({name:z.string().trim().min(1),repo_path:z.string().trim().min(1),github_repo:z.string().optional(),target_branch:z.string().optional(),definition:z.record(z.string(),z.unknown()).optional()});
+const projectSchema=z.object({name:z.string().trim().min(1),repo_path:z.string().optional(),github_repo:z.string().optional(),target_branch:z.string().optional(),definition:z.record(z.string(),z.unknown()).optional()});
 const ticketSchema=z.object({project_id:z.number().int().positive().optional(),title:z.string().trim().min(1),description:z.string().optional(),acceptance:z.string().optional(),instructions:z.string().optional(),test_instructions:z.string().optional(),ticket_type:z.enum(['story','bugfix','feature']).optional(),desired_behavior:z.string().trim().min(1),unacceptable_behavior:z.string().trim().min(1),agent_assignments:z.record(z.string(),z.number().int().nonnegative()).optional(),review_agents:z.array(z.number().int().positive()).optional(),required_capabilities:z.record(z.string(),z.array(z.string().trim().min(1))).optional(),priority:z.number().int().min(1).max(4).optional(),role_models:z.record(z.string(),z.unknown()).optional(),check_config:z.record(z.string(),z.unknown()).optional()});
 app.get('/api/health',async()=>({ok:true}));
 app.get('/api/state',async()=>({projects:rows('SELECT * FROM projects ORDER BY id DESC').map(p=>({...p,definition:parse(p.definition,{})})),tickets:rows('SELECT * FROM tickets ORDER BY priority,id').map(t=>({...t,role_models:parse(t.role_models,{}),agent_assignments:parse(t.agent_assignments,{}),review_agents:parse(t.review_agents,'[]'),required_capabilities:parse(t.required_capabilities,{})})),settings:settings(),roles:rows('SELECT * FROM role_profiles'),roleCatalog:rows('SELECT * FROM role_catalog ORDER BY key'),agents:rows('SELECT * FROM agent_profiles ORDER BY id').map(a=>({...a,roles:parse(a.roles||'[]',a.role?[a.role]:[]),enabled:Boolean(a.enabled),permissions:parse(a.permissions,{})})),jobs:rows('SELECT * FROM scheduled_jobs ORDER BY id'),runs:rows('SELECT * FROM runs ORDER BY id DESC LIMIT 100').map(r=>({...r,snapshot:parse(r.snapshot,{}),result:parse(r.result,{})}))}));
 app.get('/api/providers',async()=>availability());
-app.get('/api/github/repos',async(_req:any,reply)=>{try{const result=await command('gh',['repo','list','--limit','200','--json','nameWithOwner,isPrivate,description'],process.cwd(),30000);if(result.code)return bad(reply,result.stderr||'GitHub login required',401);return JSON.parse(result.stdout).map((x:any)=>({...x,localPath:join(process.env.PROJECT_ROOT||process.cwd(),'projects',x.nameWithOwner.split('/').at(-1))}));}catch(e){return bad(reply,String(e),401)}});
-app.post('/api/github/clone',async(req:any,reply)=>{const repo=String(body(req).repo||''),name=String(body(req).name||repo.split('/').at(-1)||'repository').replace(/[^a-zA-Z0-9._-]/g,'-');if(!/^[^/]+\/[^/]+$/.test(repo))return bad(reply,'A repository in owner/name format is required');const path=resolve(process.env.PROJECT_ROOT||process.cwd(),'projects',name);if(existsSync(join(path,'.git')))return {path};mkdirSync(resolve(path,'..'),{recursive:true});const result=await command('gh',['repo','clone',repo,path],process.cwd(),120000);if(result.code)return bad(reply,result.stderr||result.stdout);return {path,repo};});
+app.get('/api/github/repos',async(_req:any,reply)=>{try{const result=await command('gh',['repo','list','--limit','200','--json','nameWithOwner,isPrivate,description'],process.cwd(),30000);if(result.code)return bad(reply,result.stderr||'GitHub login required',401);return JSON.parse(result.stdout).map((x:any)=>({...x,localPath:managedRepoPath(x.nameWithOwner)}));}catch(e){return bad(reply,String(e),401)}});
+app.post('/api/github/clone',async(req:any,reply)=>{try{const repo=String(body(req).repo||'');return {path:await ensureManagedClone(repo),repo}}catch(e){return bad(reply,String(e),502)}});
 app.post('/api/login/:provider',async(req:any,reply)=>{try{return {id:startLogin(String(req.params.provider))}}catch(e){return bad(reply,String(e))}});
 app.get('/api/login/:id',async(req:any,reply)=>loginStatus(String(req.params.id))||bad(reply,'Login session not found',404));
 app.get('/api/inspect',async(req:any,reply)=>{
@@ -86,20 +87,24 @@ app.get('/api/projects/:id/issues',async(req:any,reply)=>{const p=row('SELECT * 
 app.post('/api/projects/:id/import-issues',async(req:any,reply)=>{const p=row('SELECT * FROM projects WHERE id=?',params(req));if(!p?.github_repo)return bad(reply,'Project has no GitHub repository');try{const result=await command('gh',['issue','list','--repo',p.github_repo,'--state','open','--limit','200','--json','number,title,body,url'],p.repo_path,30000);if(result.code)return bad(reply,result.stderr||'Could not read GitHub issues',502);const issues=JSON.parse(result.stdout),writer=row("SELECT id FROM agent_profiles WHERE role='writer' ORDER BY id LIMIT 1"),created=[];for(const issue of issues){if(row('SELECT 1 FROM tickets WHERE project_id=? AND title=?',p.id,issue.title))continue;const id=run('INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,agent_assignments,status) VALUES (?,?,?,?,?,?,?,?,?)',p.id,issue.title,issue.body||'',`Resolve the behavior described by GitHub issue #${issue.number}.`,'Do not regress unrelated behavior.',`Issue: ${issue.url}`,'Story Writer: check for duplicates, normalize the story and preserve the original issue context.',json(writer?{clarify:writer.id}:{}),'draft').lastInsertRowid;created.push(Number(id));}return {created,found:issues.length,role:writer?'writer':'default'};}catch(e){return bad(reply,String(e),502)}});
 app.post('/api/projects',async(req:any,reply)=>{
   const parsed=projectSchema.safeParse(body(req)); if(!parsed.success) return bad(reply,'Invalid project fields'); const b=parsed.data;
-  if(!allowedPath(b.repo_path)) return bad(reply,'Repository path is outside PROJECT_ROOT');
-  const saved=join(resolve(b.repo_path),'.darkfab','project.json');
+  let path:string;
+  if(b.github_repo) { try { path=await ensureManagedClone(b.github_repo); } catch(e) { return bad(reply,String(e),502); } }
+  else { if(!b.repo_path||!allowedPath(b.repo_path)||!existsSync(join(b.repo_path,'.git')))return bad(reply,'A local Git repository under PROJECT_ROOT is required');path=resolve(b.repo_path); }
+  const saved=join(path,'.darkfab','project.json');
   const savedDefinition=existsSync(saved)?parse<any>(readFileSync(saved,'utf8'),{}).definition||{}:{};
   const definition=Object.keys(b.definition||{}).length?b.definition:savedDefinition;
-  const id=run('INSERT INTO projects(name,definition,repo_path,github_repo,target_branch) VALUES (?,?,?,?,?)',b.name.trim(),json(definition||{}),resolve(b.repo_path),b.github_repo||'',b.target_branch||'main').lastInsertRowid;
+  const id=run('INSERT INTO projects(name,definition,repo_path,github_repo,target_branch) VALUES (?,?,?,?,?)',b.name.trim(),json(definition||{}),path,b.github_repo||'',b.target_branch||'main').lastInsertRowid;
   return reply.code(201).send({id:Number(id),imported:importProjectTickets(Number(id))});
 });
 app.put('/api/projects/:id',async(req:any,reply)=>{
   const parsed=projectSchema.safeParse(body(req)),id=params(req); if(!parsed.success) return bad(reply,'Invalid project fields'); const b=parsed.data; if(!row('SELECT 1 FROM projects WHERE id=?',id)) return bad(reply,'Project not found',404);
-  if(!b.name?.trim()||!b.repo_path?.trim()||!allowedPath(b.repo_path)) return bad(reply,'Invalid project fields');
+  let path:string;
+  if(b.github_repo) { try { path=await ensureManagedClone(b.github_repo); } catch(e) { return bad(reply,String(e),502); } }
+  else { if(!b.repo_path||!allowedPath(b.repo_path)||!existsSync(join(b.repo_path,'.git')))return bad(reply,'A local Git repository under PROJECT_ROOT is required');path=resolve(b.repo_path); }
   const previous=row('SELECT repo_path FROM projects WHERE id=?',id)!;
-  if(resolve(b.repo_path)!==previous.repo_path&&row('SELECT 1 FROM tickets WHERE project_id=?',id))return bad(reply,'Move ticket files before changing the repository path');
-  run('UPDATE projects SET name=?,definition=?,repo_path=?,github_repo=?,target_branch=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',b.name.trim(),json(b.definition||{}),resolve(b.repo_path),b.github_repo||'',b.target_branch||'main',id);
-  const definitionPath=join(resolve(b.repo_path),'.darkfab','project.json');
+  if(path!==previous.repo_path&&row('SELECT 1 FROM tickets WHERE project_id=?',id))return bad(reply,'Move ticket files before changing the repository path');
+  run('UPDATE projects SET name=?,definition=?,repo_path=?,github_repo=?,target_branch=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',b.name.trim(),json(b.definition||{}),path,b.github_repo||'',b.target_branch||'main',id);
+  const definitionPath=join(path,'.darkfab','project.json');
   if(existsSync(definitionPath))writeFileSync(definitionPath,JSON.stringify({schemaVersion:1,name:b.name,definition:b.definition||{}},null,2)+'\n');
   return {ok:true};
 });
