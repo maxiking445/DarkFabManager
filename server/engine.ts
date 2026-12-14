@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { db, row, rows, run, json, parse, transaction, defaults } from './db.ts';
 import { command, classify } from './process.ts';
+import { refreshManagedBase } from './repositories.ts';
 import { executeAgent, type Role, type AgentOutput } from './agents.ts';
 
 export const listeners = new Set<(event:any)=>void>();
@@ -225,6 +226,7 @@ async function perform(id:number) {
   const record=row('SELECT * FROM runs WHERE id=?',id)!; const ticket=row('SELECT * FROM tickets WHERE id=?',record.ticket_id)!; const p=project(ticket); const role=record.role as Role;
   let cwd=resolve(p.repo_path);
   try {
+    if(p.github_repo)await refreshManagedBase(p.github_repo,p.target_branch,p.repo_path);
     if(role!=='clarify') cwd=await workspace(ticket,p);
     if(role==='implement') {
       const source=join(p.repo_path,'.darkfab','tickets',`DF-${ticket.id}.json`),target=join(cwd,'.darkfab','tickets',`DF-${ticket.id}.json`);

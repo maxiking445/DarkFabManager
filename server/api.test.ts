@@ -8,12 +8,12 @@ import { execFileSync } from 'node:child_process';
 test('project and ticket API preserves Draft approval and revision gates',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'darkfab-api-'));
   process.env.DATA_DIR=join(dir,'data'); process.env.PROJECT_ROOT=join(dir,'projects'); process.env.NODE_ENV='test';
-  mkdirSync(process.env.PROJECT_ROOT);
-  const {app}=await import('./index.ts');
-  try {
-    let response=await app.inject({method:'POST',url:'/api/projects',payload:{name:'Example',repo_path:join(dir,'projects','example'),github_repo:'owner/example',definition:{purpose:'Test'}}});
-    assert.equal(response.statusCode,201); const projectId=response.json().id;
+    mkdirSync(process.env.PROJECT_ROOT);
+    const {app}=await import('./index.ts');
+    try {
     const repo=join(dir,'projects','example');mkdirSync(repo,{recursive:true});execFileSync('git',['init','-b','main'],{cwd:repo});
+    let response=await app.inject({method:'POST',url:'/api/projects',payload:{name:'Example',repo_path:repo,definition:{purpose:'Test'}}});
+    assert.equal(response.statusCode,201); const projectId=response.json().id;
     response=await app.inject({method:'POST',url:`/api/projects/${projectId}/initialize`});
     assert.equal(response.statusCode,200);
     response=await app.inject({method:'POST',url:'/api/agents',payload:{name:'Claudius',role:'implement',provider:'claude',model:'opus',avatar:'owl'}});

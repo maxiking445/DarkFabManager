@@ -7,12 +7,12 @@ services:
       DATA_DIR: /data
       HOME: /data/home
       MCP_CODEX_HOME: /host-codex
+      CODEX_EXEC_EXTERNAL_SANDBOX: "1"
       HOST: 0.0.0.0
-      PROJECT_ROOT: /projects
+      PROJECT_ROOT: /data/repos
       OLLAMA_URL: http://host.docker.internal:11434
     volumes:
       - ./data:/data
       - ${CODEX_HOME:-${HOME}/.codex}:/host-codex
-      - ${PROJECTS_DIR:-./projects}:/projects
     extra_hosts:
       - "host.docker.internal:host-gateway"

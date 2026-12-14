@@ -6,7 +6,7 @@ COPY package*.json ./
 RUN npm ci
 COPY . .
 RUN npm run build
-RUN mkdir -p /data /projects && chown -R node:node /data /projects /app
+RUN mkdir -p /data && chown -R node:node /data /app
 ENV NODE_ENV=production DATA_DIR=/data HOST=0.0.0.0 PORT=3000
 EXPOSE 3000
 USER node

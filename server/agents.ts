@@ -7,6 +7,22 @@ import { mkdirSync } from 'node:fs';
 export type Role = 'clarify'|'implement'|'test'|'review';
 export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string };
 export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string;thinkingLevel?:string} };
+export function codexExecArgs(input:Pick<AgentInput,'role'|'cwd'|'model'|'permissions'>,externalSandbox:boolean) {
+  const approval=input.permissions?.codexApproval||'never';
+  if(approval==='on-request')throw Error('Human approval is unavailable in non-interactive Codex runs. Choose Never prompt or Automatic review.');
+  if(externalSandbox&&approval==='auto-review')throw Error('Automatic review needs the Codex sandbox, which cannot start inside this Docker container. Choose Never prompt.');
+  const args=externalSandbox
+    ? ['exec','--dangerously-bypass-approvals-and-sandbox']
+    : approval==='auto-review'&&input.role==='implement'
+      ? ['exec','--approve-for-me']
+      : ['--ask-for-approval','never','exec','--sandbox',input.role==='implement'?'workspace-write':'read-only'];
+  args.push('--json','-C',input.cwd);
+  const thinking=input.permissions?.thinkingLevel;
+  if(thinking&&['low','medium','high','xhigh'].includes(thinking))args.push('--config',`model_reasoning_effort=${thinking}`);
+  if(input.model)args.push('--model',input.model);
+  args.push('-');
+  return args;
+}
 const schema = { type:'object', properties:{outcome:{type:'string',enum:['pass','fail','blocked']},summary:{type:'string'},evidence:{type:'array',items:{type:'string'}},questions:{type:'array',items:{type:'string'}},conflicts:{type:'array',items:{type:'string'}}},required:['outcome','summary','evidence','questions','conflicts'],additionalProperties:false };
 export function valid(value: any): value is AgentOutput { return value && ['pass','fail','blocked'].includes(value.outcome) && typeof value.summary==='string' && ['evidence','questions','conflicts'].every(k=>Array.isArray(value[k])&&value[k].every((x:any)=>typeof x==='string')); }
 function parseOutput(text: string): AgentOutput | undefined { const match=text.match(/\{[\s\S]*\}/); if(!match) return; try { const obj=JSON.parse(match[0]); return valid(obj)?obj:undefined; } catch { return; } }
@@ -67,13 +83,9 @@ export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
   const prompt=`${input.prompt}\n\nReturn ONLY a JSON object with keys outcome (pass, fail or blocked), summary (string), evidence (string array), questions (string array), conflicts (string array).`;
   let result;
   if(input.provider==='codex') {
-    const approval=input.permissions?.codexApproval;
-    const args=approval==='auto-review'&&input.role==='implement'?['exec','--approve-for-me']:['--ask-for-approval',approval==='on-request'?'on-request':'never','exec'];
-    args.push('--json','--sandbox',input.role==='implement'?'workspace-write':'read-only','-C',input.cwd);
-    const thinking=input.permissions?.thinkingLevel;
-    if(thinking&&['low','medium','high','xhigh'].includes(thinking)) args.push('--config',`model_reasoning_effort=${thinking}`);
-    if(input.model) args.push('--model',input.model);
-    args.push('-');
+    let args:string[];
+    try { args=codexExecArgs(input,process.env.CODEX_EXEC_EXTERNAL_SANDBOX==='1'&&existsSync('/.dockerenv')); }
+    catch(error) { return {outcome:'blocked',summary:String(error),evidence:[],questions:[],conflicts:[],errorType:'approval_needed'}; }
     result=await command('codex',args,input.cwd,input.timeout,prompt,line=>{ try { const event=JSON.parse(line); if(event.type==='item.completed' && event.item?.text) input.log(event.item.text); else if(event.type==='error') input.log(JSON.stringify(event)); } catch { input.log(line); } },input.signal);
     const lines=result.stdout.trim().split('\n'); const messages=lines.map(line=>{try{return JSON.parse(line)}catch{return null}}).filter(Boolean).filter(e=>e.type==='item.completed'&&e.item?.type==='agent_message').map(e=>e.item.text);
     const parsed=parseOutput(messages.at(-1)||''); if(parsed) return parsed;
