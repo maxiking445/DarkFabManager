@@ -6,7 +6,7 @@ const sessions=new Map<string,Session>();
 const commands:Record<string,[string,string[]]>={
   codex:['codex',['login','--device-auth']],
   claude:['claude',['auth','login']],
-  github:['gh',['auth','login','--web','--git-protocol','https','--skip-ssh-key']]
+  github:['gh',['auth','login','--web','--git-protocol','https']]
 };
 export function startLogin(provider:string) {
   const command=commands[provider]; if(!command)throw Error('Unknown provider');

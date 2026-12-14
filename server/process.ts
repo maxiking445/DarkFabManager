@@ -11,7 +11,7 @@ export function command(bin: string, args: string[], cwd: string, timeout = 1200
     const timer = setTimeout(stop, timeout);
     signal?.addEventListener('abort', stop, { once: true });
     child.stdout.on('data', chunk => { const str=String(chunk); stdout += str; buffer += str; const lines=buffer.split('\n'); buffer=lines.pop()||''; for (const line of lines) onLine?.(line); });
-    child.stderr.on('data', chunk => { stderr += String(chunk); });
+    child.stderr.on('data', chunk => { const str=String(chunk); stderr += str; buffer += str; const lines=buffer.split('\n'); buffer=lines.pop()||''; for (const line of lines) onLine?.(line); });
     child.on('error', error => { clearTimeout(timer); if(killTimer)clearTimeout(killTimer); reject(error); });
     child.on('close', code => { clearTimeout(timer); if(killTimer)clearTimeout(killTimer); if(buffer) onLine?.(buffer); resolve({ code: code ?? -1, stdout, stderr }); });
     child.stdin.end(input);
@@ -21,7 +21,7 @@ export function classify(error: string): 'auth'|'quota'|'environment'|'model'|'a
   if (/login|unauthorized|authentication|credential|401/i.test(error)) return 'auth';
   if (/quota|rate.limit|usage.limit|429/i.test(error)) return 'quota';
   if (/model.*(not found|unavailable|unsupported|unknown)|invalid model/i.test(error)) return 'model';
-  if (/approval required|permission prompt|approval denied|requires approval|user approval/i.test(error)) return 'approval_needed';
+  if (/approval required|permission prompt|approval denied|requires approval|user approval|permission denied by policy|tool use denied/i.test(error)) return 'approval_needed';
   if (/ENOENT|not found|ECONN|network|timeout|socket|sandbox|permission denied/i.test(error)) return 'environment';
   return 'failure';
 }

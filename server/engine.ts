@@ -22,8 +22,22 @@ function scheduleQuotaRetry(ticketId:number) {
   run('UPDATE tickets SET retry_at=?,retry_count=? WHERE id=?',new Date(Date.now()+minutes*60000).toISOString(),count,ticketId);
 }
 function project(ticket:any) { return row('SELECT * FROM projects WHERE id=?',ticket.project_id)!; }
+async function performGlobalJob(job:any) {
+  const agent=job.agent_id?row('SELECT * FROM agent_profiles WHERE id=?',job.agent_id):undefined;
+  const permissions=parse<any>(agent?.permissions||'{}',{});
+  const controller=new AbortController();
+  const result=await executeAgent({role:'implement',provider:agent?.provider||'codex',model:agent?.model||'',cwd:resolve(process.env.PROJECT_ROOT||process.cwd()),signal:controller.signal,timeout:60*60*1000,permissions,prompt:`You are running the scheduled global runner job "${job.title}". ${job.instructions}\n\nYou have no single project context. Use the DarkFab Manager MCP endpoint at http://127.0.0.1:${process.env.PORT||3000}/mcp (JSON-RPC over POST) to list projects and tickets, then inspect the relevant GitHub repositories with the available tools. Follow the requested policy for comments, drafts, merges and approvals. Do not merge unless the job explicitly allows it. Return a structured report with every repository and action.`,log:message=>publish('runner',{jobId:job.id,message})});
+  publish('runner',{jobId:job.id,result});
+}
 function shellSafeBranch(id:number) { return `darkfab/ticket-${id}`; }
 function assignedAgent(ticket:any,role:Role) { const id=parse<Record<string,number>>(ticket.agent_assignments||'{}',{})[role]; return id?row('SELECT * FROM agent_profiles WHERE id=?',id):undefined; }
+function missingCapabilities(ticket:any,role:Role) {
+  const required=parse<Record<string,string[]>>(ticket.required_capabilities||'{}',{})[role]||[];
+  if(!required.length)return [];
+  const agent=assignedAgent(ticket,role);
+  const offered=new Set(String(agent?.capabilities||'').split(/[,\n]/).map(value=>value.trim().toLowerCase()).filter(Boolean));
+  return required.filter(value=>!offered.has(value.trim().toLowerCase()));
+}
 function roleSettings(ticket:any,role:Role) { const agent=assignedAgent(ticket,role); if(agent)return {provider:agent.provider,model:agent.model}; const roleModels=parse<Record<string,{provider:string;model:string}>>(ticket.role_models,{}); const projectModels=parse<any>(project(ticket).definition,{}).roleModels||{}; const fallback=parse<{provider:string;model:string}>(setting(`role:${role}`),{provider:'codex',model:''}); return roleModels[role]?.provider?roleModels[role]:projectModels[role]?.provider?projectModels[role]:fallback; }
 function effective(ticket:any,role:Role) {
   const p=project(ticket), definition=parse<any>(p.definition,{});
@@ -32,7 +46,7 @@ function effective(ticket:any,role:Role) {
   const dependencies=rows('SELECT d.depends_on,t.title,t.status FROM dependencies d JOIN tickets t ON t.id=d.depends_on WHERE d.ticket_id=?',ticket.id);
   const comments=rows('SELECT author,body FROM comments WHERE ticket_id=? ORDER BY id DESC LIMIT 20',ticket.id).reverse();
   const agent=assignedAgent(ticket,role);
-  return {project:{name:p.name,definition,repo_path:p.repo_path,github_repo:p.github_repo,target_branch:p.target_branch},role,agent:agent?{name:agent.name,avatar:agent.avatar,capabilities:agent.capabilities,instructions:agent.instructions,permissions:parse(agent.permissions,{})}:null,global,local,ticket:{id:ticket.id,type:ticket.ticket_type,title:ticket.title,description:ticket.description,desired_behavior:ticket.desired_behavior,unacceptable_behavior:ticket.unacceptable_behavior,acceptance:ticket.acceptance,instructions:ticket.instructions,test_instructions:ticket.test_instructions,check_config:parse(ticket.check_config,{}),revision:ticket.revision},dependencies,comments};
+  return {project:{name:p.name,definition,repo_path:p.repo_path,github_repo:p.github_repo,target_branch:p.target_branch},role,agent:agent?{name:agent.name,avatar:agent.avatar,capabilities:agent.capabilities,instructions:agent.instructions,permissions:parse(agent.permissions,{})}:null,global,local,ticket:{id:ticket.id,type:ticket.ticket_type,title:ticket.title,description:ticket.description,desired_behavior:ticket.desired_behavior,unacceptable_behavior:ticket.unacceptable_behavior,required_capabilities:parse(ticket.required_capabilities,{}),acceptance:ticket.acceptance,instructions:ticket.instructions,test_instructions:ticket.test_instructions,check_config:parse(ticket.check_config,{}),revision:ticket.revision},dependencies,comments};
 }
 export function preview(ticketId:number,role:Role) { const ticket=row('SELECT * FROM tickets WHERE id=?',ticketId); if(!ticket) throw Error('Ticket not found'); return effective(ticket,role); }
 function prompt(snapshot:any) { return `Role: ${snapshot.role}\nAssigned agent: ${JSON.stringify(snapshot.agent)}\nProject: ${JSON.stringify(snapshot.project)}\nGlobal instructions: ${snapshot.global}\nProject instructions: ${snapshot.local}\nTicket: ${JSON.stringify(snapshot.ticket)}\nDependencies: ${JSON.stringify(snapshot.dependencies)}\nRelevant comments: ${JSON.stringify(snapshot.comments)}\nManager rules: Do not bypass required checks or permissions. Do not claim a merge or approval yourself. For clarification, ask concrete questions if needed. For testing, report evidence and failures.`; }
@@ -59,8 +73,9 @@ export async function tick() {
       if(job.last_date===date||job.utc_time>time)continue;
       transaction(()=>{
         const fresh=row('SELECT * FROM scheduled_jobs WHERE id=?',job.id);
-        if(!fresh||fresh.last_date===date||!row('SELECT 1 FROM projects WHERE id=?',fresh.project_id))return;
+        if(!fresh||fresh.last_date===date||fresh.scope==='project'&&!row('SELECT 1 FROM projects WHERE id=?',fresh.project_id))return;
         run('UPDATE scheduled_jobs SET last_date=? WHERE id=?',date,job.id);
+        if(fresh.scope==='global') { publish('scheduler',{jobId:fresh.id,title:fresh.title,instructions:fresh.instructions}); void performGlobalJob(fresh).catch(error=>publish('runner',{jobId:fresh.id,error:String(error)})); return; }
         run("INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,agent_assignments,status,approved_revision,approved_at) VALUES (?,?,?,?,?,?,?,?,?,1,CURRENT_TIMESTAMP)",fresh.project_id,`${fresh.title} (${date})`,fresh.instructions,fresh.instructions,'Unintended changes to unrelated behavior or dependencies.',fresh.instructions,fresh.instructions,json(fresh.agent_id?{implement:fresh.agent_id}:{}),'ready_check');
       });
     }
@@ -77,6 +92,8 @@ export async function tick() {
         if(!available) break;
         if(ticket.flag&&!['dependency','repair','review_pending'].includes(ticket.flag)) continue;
         const role:Role=baseRole==='test'&&ticket.flag==='review_pending'?'review':baseRole;
+        const missing=missingCapabilities(ticket,role);
+        if(missing.length){update(ticket.id,status,'capability',`Assign an agent with: ${missing.join(', ')}`);continue;}
         if(role==='implement'&&!requiredDone(ticket.id)) { update(ticket.id,status,'dependency','Waiting for dependencies'); continue; }
         const projectLimit=Number(parse<any>(project(ticket).definition,{}).workerLimit||2);
         if(role==='implement'&&Number(row("SELECT COUNT(*) AS n FROM runs r JOIN tickets t ON t.id=r.ticket_id WHERE r.status='running' AND r.role='implement' AND t.project_id=?",ticket.project_id)?.n||0)>=projectLimit) continue;
@@ -114,7 +131,9 @@ async function createPr(ticket:any,p:any,cwd:string) {
     run('UPDATE tickets SET pr_number=?,pr_url=? WHERE id=?',pr.number,pr.url,ticket.id);
     return;
   }
-  const response=await gh(['pr','create','--repo',p.github_repo,'--base',p.target_branch,'--head',ticket.branch||shellSafeBranch(ticket.id),'--title',ticket.title,'--body',`Implements ticket #${ticket.id}.`],cwd);
+  const agent=assignedAgent(ticket,'implement')?.name||'DarkFab Agent';
+  const type=ticket.ticket_type==='bugfix'?'fix':'feat';
+  const response=await gh(['pr','create','--repo',p.github_repo,'--base',p.target_branch,'--head',ticket.branch||shellSafeBranch(ticket.id),'--title',`${type}: DF-${ticket.id} ${ticket.title}`,'--body',`Implements DF-${ticket.id} (${ticket.ticket_type||'story'}).\nImplementer: ${agent}\nTicket: .darkfab/tickets/DF-${ticket.id}.json`],cwd);
   const url=response.split('\n').at(-1)||'';
   const view=JSON.parse(await gh(['pr','view',url,'--repo',p.github_repo,'--json','number,url'],cwd));
   run('UPDATE tickets SET pr_number=?,pr_url=? WHERE id=?',view.number,view.url,ticket.id);
@@ -158,7 +177,11 @@ async function structuredChecks(ticket:any,p:any,cwd:string,runId:number,head:st
 async function pollChecks() {
   for(const ticket of rows("SELECT * FROM tickets WHERE status='test' AND flag='checks_pending'")) {
     try { const p=project(ticket), cwd=join(process.env.DATA_DIR||'./data','worktrees',`ticket-${ticket.id}`); await git(['fetch','origin',p.target_branch],cwd); const head=await git(['rev-parse','HEAD'],cwd), base=await git(['rev-parse','FETCH_HEAD'],cwd); const state=await checks(ticket,p,cwd,head,base);
-      if(state==='pass') await merge(ticket,p,cwd,head,base);
+      if(state==='pass') {
+        const definition=parse<any>(p.definition,{});
+        if(definition.mergeAfterReview) await merge(ticket,p,cwd,head,base);
+        else update(ticket.id,'test','merge_wait','Review passed. Manual merge required by project policy.');
+      }
       if(state==='fail') update(ticket.id,'test','checks_failed','Required GitHub checks failed or are missing');
     } catch(e) { update(ticket.id,'test','environment',String(e)); }
   }
@@ -239,7 +262,7 @@ async function perform(id:number) {
     }
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output),id);
     event(id,'result',output.summary);
-    if(output.errorType!=='quota')run("UPDATE tickets SET retry_count=0,retry_at='' WHERE id=?",ticket.id);
+    if(output.errorType!=='quota'&&classify(output.summary)!=='quota')run("UPDATE tickets SET retry_count=0,retry_at='' WHERE id=?",ticket.id);
     await applyResult(ticket,p,role,output,id,cwd);
   } catch(e) {
     const message=String(e); const category=controller.signal.aborted?'cancelled':classify(message);
@@ -257,10 +280,9 @@ async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,
     if(out.questions.length||out.outcome==='fail') { comment(ticket.id,'Clarification agent',`${out.summary}\n${out.questions.map(q=>`- ${q}`).join('\n')}`); update(ticket.id,'draft','question','Answer questions and run Ready Check again'); return; }
     update(ticket.id,'ready_check',out.errorType||'blocked',out.summary); return;
   }
-  if(out.outcome==='blocked') { if(out.errorType==='quota')scheduleQuotaRetry(ticket.id); update(ticket.id,role==='implement'?'progress':'test',out.errorType||'blocked',out.summary); return; }
+  if(out.outcome==='blocked') { const reason=out.errorType||classify(out.summary); if(reason==='quota')scheduleQuotaRetry(ticket.id); update(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
   if(role==='implement') {
     if(out.outcome==='fail') { comment(ticket.id,'Implementation agent',out.summary); update(ticket.id,'draft','needs_human','Implementation could not complete'); return; }
-    const dirty=await git(['status','--porcelain'],cwd);
     const ticketPath=`.darkfab/tickets/DF-${ticket.id}.json`;
     const currentChanges=(await git(['status','--porcelain','--untracked-files=all'],cwd)).split('\n').filter(Boolean).map(line=>line.slice(3));
     const branchChanges=(await git(['diff','--name-only',`${p.target_branch}...HEAD`],cwd)).split('\n').filter(Boolean);
@@ -268,9 +290,11 @@ async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,
       comment(ticket.id,'Manager','Agent reported completion without implementation changes. The ticket file was not committed.');
       update(ticket.id,'draft','needs_human','No implementation changes to commit');return;
     }
-    if(dirty) {
-      await git(['add','-A'],cwd);
-      await git(['add','-f',ticketPath],cwd);
+    await git(['add','-A'],cwd);
+    await git(['add','-f',ticketPath],cwd);
+    const staged=await command('git',['diff','--cached','--quiet'],cwd);
+    if(staged.code>1)throw Error(`git diff: ${staged.stderr||staged.stdout}`);
+    if(staged.code===1) {
       const agent=assignedAgent(latest,'implement');
       const author=String(agent?.name||'DarkFab Agent').replace(/[\r\n]/g,' ');
       const title=String(ticket.title).replace(/[\r\n]/g,' ');

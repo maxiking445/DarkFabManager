@@ -20,6 +20,9 @@ export async function availability() {
     }
     catch(e) { result[name]={available:false,detail:String(e),models:[]}; }
   }
+  // Keep a useful, curated fallback when a CLI cannot expose its model catalog.
+  if(result.codex&&!result.codex.models.length) result.codex.models=['gpt-5-codex','o4-mini','o3'];
+  if(result.claude&&!result.claude.models.length) result.claude.models=['claude-sonnet-4-5','claude-opus-4-5','claude-haiku-4-5'];
   try { const response=await fetch(`${process.env.OLLAMA_URL||'http://127.0.0.1:11434'}/api/tags`,{signal:AbortSignal.timeout(3000)}); const body=await response.json() as any; result.ollama={available:response.ok,detail:response.ok?'Connected':`HTTP ${response.status}`,models:(body.models||[]).map((m:any)=>m.name)}; }
   catch(e) { result.ollama={available:false,detail:String(e),models:[]}; }
   try { const gh=await command('gh',['auth','status'],process.cwd(),10000); result.github={available:gh.code===0,authenticated:gh.code===0,detail:gh.code===0?'Authenticated':'Login required',models:[]}; }
@@ -63,8 +66,9 @@ export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
   const prompt=`${input.prompt}\n\nReturn ONLY a JSON object with keys outcome (pass, fail or blocked), summary (string), evidence (string array), questions (string array), conflicts (string array).`;
   let result;
   if(input.provider==='codex') {
-    const approval=input.permissions?.codexApproval==='on-request'?'on-request':'never';
-    const args=['--ask-for-approval',approval,'exec','--json','--sandbox',input.role==='implement'?'workspace-write':'read-only','-C',input.cwd];
+    const approval=input.permissions?.codexApproval;
+    const args=approval==='auto-review'&&input.role==='implement'?['exec','--approve-for-me']:['--ask-for-approval',approval==='on-request'?'on-request':'never','exec'];
+    args.push('--json','--sandbox',input.role==='implement'?'workspace-write':'read-only','-C',input.cwd);
     if(input.model) args.push('--model',input.model);
     args.push('-');
     result=await command('codex',args,input.cwd,input.timeout,prompt,line=>{ try { const event=JSON.parse(line); if(event.type==='item.completed' && event.item?.text) input.log(event.item.text); else if(event.type==='error') input.log(JSON.stringify(event)); } catch { input.log(line); } },input.signal);

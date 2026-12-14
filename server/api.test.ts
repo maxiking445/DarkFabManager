@@ -46,5 +46,12 @@ test('project and ticket API preserves Draft approval and revision gates',async(
     assert.equal(response.statusCode,200);
     response=await app.inject({method:'PUT',url:`/api/tickets/${secondId}/dependencies`,payload:{ids:[ticketId]}});
     assert.equal(response.statusCode,400);
+    response=await app.inject({method:'POST',url:'/api/tickets',payload:{project_id:projectId,title:'Create a CAD model',desired_behavior:'Produce a mesh',unacceptable_behavior:'No malformed geometry',agent_assignments:{implement:agentId},required_capabilities:{implement:['blender-mcp']}}});
+    const cadId=response.json().id;
+    const {run}=await import('./db.ts');run("UPDATE tickets SET status='todo' WHERE id=?",cadId);
+    await app.inject({method:'PUT',url:'/api/settings',payload:{paused:false,limits:{clarify:0,implement:1,test:0}}});
+    await tick();
+    response=await app.inject({method:'GET',url:`/api/tickets/${cadId}`});
+    assert.equal(response.json().flag,'capability');
   } finally { await app.close(); rmSync(dir,{recursive:true,force:true}); }
 });

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { classify } from './process.ts';
 import { valid } from './agents.ts';
 
@@ -23,7 +24,7 @@ test('infrastructure errors are distinguished from implementation failures', () 
 test('SQLite migration and transactional reservation primitives persist and roll back', async () => {
   const dir=mkdtempSync(join(tmpdir(),'darkfab-test-'));
   process.env.DATA_DIR=dir;
-  const {db,row,run,transaction}=await import('./db.ts');
+  const {db,row,run,transaction,importProjectTickets}=await import('./db.ts');
   try {
     assert.equal(Number(row('SELECT MAX(version) AS version FROM schema_migrations')?.version),3);
     const repo=join(dir,'repo');
@@ -34,5 +35,16 @@ test('SQLite migration and transactional reservation primitives persist and roll
     assert.equal(row('SELECT status FROM tickets')?.status,'draft');
     assert.equal(existsSync(join(repo,'.darkfab','tickets','DF-1.json')),true);
     assert.equal(row("SELECT name FROM sqlite_master WHERE type='table' AND name='tickets'"),undefined);
+    execFileSync('git',['init','-b','main'],{cwd:repo});
+    execFileSync('git',['-c','user.name=Test','-c','user.email=test@example.invalid','add','.darkfab/tickets/DF-1.json'],{cwd:repo});
+    execFileSync('git',['-c','user.name=Test','-c','user.email=test@example.invalid','commit','-m','Completed ticket'],{cwd:repo});
+    const original=readFileSync(join(repo,'.darkfab','tickets','DF-1.json'),'utf8');
+    run('DELETE FROM tickets WHERE id=?',1);
+    rmSync(join(dir,'ticket-state','DF-1.json'));
+    assert.equal(importProjectTickets(Number(project)),1);
+    assert.equal(row('SELECT title FROM tickets WHERE id=?',1)?.title,'Draft');
+    assert.equal(row('SELECT status FROM tickets WHERE id=?',1)?.status,'done');
+    run("UPDATE tickets SET wait_reason='Imported' WHERE id=?",1);
+    assert.equal(readFileSync(join(repo,'.darkfab','tickets','DF-1.json'),'utf8'),original);
   } finally { db.close(); rmSync(dir,{recursive:true,force:true}); }
 });
