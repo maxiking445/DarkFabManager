@@ -10,6 +10,8 @@ Requirements: Docker Compose and an existing GitHub repository accessible to the
 docker compose up --build
 ```
 
+To pull the current Git branch, rebuild the image with current base images, and restart the container, run `./update-and-restart.sh` from this repository. It waits for the health endpoint before reporting that DarkFab is ready. `git pull --ff-only` stops if incoming changes cannot be applied without overwriting local work. The `./data` directory remains mounted and is not reset.
+
 Open <http://127.0.0.1:3000>. Select a GitHub repository in the project wizard. DarkFab clones it automatically into `./data/repos/<owner>/<name>` and uses separate ticket worktrees under `./data/worktrees`. It fetches and fast-forwards the target branch before an agent run. No host project repository is mounted or modified. SQLite, checkouts, and worktrees are kept in `./data`.
 
 The image includes Git, GitHub CLI, Codex CLI and Claude Code CLI. Use **Agents & roles → Sign in** for each provider; CLI credentials persist in `./data/home` inside the Docker volume. Login starts the provider's browser or device flow and shows its instructions in the UI. For Ollama, Compose points to `host.docker.internal:11434`; configure Ollama to accept connections from Docker. The app does not automatically use paid API credentials.
