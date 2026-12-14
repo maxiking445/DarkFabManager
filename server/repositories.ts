@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { command } from './process.ts';
 
 export function managedRepoPath(repo:string) {
-  if(!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)||repo.split('/').includes('..'))throw Error('A GitHub repository in owner/name format is required');
+  if(!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)||repo.split('/').some(part=>part==='.'||part==='..'))throw Error('A GitHub repository in owner/name format is required');
   return resolve(process.env.DATA_DIR||'./data','repos',...repo.split('/'));
 }
 

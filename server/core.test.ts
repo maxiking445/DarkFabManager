@@ -5,12 +5,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { classify } from './process.ts';
-import { valid } from './agents.ts';
+import { valid, codexExecArgs } from './agents.ts';
 
 test('agent results require the complete decision shape', () => {
   assert.equal(valid({outcome:'pass',summary:'verified',evidence:['test output'],questions:[],conflicts:[]}),true);
   assert.equal(valid({outcome:'pass',summary:'looks okay'}),false);
   assert.equal(valid({outcome:'approved',summary:'verified',evidence:[],questions:[],conflicts:[]}),false);
+});
+
+test('container Codex runs skip the inner sandbox and cannot request interactive approval', () => {
+  const input={role:'implement' as const,cwd:'/data/worktrees/ticket-1',model:'',permissions:{codexApproval:'never'}};
+  const args=codexExecArgs(input,true);
+  assert.deepEqual(args.slice(0,4),['exec','--dangerously-bypass-approvals-and-sandbox','--json','-C']);
+  assert.equal(args.includes('--sandbox'),false);
+  assert.throws(()=>codexExecArgs({...input,permissions:{codexApproval:'on-request'}},true),/non-interactive/);
+  assert.throws(()=>codexExecArgs({...input,permissions:{codexApproval:'auto-review'}},true),/cannot start inside this Docker container/);
+  const hostArgs=codexExecArgs(input,false);
+  assert.equal(hostArgs.includes('workspace-write'),true);
+  assert.equal(hostArgs.includes('--dangerously-bypass-approvals-and-sandbox'),false);
 });
 
 test('infrastructure errors are distinguished from implementation failures', () => {
