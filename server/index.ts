@@ -19,6 +19,7 @@ function ticket(id:number) { return row('SELECT * FROM tickets WHERE id=?',id); 
 function settings() { return Object.fromEntries(rows('SELECT * FROM settings').map(x=>[x.key,parse(x.value,x.value)])); }
 function body(req:any) { return req.body as any||{}; }
 function allowedPath(path:string) { const root=resolve(process.env.PROJECT_ROOT||'/'); const value=resolve(path); return root==='/'||value===root||value.startsWith(root+'/'); }
+function isManagedProject(path:string,repo:string) { return !!repo&&resolve(path)===managedRepoPath(repo); }
 const projectSchema=z.object({name:z.string().trim().min(1),repo_path:z.string().optional(),github_repo:z.string().optional(),target_branch:z.string().optional(),definition:z.record(z.string(),z.unknown()).optional()});
 const ticketSchema=z.object({project_id:z.number().int().positive().optional(),title:z.string().trim().min(1),description:z.string().optional(),acceptance:z.string().optional(),instructions:z.string().optional(),test_instructions:z.string().optional(),ticket_type:z.enum(['story','bugfix','feature']).optional(),desired_behavior:z.string().trim().min(1),unacceptable_behavior:z.string().trim().min(1),agent_assignments:z.record(z.string(),z.number().int().nonnegative()).optional(),review_agents:z.array(z.number().int().positive()).optional(),required_capabilities:z.record(z.string(),z.array(z.string().trim().min(1))).optional(),priority:z.number().int().min(1).max(4).optional(),role_models:z.record(z.string(),z.unknown()).optional(),check_config:z.record(z.string(),z.unknown()).optional()});
 app.get('/api/health',async()=>({ok:true}));
@@ -53,7 +54,7 @@ app.post('/api/projects/:id/initialize',async(req:any,reply)=>{
   const p=row('SELECT * FROM projects WHERE id=?',params(req)); if(!p) return bad(reply,'Project not found',404);
   if(!allowedPath(p.repo_path)||!existsSync(join(p.repo_path,'.git'))) return bad(reply,'A local Git repository is required');
   const root=join(p.repo_path,'.darkfab'); mkdirSync(join(root,'tickets'),{recursive:true});
-  const definition=join(root,'project.json'); if(!existsSync(definition)) writeFileSync(definition,JSON.stringify({schemaVersion:1,name:p.name,definition:parse(p.definition,{})},null,2)+'\n');
+  const definition=join(root,'project.json'); if(!isManagedProject(p.repo_path,p.github_repo)&&!existsSync(definition)) writeFileSync(definition,JSON.stringify({schemaVersion:1,name:p.name,definition:parse(p.definition,{})},null,2)+'\n');
   const exclude=join(p.repo_path,'.git','info','exclude'); mkdirSync(join(p.repo_path,'.git','info'),{recursive:true});
   const rule='/.darkfab/tickets/DF-*.json'; if(!existsSync(exclude)||!readFileSync(exclude,'utf8').split(/\r?\n/).includes(rule)) appendFileSync(exclude,`\n${rule}\n`);
   return {ok:true,path:root,imported:importProjectTickets(p.id)};
@@ -68,7 +69,7 @@ app.post('/api/projects/:id/analyze',async(req:any,reply)=>{
   const updated={...definition,repositoryOverview:overview,modules,scripts,analysisNote:'Read-only baseline from repository names and README. Review every proposed ticket before approval.'};
   run('UPDATE projects SET definition=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',json(updated),p.id);
   const root=join(p.repo_path,'.darkfab');mkdirSync(join(root,'tickets'),{recursive:true});
-  writeFileSync(join(root,'project.json'),JSON.stringify({schemaVersion:1,name:p.name,definition:updated},null,2)+'\n');
+  if(!isManagedProject(p.repo_path,p.github_repo))writeFileSync(join(root,'project.json'),JSON.stringify({schemaVersion:1,name:p.name,definition:updated},null,2)+'\n');
   const exclude=join(p.repo_path,'.git','info','exclude'),rule='/.darkfab/tickets/DF-*.json';
   mkdirSync(join(p.repo_path,'.git','info'),{recursive:true});
   if(!existsSync(exclude)||!readFileSync(exclude,'utf8').split(/\r?\n/).includes(rule))appendFileSync(exclude,`\n${rule}\n`);
@@ -105,7 +106,7 @@ app.put('/api/projects/:id',async(req:any,reply)=>{
   if(path!==previous.repo_path&&row('SELECT 1 FROM tickets WHERE project_id=?',id))return bad(reply,'Move ticket files before changing the repository path');
   run('UPDATE projects SET name=?,definition=?,repo_path=?,github_repo=?,target_branch=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',b.name.trim(),json(b.definition||{}),path,b.github_repo||'',b.target_branch||'main',id);
   const definitionPath=join(path,'.darkfab','project.json');
-  if(existsSync(definitionPath))writeFileSync(definitionPath,JSON.stringify({schemaVersion:1,name:b.name,definition:b.definition||{}},null,2)+'\n');
+  if(!isManagedProject(path,b.github_repo||'')&&existsSync(definitionPath))writeFileSync(definitionPath,JSON.stringify({schemaVersion:1,name:b.name,definition:b.definition||{}},null,2)+'\n');
   return {ok:true};
 });
 app.post('/api/tickets',async(req:any,reply)=>{

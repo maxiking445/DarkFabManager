@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { command } from './process.ts';
 
 export function managedRepoPath(repo:string) {
@@ -21,7 +22,19 @@ export async function refreshManagedBase(repo:string,branch:string,path:string) 
   if(resolve(path)!==managedRepoPath(repo))return;
   const previous=refreshes.get(path)||Promise.resolve();
   const current=previous.catch(()=>{}).then(async()=>{
-    for(const args of [['fetch','origin',branch],['checkout',branch],['pull','--ff-only','origin',branch]]) {
+    const fetch=await command('git',['fetch','origin',branch],path,120000);
+    if(fetch.code!==0)throw Error(`git fetch: ${fetch.stderr||fetch.stdout}`);
+    const projectFile=join(path,'.darkfab','project.json');
+    if(existsSync(projectFile)) {
+      const tracked=await command('git',['ls-files','--error-unmatch','--','.darkfab/project.json'],path);
+      const incoming=await command('git',['cat-file','-e','FETCH_HEAD:.darkfab/project.json'],path);
+      if(tracked.code!==0&&incoming.code===0) {
+        const backupDir=join(process.env.DATA_DIR||'./data','project-backups',...repo.split('/'));
+        mkdirSync(backupDir,{recursive:true});
+        renameSync(projectFile,join(backupDir,`project-${randomUUID()}.json`));
+      }
+    }
+    for(const args of [['checkout',branch],['merge','--ff-only','FETCH_HEAD']]) {
       const result=await command('git',args,path,120000);
       if(result.code!==0)throw Error(`git ${args[0]}: ${result.stderr||result.stdout}`);
     }
