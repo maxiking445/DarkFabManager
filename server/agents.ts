@@ -6,7 +6,7 @@ import { mkdirSync } from 'node:fs';
 
 export type Role = 'clarify'|'implement'|'test'|'review';
 export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string };
-export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string} };
+export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string;thinkingLevel?:string} };
 const schema = { type:'object', properties:{outcome:{type:'string',enum:['pass','fail','blocked']},summary:{type:'string'},evidence:{type:'array',items:{type:'string'}},questions:{type:'array',items:{type:'string'}},conflicts:{type:'array',items:{type:'string'}}},required:['outcome','summary','evidence','questions','conflicts'],additionalProperties:false };
 export function valid(value: any): value is AgentOutput { return value && ['pass','fail','blocked'].includes(value.outcome) && typeof value.summary==='string' && ['evidence','questions','conflicts'].every(k=>Array.isArray(value[k])&&value[k].every((x:any)=>typeof x==='string')); }
 function parseOutput(text: string): AgentOutput | undefined { const match=text.match(/\{[\s\S]*\}/); if(!match) return; try { const obj=JSON.parse(match[0]); return valid(obj)?obj:undefined; } catch { return; } }
@@ -21,13 +21,14 @@ export async function availability() {
     catch(e) { result[name]={available:false,detail:String(e),models:[]}; }
   }
   // Keep a useful, curated fallback when a CLI cannot expose its model catalog.
-  if(result.codex&&!result.codex.models.length) result.codex.models=['gpt-5-codex','o4-mini','o3'];
+  const codexFallback=['GPT-6.2 Astra','GPT-6.2 Sol','GPT-6 Astra','GPT-6.1 Sol','GPT-6.1 Terra','GPT-6 Luna'];
+  if(result.codex) result.codex.models=[...new Set([...codexFallback,...result.codex.models])];
   if(result.claude&&!result.claude.models.length) result.claude.models=['claude-sonnet-4-5','claude-opus-4-5','claude-haiku-4-5'];
   try { const response=await fetch(`${process.env.OLLAMA_URL||'http://127.0.0.1:11434'}/api/tags`,{signal:AbortSignal.timeout(3000)}); const body=await response.json() as any; result.ollama={available:response.ok,detail:response.ok?'Connected':`HTTP ${response.status}`,models:(body.models||[]).map((m:any)=>m.name)}; }
   catch(e) { result.ollama={available:false,detail:String(e),models:[]}; }
   try { const gh=await command('gh',['auth','status'],process.cwd(),10000); result.github={available:gh.code===0,authenticated:gh.code===0,detail:gh.code===0?'Authenticated':'Login required',models:[]}; }
   catch { result.github={available:false,authenticated:false,detail:'GitHub CLI unavailable',models:[]}; }
-  if(result.codex?.available) result.codex.models=await codexModels();
+  if(result.codex?.available) result.codex.models=[...new Set([...codexFallback,...await codexModels()])];
   return result;
 }
 function inside(root:string, path:string, writing=false) { const canonicalRoot=realpathSync(root),full=resolve(root,path); const rel=relative(root,full); if(rel.startsWith('..')||isAbsolute(rel)) throw Error('Path outside worktree');
@@ -69,6 +70,8 @@ export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
     const approval=input.permissions?.codexApproval;
     const args=approval==='auto-review'&&input.role==='implement'?['exec','--approve-for-me']:['--ask-for-approval',approval==='on-request'?'on-request':'never','exec'];
     args.push('--json','--sandbox',input.role==='implement'?'workspace-write':'read-only','-C',input.cwd);
+    const thinking=input.permissions?.thinkingLevel;
+    if(thinking&&['low','medium','high','xhigh'].includes(thinking)) args.push('--config',`model_reasoning_effort=${thinking}`);
     if(input.model) args.push('--model',input.model);
     args.push('-');
     result=await command('codex',args,input.cwd,input.timeout,prompt,line=>{ try { const event=JSON.parse(line); if(event.type==='item.completed' && event.item?.text) input.log(event.item.text); else if(event.type==='error') input.log(JSON.stringify(event)); } catch { input.log(line); } },input.signal);

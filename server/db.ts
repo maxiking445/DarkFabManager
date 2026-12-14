@@ -57,7 +57,7 @@ for (let i = 0; i < migrations.length; i++) {
 }
 
 const dataDir=process.env.DATA_DIR||'./data';
-const ticketColumns=['id','project_id','title','description','acceptance','instructions','test_instructions','priority','role_models','check_config','ticket_type','desired_behavior','unacceptable_behavior','agent_assignments','required_capabilities'];
+const ticketColumns=['id','project_id','title','description','acceptance','instructions','test_instructions','priority','role_models','check_config','ticket_type','desired_behavior','unacceptable_behavior','agent_assignments','review_agents','required_capabilities'];
 const runtimeColumns=['status','flag','wait_reason','revision','approved_revision','branch','pr_number','pr_url','repair_count','approved_at','created_at','updated_at','retry_at','retry_count'];
 function ticketPaths(project:any,id:number) { return {spec:join(project.repo_path,'.darkfab','tickets',`DF-${id}.json`),state:join(dataDir,'ticket-state',`DF-${id}.json`)}; }
 function writeIfChanged(path:string,value:string) { if(existsSync(path)&&readFileSync(path,'utf8')===value)return; mkdirSync(dirname(path),{recursive:true}); const temp=`${path}.${process.pid}.tmp`; writeFileSync(temp,value); renameSync(temp,path); }
@@ -66,7 +66,7 @@ function persistTicket(ticket:any,dependencies:number[]) {
   if(!project)throw Error(`Project ${ticket.project_id} missing for ticket ${ticket.id}`);
   const paths=ticketPaths(project,ticket.id),spec:any={schemaVersion:1};
   for(const key of ticketColumns) spec[key]=ticket[key]??(key==='ticket_type'?'story':key==='desired_behavior'||key==='unacceptable_behavior'?'':key==='agent_assignments'||key==='required_capabilities'?'{}':null);
-  spec.role_models=JSON.parse(spec.role_models||'{}'); spec.check_config=JSON.parse(spec.check_config||'{}'); spec.agent_assignments=JSON.parse(spec.agent_assignments||'{}'); spec.required_capabilities=JSON.parse(spec.required_capabilities||'{}'); spec.dependencies=dependencies;
+    spec.role_models=JSON.parse(spec.role_models||'{}'); spec.check_config=JSON.parse(spec.check_config||'{}'); spec.agent_assignments=JSON.parse(spec.agent_assignments||'{}'); spec.review_agents=JSON.parse(spec.review_agents||'[]'); spec.required_capabilities=JSON.parse(spec.required_capabilities||'{}'); spec.dependencies=dependencies;
   const state:any={}; for(const key of runtimeColumns) state[key]=ticket[key]??(key==='retry_at'?'':key==='retry_count'?0:null);
   if(ticket.status!=='done'||!existsSync(paths.spec))writeIfChanged(paths.spec,JSON.stringify(spec,null,2)+'\n');
   writeIfChanged(paths.state,JSON.stringify(state,null,2)+'\n');
@@ -86,13 +86,14 @@ db.exec(`CREATE TEMP TABLE tickets (
   description TEXT NOT NULL DEFAULT '', acceptance TEXT NOT NULL DEFAULT '', instructions TEXT NOT NULL DEFAULT '',
   test_instructions TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 2, role_models TEXT NOT NULL DEFAULT '{}',
   check_config TEXT NOT NULL DEFAULT '{}', ticket_type TEXT NOT NULL DEFAULT 'story',
-  desired_behavior TEXT NOT NULL DEFAULT '', unacceptable_behavior TEXT NOT NULL DEFAULT '', agent_assignments TEXT NOT NULL DEFAULT '{}', required_capabilities TEXT NOT NULL DEFAULT '{}',
+  desired_behavior TEXT NOT NULL DEFAULT '', unacceptable_behavior TEXT NOT NULL DEFAULT '', agent_assignments TEXT NOT NULL DEFAULT '{}', review_agents TEXT NOT NULL DEFAULT '[]', required_capabilities TEXT NOT NULL DEFAULT '{}',
   status TEXT NOT NULL DEFAULT 'draft', flag TEXT NOT NULL DEFAULT '', wait_reason TEXT NOT NULL DEFAULT '',
   revision INTEGER NOT NULL DEFAULT 1, approved_revision INTEGER, branch TEXT NOT NULL DEFAULT '',
   pr_number INTEGER, pr_url TEXT NOT NULL DEFAULT '', repair_count INTEGER NOT NULL DEFAULT 0,
   approved_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   retry_at TEXT NOT NULL DEFAULT '', retry_count INTEGER NOT NULL DEFAULT 0
 ); CREATE INDEX temp.tickets_queue ON tickets(status,priority,approved_at);`);
+if(!(db.prepare('PRAGMA table_info(tickets)').all() as any[]).some(x=>x.name==='review_agents'))db.exec("ALTER TABLE tickets ADD COLUMN review_agents TEXT NOT NULL DEFAULT '[]'");
 export function importProjectTickets(projectId:number) {
   const project=db.prepare('SELECT * FROM projects WHERE id=?').get(projectId) as any;
   if(!project)return 0;
@@ -107,7 +108,7 @@ export function importProjectTickets(projectId:number) {
     try {execFileSync('git',['ls-files','--error-unmatch',`.darkfab/tickets/${name}`],{cwd:project.repo_path,stdio:'ignore'});tracked=true}catch{}
     const now=new Date().toISOString();
     const item={description:'',acceptance:'',instructions:'',test_instructions:'',priority:2,ticket_type:'story',desired_behavior:'',unacceptable_behavior:'',status:tracked?'done':'draft',flag:'',wait_reason:'',revision:1,approved_revision:null,branch:'',pr_number:null,pr_url:'',repair_count:0,approved_at:null,created_at:now,updated_at:now,retry_at:'',retry_count:0,...spec,...state,project_id:project.id};
-    item.role_models=JSON.stringify(spec.role_models||{}); item.check_config=JSON.stringify(spec.check_config||{}); item.agent_assignments=JSON.stringify(spec.agent_assignments||{}); item.required_capabilities=JSON.stringify(spec.required_capabilities||{});
+    item.role_models=JSON.stringify(spec.role_models||{}); item.check_config=JSON.stringify(spec.check_config||{}); item.agent_assignments=JSON.stringify(spec.agent_assignments||{}); item.review_agents=JSON.stringify(spec.review_agents||[]); item.required_capabilities=JSON.stringify(spec.required_capabilities||{});
     const columns=[...ticketColumns,...runtimeColumns];
     db.prepare(`INSERT INTO temp.tickets(${columns.join(',')}) VALUES (${columns.map(()=>'?').join(',')})`).run(...columns.map(key=>item[key]??null));
     // Files are authoritative for requirements and dependency links.
@@ -121,9 +122,15 @@ for(const project of db.prepare('SELECT * FROM projects').all() as any[])importP
 db.exec(`CREATE TABLE IF NOT EXISTS agent_profiles (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, provider TEXT NOT NULL,
   model TEXT NOT NULL DEFAULT '', avatar TEXT NOT NULL DEFAULT 'fox', instructions TEXT NOT NULL DEFAULT '',
-  capabilities TEXT NOT NULL DEFAULT '', permissions TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  capabilities TEXT NOT NULL DEFAULT '', permissions TEXT NOT NULL DEFAULT '{}', roles TEXT NOT NULL DEFAULT '[]',
+  enabled INTEGER NOT NULL DEFAULT 1, thinking_level TEXT NOT NULL DEFAULT 'medium', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );`);
 if(!(db.prepare('PRAGMA table_info(agent_profiles)').all() as any[]).some(x=>x.name==='permissions'))db.exec("ALTER TABLE agent_profiles ADD COLUMN permissions TEXT NOT NULL DEFAULT '{}'");
+if(!(db.prepare('PRAGMA table_info(agent_profiles)').all() as any[]).some(x=>x.name==='roles'))db.exec("ALTER TABLE agent_profiles ADD COLUMN roles TEXT NOT NULL DEFAULT '[]'");
+if(!(db.prepare('PRAGMA table_info(agent_profiles)').all() as any[]).some(x=>x.name==='enabled'))db.exec("ALTER TABLE agent_profiles ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1");
+if(!(db.prepare('PRAGMA table_info(agent_profiles)').all() as any[]).some(x=>x.name==='thinking_level'))db.exec("ALTER TABLE agent_profiles ADD COLUMN thinking_level TEXT NOT NULL DEFAULT 'medium'");
+db.exec(`CREATE TABLE IF NOT EXISTS role_catalog (key TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '✦')`);
+for(const role of [['clarify','Clarify','⌕'],['implement','Implement','⚒'],['test','Tester','✓'],['review','Code review','◉'],['ux','UX designer','✦']] as const) db.prepare('INSERT OR IGNORE INTO role_catalog(key,name,icon) VALUES (?,?,?)').run(...role);
 db.exec(`CREATE TABLE IF NOT EXISTS scheduled_jobs (
   id INTEGER PRIMARY KEY, project_id INTEGER, agent_id INTEGER,
   title TEXT NOT NULL, instructions TEXT NOT NULL, utc_time TEXT NOT NULL,
@@ -157,11 +164,13 @@ export const defaults: Record<string, string> = {
   clarify: 'Check the goal, scope, acceptance criteria, prerequisites, dependencies and contradictions. Return clear questions if anything important is unresolved.',
   implement: 'Implement the approved ticket in the assigned worktree. Add appropriate tests and run relevant checks. Explain changes and any limitations.',
   test: 'Verify the acceptance criteria, project checks, regressions and relevant tickets. Report evidence for each finding. Do not approve unverified behavior.',
-  review: 'Review architecture, maintainability and notable security concerns. Report actionable findings.'
+  review: 'Review architecture, maintainability and notable security concerns. Report actionable findings.',
+  ux: 'Check usability, information hierarchy, accessibility and interaction quality. Report concrete improvements.'
 };
 for (const [role, instructions] of Object.entries(defaults)) db.prepare('INSERT OR IGNORE INTO role_profiles(role,project_id,instructions) VALUES (?,0,?)').run(role, instructions);
-const starterAgents=[['The Oracle','clarify','owl'],['Ripley','implement','raven'],['Deckard','test','wolf'],['The Watcher','review','otter']];
-for(const [name,role,avatar] of starterAgents) if(!db.prepare('SELECT 1 FROM agent_profiles WHERE role=?').get(role)) db.prepare('INSERT INTO agent_profiles(name,role,provider,model,avatar,instructions,capabilities,permissions) VALUES (?,?,?,?,?,?,?,?)').run(name,role,'codex','',avatar,'', '', '{}');
+const starterAgents=[['Number Six','clarify','owl','GPT-6.2 Sol'],['Number Eight','implement','raven','GPT-6.2 Sol'],['Number Three','test','wolf','GPT-6.1 Sol'],['Number One','review','otter','GPT-6 Astra'],['Number Five','ux','cat','GPT-6 Luna']];
+for(const [name,role,avatar,model] of starterAgents) { db.prepare('UPDATE agent_profiles SET name=?,model=?,roles=? WHERE role=? AND name IN (?,?,?,?,?,?,?)').run(name,model,JSON.stringify([role]),role,'The Oracle','Ripley','Deckard','The Watcher','Astra','Claudius',''); if(!db.prepare('SELECT 1 FROM agent_profiles WHERE role=?').get(role)) db.prepare('INSERT INTO agent_profiles(name,role,provider,model,avatar,instructions,capabilities,permissions,roles,enabled,thinking_level) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(name,role,'codex',model,avatar,'', '', '{}',JSON.stringify([role]),1,'medium'); }
+for(const [name,,avatar,model] of starterAgents) db.prepare('UPDATE agent_profiles SET model=?,avatar=? WHERE name=?').run(model,avatar,name);
 for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringify({clarify:1, implement:2, test:1}),autoRetryQuota:'false',retryMinutes:'30',agentPermissions:JSON.stringify({codexApproval:'never',claudeMode:'acceptEdits',claudeAllowedTools:'Read,Glob,Grep,Edit,Write'})})) db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)').run(key,value);
 
 export function rows(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).all(...args) as Record<string, any>[]; }

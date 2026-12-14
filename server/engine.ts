@@ -30,7 +30,7 @@ async function performGlobalJob(job:any) {
   publish('runner',{jobId:job.id,result});
 }
 function shellSafeBranch(id:number) { return `darkfab/ticket-${id}`; }
-function assignedAgent(ticket:any,role:Role) { const id=parse<Record<string,number>>(ticket.agent_assignments||'{}',{})[role]; return id?row('SELECT * FROM agent_profiles WHERE id=?',id):undefined; }
+function assignedAgent(ticket:any,role:Role) { const id=parse<Record<string,number>>(ticket.agent_assignments||'{}',{})[role]; if(id)return row('SELECT * FROM agent_profiles WHERE id=? AND enabled=1',id); if(role==='review'){const reviewers=parse<number[]>(ticket.review_agents||'[]',[]),passed=Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass'",ticket.id)?.n||0);const reviewerId=reviewers[passed];if(reviewerId)return row('SELECT * FROM agent_profiles WHERE id=? AND enabled=1',reviewerId);} return rows('SELECT * FROM agent_profiles WHERE enabled=1 AND provider!=\'\' AND model!=\'\' ORDER BY id').find(agent=>{const roles=parse<string[]>(agent.roles||'[]',agent.role?[agent.role]:[]);return roles.includes(role)}); }
 function missingCapabilities(ticket:any,role:Role) {
   const required=parse<Record<string,string[]>>(ticket.required_capabilities||'{}',{})[role]||[];
   if(!required.length)return [];
@@ -46,10 +46,10 @@ function effective(ticket:any,role:Role) {
   const dependencies=rows('SELECT d.depends_on,t.title,t.status FROM dependencies d JOIN tickets t ON t.id=d.depends_on WHERE d.ticket_id=?',ticket.id);
   const comments=rows('SELECT author,body FROM comments WHERE ticket_id=? ORDER BY id DESC LIMIT 20',ticket.id).reverse();
   const agent=assignedAgent(ticket,role);
-  return {project:{name:p.name,definition,repo_path:p.repo_path,github_repo:p.github_repo,target_branch:p.target_branch},role,agent:agent?{name:agent.name,avatar:agent.avatar,capabilities:agent.capabilities,instructions:agent.instructions,permissions:parse(agent.permissions,{})}:null,global,local,ticket:{id:ticket.id,type:ticket.ticket_type,title:ticket.title,description:ticket.description,desired_behavior:ticket.desired_behavior,unacceptable_behavior:ticket.unacceptable_behavior,required_capabilities:parse(ticket.required_capabilities,{}),acceptance:ticket.acceptance,instructions:ticket.instructions,test_instructions:ticket.test_instructions,check_config:parse(ticket.check_config,{}),revision:ticket.revision},dependencies,comments};
+  return {project:{name:p.name,definition,repo_path:p.repo_path,github_repo:p.github_repo,target_branch:p.target_branch},role,agent:agent?{name:agent.name,avatar:agent.avatar,capabilities:agent.capabilities,instructions:agent.instructions,thinkingLevel:agent.thinking_level,permissions:parse(agent.permissions,{})}:null,global,local,ticket:{id:ticket.id,type:ticket.ticket_type,title:ticket.title,description:ticket.description,desired_behavior:ticket.desired_behavior,unacceptable_behavior:ticket.unacceptable_behavior,required_capabilities:parse(ticket.required_capabilities,{}),acceptance:ticket.acceptance,instructions:ticket.instructions,test_instructions:ticket.test_instructions,check_config:parse(ticket.check_config,{}),revision:ticket.revision},dependencies,comments};
 }
 export function preview(ticketId:number,role:Role) { const ticket=row('SELECT * FROM tickets WHERE id=?',ticketId); if(!ticket) throw Error('Ticket not found'); return effective(ticket,role); }
-function prompt(snapshot:any) { return `Role: ${snapshot.role}\nAssigned agent: ${JSON.stringify(snapshot.agent)}\nProject: ${JSON.stringify(snapshot.project)}\nGlobal instructions: ${snapshot.global}\nProject instructions: ${snapshot.local}\nTicket: ${JSON.stringify(snapshot.ticket)}\nDependencies: ${JSON.stringify(snapshot.dependencies)}\nRelevant comments: ${JSON.stringify(snapshot.comments)}\nManager rules: Do not bypass required checks or permissions. Do not claim a merge or approval yourself. For clarification, ask concrete questions if needed. For testing, report evidence and failures.`; }
+function prompt(snapshot:any) { return `Role: ${snapshot.role}\nAssigned agent: ${JSON.stringify(snapshot.agent)}\nProject: ${JSON.stringify(snapshot.project)}\nGlobal instructions: ${snapshot.global}\nProject instructions: ${snapshot.local}\nTicket: ${JSON.stringify(snapshot.ticket)}\nDependencies: ${JSON.stringify(snapshot.dependencies)}\nRelevant comments: ${JSON.stringify(snapshot.comments)}\nHuman instructions have priority: read every ticket comment before starting. Treat explicit human comments as requirements and verify the implementation against them. Testers and reviewers must explain which human instructions they checked and report any mismatch with evidence. Manager rules: Do not bypass required checks or permissions. Do not claim a merge or approval yourself. For clarification, ask concrete questions if needed. For testing, report evidence and failures.`; }
 function reserve(ticket:any,role:Role): number | undefined {
   return transaction(() => {
     const current=row('SELECT * FROM tickets WHERE id=?',ticket.id);
@@ -252,7 +252,7 @@ async function perform(id:number) {
     event(id,'start',`${role} via ${record.provider}${record.model?` (${record.model})`:''}`);
     const snapshot=parse<any>(record.snapshot,{});
     const overrides=Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null));
-    const output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot),cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),...overrides}});
+    const output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot),cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
     if(controller.signal.aborted) throw Error('Run cancelled by user');
     if(role==='test'&&output.outcome==='pass') {
       const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
@@ -296,7 +296,7 @@ async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,
     if(staged.code>1)throw Error(`git diff: ${staged.stderr||staged.stdout}`);
     if(staged.code===1) {
       const agent=assignedAgent(latest,'implement');
-      const author=String(agent?.name||'DarkFab Agent').replace(/[\r\n]/g,' ');
+      const author='DarkFab Agent';
       const title=String(ticket.title).replace(/[\r\n]/g,' ');
       await git(['-c',`user.name=${author}`,'-c','user.email=agent@darkfab.local','commit','-m',`${ticket.ticket_type==='bugfix'?'fix':'feat'}: DF-${ticket.id} ${title} (${author})`],cwd);
     }
@@ -307,11 +307,14 @@ async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,
   run('UPDATE runs SET head_sha=?,base_sha=? WHERE id=?',head,base,id);
   run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,id,role==='review'?'review':'agent',out.outcome,out.evidence.join('\n')||out.summary,head,base);
   if(out.outcome==='fail') {
-    comment(ticket.id,'Test agent',`${out.summary}\n${out.evidence.join('\n')}`);
+    if(role==='review') run("DELETE FROM checks WHERE ticket_id=? AND kind='review'",ticket.id);
+    comment(ticket.id,role==='review'?'Review agent':'Test agent',`${out.summary}\n${out.evidence.join('\n')}`);
     update(ticket.id,latest.repair_count>=3?'draft':'todo',latest.repair_count>=3?'needs_human':'repair',latest.repair_count>=3?'Three repair rounds failed':'Repair requested'); return;
   }
   if(latest.revision!==latest.approved_revision) { update(ticket.id,'draft','stale','Requirements changed during work'); return; }
-  if(role==='test'&&parse<any>(p.definition,{}).codeReview) { update(ticket.id,'test','review_pending','Waiting for code review'); return; }
+  const reviewers=parse<number[]>(latest.review_agents||'[]',[]);
+  if(role==='test'&&(parse<any>(p.definition,{}).codeReview||reviewers.length)) { update(ticket.id,'test','review_pending',reviewers.length?'Waiting for review agents':'Waiting for code review'); return; }
+  if(role==='review'&&Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass'",ticket.id)?.n||0)<reviewers.length) { update(ticket.id,'test','review_pending','Waiting for the next reviewer'); return; }
   const state=await checks(latest,p,cwd,head,base);
   if(state==='pass') await merge(latest,p,cwd,head,base);
   else if(state==='pending') update(ticket.id,'test','checks_pending','Waiting for GitHub checks');

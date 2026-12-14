@@ -6,11 +6,13 @@ services:
     environment:
       DATA_DIR: /data
       HOME: /data/home
+      MCP_CODEX_HOME: /host-codex
       HOST: 0.0.0.0
       PROJECT_ROOT: /projects
       OLLAMA_URL: http://host.docker.internal:11434
     volumes:
       - ./data:/data
+      - ${CODEX_HOME:-${HOME}/.codex}:/host-codex
       - ${PROJECTS_DIR:-./projects}:/projects
     extra_hosts:
       - "host.docker.internal:host-gateway"
