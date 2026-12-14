@@ -1,0 +1,348 @@
+
+# DarkFabManager – Implementierungsspezifikation
+
+## 1. Ziel und technische Basis
+
+DarkFabManager ist ein lokaler Entwicklungsmanager für eine einzelne Person. Eine Jira-ähnliche Oberfläche verwaltet Tickets, die ab ihrer Freigabe automatisch von konfigurierbaren KI-Agenten umgesetzt, geprüft und über GitHub integriert werden.
+
+Das vorhandene Repository enthält bislang nur README, Lizenz und Git-Konfiguration; es gibt keine bestehende Implementierung zu erhalten.
+
+Festgelegte technische Basis:
+
+- TypeScript für Frontend, Backend und Agentensteuerung.
+- React mit Vite für die Browser-Oberfläche.
+- Node.js mit Fastify für die lokale HTTP-API.
+- SQLite mit versionierten Migrationen für persistente Daten.
+- Server-Sent Events für Live-Status und Logs.
+- Ein Backend-Prozess mit persistentem Scheduler; kein externer Queue-Dienst erforderlich.
+- Git für Branches und Worktrees, GitHub CLI mit bestehendem gh-Login für GitHub-Zugriffe.
+- Zunächst Linux als unterstützte Ausführungsplattform.
+
+Der Dienst bindet standardmäßig ausschließlich an Loopback. Die erste Version unterstützt mehrere lokale Projekte, aber keine Mehrbenutzerverwaltung, entfernten Worker oder automatischen Deployments.
+
+## 2. Oberfläche, Projekte und Tickets
+
+### Oberfläche
+
+Die Anwendung enthält:
+
+- Projektübersicht und Projekt-Wizard.
+- Ein Kanban-Board pro Projekt.
+- Ticketdetails mit Beschreibung, Anweisungen, Kommentaren, Verlauf, PR-Link und Prüfergebnissen.
+- Globale und projektspezifische Rolleneinstellungen.
+- Anbieter-, Modell- und Worker-Konfiguration.
+- Eine Laufübersicht mit Live-Ausgaben, Wartegründen, Pause und Abbruch.
+- Einen Bereich für Rückfragen und andere erforderliche menschliche Entscheidungen.
+
+### Projekt-Wizard
+
+Jedes Projekt erhält eine dauerhaft editierbare Definition. Strukturierte Felder werden durch Freitext ergänzt.
+
+| Bereich | Angaben |
+|---|---|
+| Zweck | Name, Zielgruppe, gewünschtes Verhalten, Umfang und bewusste Grenzen |
+| Repository | Neues oder bestehendes Projekt, lokaler Pfad, GitHub-Repository, Zielbranch |
+| Technologie | Sprachen, Frameworks, Laufzeit, Paketmanager, Datenbank |
+| Architektur | Struktur, Konventionen und weitere technische Vorgaben |
+| Entwicklung | Installations-, Start-, Build- und Testbefehle |
+| Prüfung | Testumgebung, Qualitätsanforderungen, erforderliche GitHub-Checks |
+| Automatisierung | Rollenbesetzung, Worker-Limits, Merge-Regeln und Berechtigungen |
+
+Bei vorhandenen Repositories werden Technologien und Befehle durch Inspektion vorgeschlagen und vom Nutzer bestätigt. Repository-Code wird beim Erkennen nicht automatisch ausgeführt.
+
+Bei neuen Projekten dürfen Angaben zunächst offenbleiben. Der Ready Check klärt später fehlende Voraussetzungen. Der Wizard zeigt vor dem Speichern eine gemeinsame Übersicht aus strukturierten Angaben und Freitext.
+
+GitHub-Repositories werden ausgewählt oder verbunden; ihre automatische Erstellung gehört nicht zur ersten Version.
+
+### Ticketinhalt
+
+Ein Ticket enthält mindestens:
+
+- Titel und Beschreibung.
+- Akzeptanzkriterien.
+- Umsetzungshinweise und zusätzliche Prüfanweisungen.
+- Priorität und Abhängigkeiten zu anderen Tickets.
+- Agenten-/Modellvorgaben pro Rolle.
+- Status, ergänzende Markierungen und Wartegrund.
+- Kommentare und Antworten von Mensch und Agenten.
+- Verknüpfte Branches, PRs, Läufe und Prüfnachweise.
+
+Neue Tickets entstehen in Draft. Der Nutzer darf einzelne Anbieter und Modelle fest vorgeben oder die Projektdefaults übernehmen. Beispiel: Umsetzung ausschließlich mit Codex und einem konkret konfigurierten Modell, Prüfung mit Claude oder einem lokalen Modell.
+
+Anzeigenamen wie „Astra“ werden auf eine tatsächlich unterstützte Modellkennung abgebildet. Nicht verifizierte Modellverfügbarkeit darf nicht vorausgesetzt werden.
+
+## 3. Workflow und Rollen
+
+### Zustände und Übergänge
+
+Draft → Ready Check → Todo → Progress → Test → Done
+
+| Zustand | Verhalten |
+|---|---|
+| Draft | Mensch erstellt oder überarbeitet den Auftrag; keine automatische Umsetzung |
+| Ready Check | Klärungs-Agent prüft den ausdrücklich zur Prüfung freigegebenen Auftrag |
+| Todo | Auftrag ist freigegeben und wartet auf Voraussetzungen sowie einen passenden Worker |
+| Progress | Umsetzung oder Reparatur läuft |
+| Test | Prüfung, optionales Code-Review, GitHub-Checks und Integration |
+| Done | Der zugehörige PR wurde erfolgreich in den Zielbranch gemergt |
+
+Ein eindeutiger Ready Check darf automatisch nach Todo freigeben. Die bewusste Freigabe aus Draft autorisiert damit den nachfolgenden automatischen Ablauf.
+
+Zusatzmarkierungen statt weiterer Spalten zeigen beispielsweise:
+
+- Rückfrage / Mensch erforderlich.
+- Conflict.
+- Wartet auf Abhängigkeit.
+- Anbieterlimit / Modell nicht verfügbar.
+- Blockierte Testumgebung.
+- Pausiert.
+
+Direkte Statusänderungen dürfen verpflichtende Prüfungen nicht umgehen. Done wird erst nach bestätigtem GitHub-Merge gesetzt.
+
+### Rollen
+
+Alle Rollen haben mitgelieferte Defaults und editierbare Arbeitsanweisungen.
+
+| Rolle | Default-Aufgabe |
+|---|---|
+| Klärung | Ziel, Umfang, Akzeptanzkriterien, Voraussetzungen, Abhängigkeiten und Widersprüche prüfen |
+| Umsetzung | Auftrag implementieren, geeignete Tests ergänzen, lokale Prüfungen ausführen und PR erstellen |
+| Prüfung | Akzeptanzkriterien, Testergebnisse, Regressionen, relevante andere Tickets und GitHub-Checks prüfen |
+| Code-Review, optional | Architektur, Wartbarkeit und auffällige Sicherheitsprobleme prüfen |
+
+Reparaturen verwenden die Umsetzungsrolle in einem neuen Lauf mit dem Fehlerbericht als Kontext. Sie dürfen von einem anderen passenden Agenten übernommen werden.
+
+Prüfung und Umsetzung sind separate Läufe mit frischem Rollenkontext. Derselbe Anbieter und dasselbe Modell sind erlaubt.
+
+### Editierbare Anweisungen
+
+Der Kontext eines Laufs besteht aus:
+
+1. Projektdefinition.
+2. Globaler Rollenanweisung.
+3. Ergänzungen der Rolle im Projekt.
+4. Ticketbeschreibung, Kriterien und rollenspezifischen Ergänzungen.
+5. Relevanten Kommentaren, Abhängigkeiten und vorherigen Ergebnissen.
+
+Mitgelieferte Defaults bleiben separat gespeichert und können wiederhergestellt werden. Effektive Anweisungen sind vor einem Lauf einsehbar.
+
+Freitext-Anweisungen und verbindliche Manager-Regeln bleiben getrennt: Ein Prompt darf beispielsweise erforderliche GitHub-Checks oder Berechtigungsgrenzen nicht deaktivieren.
+
+Jeder Lauf speichert eine feste Fassung seiner Anforderungen und Anweisungen. Änderungen gelten für folgende Läufe. Änderungen an Anforderungen während der Bearbeitung werden sichtbar markiert; eine Freigabe für veraltete Anforderungen reicht nicht zum Merge.
+
+### Rückfragen und Fehler
+
+- Unklarheit im Ready Check: Kommentar mit konkreten Fragen, zurück nach Draft und Markierung Rückfrage.
+- Fachlicher Widerspruch: Kommentar mit betroffenen Tickets und notwendiger Entscheidung, zurück nach Draft + Conflict.
+- Implementierungsfehler: Prüfbericht als Kommentar, zurück nach Progress und neuer Reparaturlauf.
+- Technischer Git-Konflikt: automatischer Reparaturversuch, sofern keine fachliche Entscheidung nötig ist.
+- Drei erfolglose Reparaturrunden: zurück nach Draft mit zusammengefasstem Fehlerbericht. Der ursprüngliche Implementierungslauf zählt nicht als Reparaturrunde.
+- Quota-, Login- oder Infrastrukturproblem: sichtbar warten beziehungsweise blockieren; nicht als Implementierungsfehler zählen.
+
+Der Nutzer beantwortet Fragen im Kommentarverlauf oder überarbeitet das Ticket und startet den Ready Check erneut. Agenten dürfen fachliche Entscheidungen vorschlagen, aber nicht stillschweigend selbst treffen.
+
+## 4. Prüfung und GitHub-Integration
+
+### Prüfanweisungen
+
+Prüfvorgaben werden auf drei Ebenen kombiniert:
+
+- Global: allgemeine Aufgaben der Prüfrolle.
+- Projekt: Testbefehle, Testumgebung, Qualitätsregeln und verpflichtende Checks.
+- Ticket: zusätzliche konkrete Erwartungen in Freitext.
+
+Beispiele für Ticketanweisungen:
+
+- „Prüfe, dass ein authentifizierter Aufruf von /api/orders HTTP 200 und das erwartete Antwortformat liefert.“
+- „Prüfe, dass die CI für den aktuellen PR-Commit erfolgreich durchgelaufen ist.“
+
+Zusätzlich zum Freitext gibt es strukturierte Prüfbausteine für wiederkehrende Anforderungen: Testbefehl ausführen, HTTP-Anfrage prüfen und GitHub-Checks prüfen. HTTP-Prüfungen referenzieren Zugangsdaten, statt Geheimnisse im Ticket zu speichern.
+
+Jede Prüfung liefert bestanden, fehlgeschlagen oder blockiert sowie einen Nachweis. Nachweise können Testausgaben, HTTP-Ergebnisse oder Links zu GitHub-Läufen sein.
+
+Fehlende Prüfvoraussetzungen werden nach Möglichkeit im Ready Check erkannt. Fehlende Checks gelten nicht als erfolgreich; laufende Checks führen zum Warten.
+
+### Abgleich mit anderen Tickets
+
+Der Prüfer erhält Zugriff auf Projektregeln sowie suchbare Ticketinformationen. Er berücksichtigt insbesondere Abhängigkeiten, verwandte Anforderungen, offene Konflikte und bereits integriertes Verhalten.
+
+Regressionstests sichern vorhandene Funktionen ab. Ein Agentenreview darf nicht als Garantie vollständiger Widerspruchsfreiheit dargestellt werden.
+
+### Git-Arbeitsweise und Merge
+
+- Pro Ticket eigener Branch und eigener Worktree.
+- Bestehende Änderungen im Hauptarbeitsverzeichnis werden nicht angefasst.
+- Ein Ticket behält seinen Branch und PR über Reparaturrunden hinweg.
+- Nach abgeschlossener Umsetzung wird der Branch gepusht und ein PR erstellt oder aktualisiert.
+- Die Prüfung bezieht sich auf den konkreten PR-Head-Commit und den relevanten Zielbranch-Stand.
+- Änderungen am PR invalidieren bestehende Freigaben.
+- Integrationen werden pro Repository serialisiert.
+- Ist der Zielbranch zwischenzeitlich verändert worden, wird er in den Ticketbranch integriert und die erforderliche Prüfung erneut durchgeführt.
+- Standard-Mergeverfahren ist Squash; alternativ Merge-Commit, falls im Projekt entsprechend konfiguriert.
+
+Der Test-Agent empfiehlt die Freigabe. Der Manager setzt die verbindlichen Bedingungen durch und führt den Merge über GitHub aus. Er umgeht weder Branch-Schutz noch erforderliche manuelle GitHub-Freigaben.
+
+Die erste Version fragt GitHub-Checks periodisch ab; sie benötigt keine öffentlich erreichbaren Webhooks. Ein anderweitig geschlossener oder gemergter PR wird mit dem lokalen Zustand abgeglichen.
+
+## 5. Agentenanbindung und Scheduler
+
+### Anbieter
+
+Die Anbieteranbindung erfolgt über austauschbare Adapter:
+
+- Codex: installierte CLI, ChatGPT-Anmeldung und nicht-interaktive Ausführung.
+- Claude: installierte Claude-Code-CLI mit bestehender Abo-Anmeldung.
+- Ollama: lokale API mit einem eigenen begrenzten Werkzeugzyklus für Lesen, Suchen, Änderungen und Befehlsausführung.
+
+Es werden keine Browser-Chats automatisiert und keine privaten Anbieterendpunkte direkt angesprochen. Ein API-Schlüssel ist für die gewünschten Abo-Integrationen nicht erforderlich. Es gibt keinen automatischen Wechsel auf kostenpflichtige API-Nutzung.
+
+Vor der weiteren Integration wird mit den tatsächlich installierten CLI-Versionen und Konten geprüft:
+
+- Authentifizierter automatischer Start.
+- Modellwahl.
+- Strukturierte Ergebnisse und Live-Ausgaben.
+- Fehler- und Limit-Erkennung.
+- Abbruch und Prozessbeendigung.
+
+Bei Ollama werden Tool-Calling-Fähigkeit und die grundlegende Bearbeitung eines Test-Repositories verifiziert. Modellverfügbarkeit und Nutzungsgrenzen werden nicht fest einprogrammiert.
+
+### Gemeinsame Schnittstellen
+
+Ein Anbieteradapter unterstützt:
+
+- Verfügbarkeit und Authentifizierungsstatus prüfen.
+- Modellkonfiguration prüfen und verfügbare Modelle ermitteln, soweit unterstützt.
+- Einen Lauf starten und Ereignisse liefern.
+- Einen Lauf abbrechen.
+- Ein strukturiertes Endergebnis beziehungsweise einen klassifizierten Fehler liefern.
+
+Ein Laufauftrag enthält Rolle, Kontextfassung, Workspace, Modell, Berechtigungen und Zeitlimit. Ein Ergebnis enthält Ausgang, Zusammenfassung, Nachweise, offene Fragen und gegebenenfalls Konflikte oder Reparaturbedarf.
+
+Der Manager validiert Ergebnisse, bevor er Zustände ändert. Ungültige oder unvollständige Agentenausgaben führen nicht zu einer Freigabe.
+
+### Scheduling und Parallelität
+
+- Standard: maximal zwei Umsetzungs-/Reparaturläufe und ein Prüflauf global.
+- Zusätzlich maximal ein Ready-Check-Lauf.
+- Limits sind global, je Projekt und je Anbieter konfigurierbar.
+- Optionales Code-Review nutzt Prüfkapazität.
+- Abhängigkeiten müssen Done sein, bevor ein Ticket startet.
+- Innerhalb gleicher Priorität gilt die Reihenfolge der Freigabe.
+- Jeder aktive Auftrag wird atomar reserviert; ein Ticket erhält niemals zwei gleichzeitige Bearbeiter.
+- Strikte Agenten-/Modellvorgaben werden eingehalten. Ist kein passender Worker verfügbar, wartet das Ticket.
+- Automatische Alternativen sind nur innerhalb ausdrücklich erlaubter Konfigurationen zulässig.
+
+Wartezeiten auf GitHub-Checks belegen keinen Agentenprozess. Läufe haben ein konfigurierbares Zeitlimit, standardmäßig 60 Minuten; sie laufen nicht unbegrenzt.
+
+### Betrieb direkt auf dem Rechner
+
+Die gewählte Ausführung erfolgt ohne Container. Worktrees trennen den Code, sind aber keine Sicherheitsgrenze.
+
+Der Manager setzt projektbezogene Berechtigungen über die verfügbaren Sandbox- und Werkzeugmechanismen durch. Fehlende Rechte führen zu einer sichtbaren Freigabeanforderung, nicht zum automatischen Abschalten von Schutzmechanismen.
+
+Pro Lauf werden Arbeitsverzeichnis, temporäre Dateien und Umgebungsvariablen getrennt verwaltet. Projekte können Vorbereitungs- und Aufräumbefehle für Testdatenbanken, Ports und Dienste konfigurieren. Kann eine Testumgebung nicht parallel betrieben werden, werden die betreffenden Prüfungen serialisiert.
+
+GitHub-Zugang bleibt beim Manager; Zugangsdaten werden weder in Prompts noch in Logs geschrieben.
+
+## 6. Persistenz, Wiederaufnahme und Umsetzungsschritte
+
+### Persistente Daten
+
+SQLite speichert mindestens Projekte, Definitionen und deren Fassungen, Rollenprofile, Anbieterkonfigurationen, Tickets, Abhängigkeiten, Kommentare, Läufe, Ereignisse, Prüfungen und PR-Verknüpfungen.
+
+Größere Logs und Artefakte liegen in einem lokalen Anwendungsdatenverzeichnis und werden in der Datenbank referenziert. Geheimnisse werden nicht als normale Datenbankfelder gespeichert.
+
+Statuswechsel und Reservierungen erfolgen transaktional. Das Backend stellt typisierte Schnittstellen für Verwaltung, Workflow-Aktionen, Laufsteuerung und Ereignisstreams bereit. Anbieterimplementierungen bleiben vom Scheduler getrennt.
+
+### Unterbrechungen
+
+- Pause verhindert neue automatische Schritte; laufende Arbeit darf abschließen.
+- Abbruch beendet den laufenden Agenten samt zugehörigen Kindprozessen und erhält vorhandene Ergebnisse.
+- Nach einem Neustart erkennt der Manager verwaiste Läufe und gleicht Branches, PRs und Ergebnisse ab.
+- Unterbrochene Läufe werden nicht blind doppelt gestartet. Das Ticket zeigt den Zustand und bietet kontrolliertes Fortsetzen oder einen neuen Versuch an.
+- Worktrees mit nicht gesicherten Änderungen werden nicht automatisch gelöscht.
+
+### Implementierungsreihenfolge
+
+1. Anbieter-Prototyp: Codex, Claude und Ollama mit kleinem Test-Repository prüfen; GitHub-Zugriff über gh verifizieren.
+2. Grundanwendung: Datenbank, Projekt-Wizard, Rollenverwaltung, Board und Tickets.
+3. Vertikaler Ablauf: Ready Check bis PR, Prüfung und Merge zunächst mit einem Worker; Anbieteradapter austauschbar halten.
+4. Robuster Betrieb: Parallelität, Abhängigkeiten, Reparaturen, Merge-Serialisierung und Wiederaufnahme.
+5. Bedienbarkeit: Live-Logs, Prüfnachweise, Rückfragen, Konfigurationsprüfung und Setup-Dokumentation.
+
+### Tests und Abnahmekriterien
+
+Automatisierte Tests verwenden simulierte Anbieter und GitHub-Antworten. Echte Abo-Aufrufe bleiben separate, ausdrücklich gestartete Integrationstests.
+
+Nachzuweisen sind:
+
+- Eine klare Story durchläuft den gesamten Ablauf bis zum bestätigten GitHub-Merge.
+- Eine unklare Story erzeugt konkrete Rückfragen und startet keine Umsetzung.
+- Globale, projektbezogene und ticketspezifische Anweisungen werden nachvollziehbar kombiniert.
+- Strikte Modellvorgaben, Abhängigkeiten und Worker-Limits werden eingehalten.
+- Parallele Worker bearbeiten getrennte Worktrees und reservieren kein Ticket doppelt.
+- Ein fehlgeschlagener Test erzeugt einen Kommentar und einen Reparaturversuch.
+- Nach drei erfolglosen Reparaturen wird menschliches Eingreifen angefordert.
+- Fachliche Widersprüche führen nach Draft + Conflict.
+- Fehlende oder fehlgeschlagene Pflicht-Checks verhindern den Merge.
+- Neue PR-Commits und relevante Änderungen am Zielbranch erzwingen erneute Prüfung.
+- Quota-, Login- und Umgebungsprobleme werden korrekt als Wartezustände behandelt.
+- Neustart und Abbruch erzeugen weder doppelte PRs noch doppelte Merges.
+- Zugangsdaten erscheinen nicht in Ticketinhalten oder gespeicherten Ausgaben.
+
+Die erste Version ist abgeschlossen, wenn diese Abläufe mit den drei Anbieteradaptern bedienbar sind und mindestens ein echtes Testprojekt den vollständigen GitHub-Ablauf erfolgreich durchlaufen hat.
+
+## 7. Erweiterung der Anforderungen (14. Dezember 2026)
+
+Diese Anforderungen haben Vorrang vor früheren Aussagen über Ticket-Persistenz, feste Rollen und ausschließlich über die Konsole erfolgende Anmeldung.
+
+### Tickets als versionierte Dateien
+
+- Die fachliche Ticketdefinition ist keine SQLite-Zeile. Pro Ticket liegt eine eigenständige, maschinenlesbare Datei unter `.darkfab/tickets/` im jeweiligen Projekt-Repository. Sie enthält eine stabile ID, Titel, Typ (`story` oder `bugfix`), Beschreibung, gewünschtes und unerwünschtes Verhalten, Akzeptanzkriterien, Anweisungen, Abhängigkeiten sowie die zugewiesenen Agentenprofile.
+- Entwürfe dürfen als noch nicht commitete Dateien bearbeitet werden. Erst zusammen mit der umgesetzten Funktion oder Fehlerbehebung wird die zugehörige Ticketdatei im Ticket-Branch committed und über denselben PR integriert. Nach der Integration bleibt diese Fassung in Git nachvollziehbar und kann zur Rekonstruktion einer Anwendung verwendet werden.
+- Laufzeitdaten wie aktive Reservierung, Wartegrund, Läufe und Logereignisse sind von der fachlichen Ticketdatei getrennt. Die Ticketdateien sind die maßgebliche Quelle für Anforderungen. Ein Import beziehungsweise Wiederaufbau aus den Dateien muss möglich sein. Vorhandene SQLite-Tickets werden ohne Datenverlust in Dateien migriert.
+- Ein Ticket darf nach dem Merge nicht stillschweigend umgeschrieben werden. Änderungen erhalten eine neue Revision beziehungsweise ein Folgeticket. Commit-Betreff und PR enthalten Ticket-ID und Tickettyp.
+
+### Bestehende Repositories initialisieren
+
+- Der Projekt-Wizard kann ein vorhandenes Repository für DarkFabManager initialisieren und die Verzeichnisstruktur `.darkfab/` anlegen. Er verändert den bestehenden Anwendungscode dabei nicht automatisch.
+- Eine ausdrücklich gestartete, lesende Analyse erkennt Architektur, Technologien, Befehle und vorhandene Funktionen. Der Nutzer prüft und bestätigt Vorschläge für Projektdefinition und erste Story- beziehungsweise Bugfix-Tickets, die das vorhandene Projekt abbilden. Die Analyse führt Repository-Code nicht aus.
+- Das Ergebnis ist ein brauchbarer Ausgangspunkt für die Weiterentwicklung und für einen späteren Neuaufbau anhand der Ticketdateien.
+
+### Dauerbetrieb und Wiederholungen
+
+- Pro Projekt und nach Möglichkeit pro Ticket kann eingestellt werden, ob Quota-, Login- und vorübergehende Infrastrukturfehler automatisch erneut versucht werden. Für Quota-Probleme wartet der Scheduler mit begrenztem Backoff und prüft periodisch, wann der Anbieter wieder verfügbar ist. Solche Wartezeiten verbrauchen keinen Worker und zählen nicht als Reparaturversuch.
+- Die UI zeigt den nächsten Versuch, den Grund und die Zahl der Versuche. Pause und Abbruch bleiben jederzeit möglich. Eine manuelle Freigabe, ein fehlendes Recht oder ein fachlicher Konflikt wird nicht automatisch durch wiederholte Versuche umgangen.
+
+### Benannte Agenten, Rollen und Zuordnung
+
+- Ein Agentenprofil hat einen frei wählbaren Anzeigenamen, Anbieter/CLI, konkrete Modellkennung, Rolle beziehungsweise Fähigkeiten, optionale Werkzeug- oder MCP-Konfiguration, Berechtigungsprofil und ein auswählbares Tier-Avatar. Anzeigename und verwendetes Profil erscheinen bei Ticketzuordnung, aktivem Bearbeiter, Historie, PR und Commit-Metadaten. Die Modellkennung wird separat gespeichert; Namen wie „Claudius“ sind keine Modell-IDs.
+- Standardrollen bleiben als Vorlagen erhalten. Nutzer können zusätzliche Rollen wie Bugfixer, Writer, CAD oder Visual Tester mit eigenen Anweisungen definieren. Ein Ticket weist pro benötigtem Schritt ein benanntes Agentenprofil über ein Dropdown zu. Rollen und Agentenprofile werden getrennt verwaltet, sodass mehrere Agenten dieselbe Rolle übernehmen können.
+- Ein Modellkatalog wird aus tatsächlich verfügbaren Anbieterinformationen beziehungsweise CLI-Funktionen ermittelt und aktuell gehalten. Wenn ein Anbieter keinen zuverlässigen Katalog liefert, ist eine manuelle Modellkennung mit sichtbarer Verfügbarkeitsprüfung erlaubt; nicht verifizierte Modellnamen werden nicht als verfügbar angezeigt.
+- Spezifische Fähigkeiten wie Blender-MCP oder visuelle Prüfung werden als konfigurierbare Voraussetzungen des Agentenprofils erfasst. Der Scheduler wählt nur einen passenden Agenten. Berechtigungen und MCP-Zugänge werden pro Lauf geprüft und nicht aus Freitext abgeleitet.
+
+### Zeitpläne
+
+- In der UI können geplante Jobs mit Name, Zeitplan, Zeitzone, Projekt, Agentenprofil, Rolle, präzisem Auftrag und Berechtigungen erstellt, pausiert und geändert werden. Beispiel: täglich Abhängigkeiten prüfen und Aktualisierungen als Tickets oder PRs vorschlagen.
+- Scheduler und Ausführung sind persistent und verhindern doppelte Starts nach einem Neustart. Ein Zeitplan darf weder Ticketfreigaben noch GitHub-Schutzregeln umgehen. Änderungen durch einen geplanten Job folgen dem gleichen Prüf- und Integrationsablauf wie normale Tickets.
+
+### Ticketvorlage und sichtbare Zuständigkeit
+
+- Jedes Ticket verlangt die Felder „Desired behavior“ und „Unacceptable behavior“ zusätzlich zu Beschreibung und Akzeptanzkriterien. Der Typ `story` oder `bugfix` ist ausdrücklich wählbar und Teil des Agentenkontexts und Commit-Betreffs.
+- Agenten erscheinen als Kacheln mit auswählbaren Tier-Avataren. Board, Ticketdetails und Verlauf zeigen den aktuell zuständigen Agenten mit Avatar sowie eine chronologische Liste der bisher beteiligten Agenten, Rollen, Modelle, Ergebnisse und Beiträge.
+- Anforderungen, die visuelle oder CAD-Arbeit benötigen, können gezielt einem passenden Profil zugewiesen werden.
+
+### Anmeldung und Berechtigungen in der UI
+
+- GitHub-, Codex- und Claude-Anmeldung lassen sich aus der lokalen Oberfläche starten und dort im jeweiligen offiziellen Geräte-/Browser-Login verfolgen. Die Anwendung zeigt Login-Status und konkrete notwendige Schritte, ohne Tokens in Ticketdateien, Prompts oder Logs zu speichern. Private oder undokumentierte Anbieterendpunkte werden nicht verwendet.
+- Berechtigungen werden als strukturierte Richtlinien für Lesen, Dateischreiben, Befehle, Netzwerk, MCP und GitHub-Aktionen konfiguriert. Automatisch zulässige Aktionen und zustimmungspflichtige Aktionen sind sichtbar. Ein Agentenlauf, der Zustimmung braucht, erhält einen sichtbaren Wartezustand mit konkreter Anfrage und kann danach fortgesetzt werden.
+- Dauerbetrieb darf Schutzmechanismen nicht pauschal deaktivieren. Voreinstellungen erlauben die üblichen Arbeitsschritte im zugewiesenen Worktree; riskante oder projektfremde Aktionen bleiben zustimmungspflichtig.
+
+### Zusätzliche Abnahme
+
+- Ticketdefinitionen lassen sich aus dem Repository ohne SQLite wiederherstellen und werden vor dem zugehörigen Feature-PR nicht committed.
+- Ein bestehendes Repository kann initialisiert und lesend analysiert werden; Vorschläge werden erst nach Nutzerprüfung gespeichert.
+- Ein Quota-Limit löst bei aktivierter Option einen zeitversetzten automatischen Versuch aus, ohne einen Worker zu belegen oder einen Reparaturzähler zu erhöhen.
+- Benannte Profile, Avatare, neue Rollen, Fähigkeiten, Modellwahl und Berechtigungen wirken sich nachweislich auf Scheduling, Ticketverlauf und Commit-Metadaten aus.
+- Ein geplanter Job läuft höchstens einmal pro Termin und erzeugt Änderungen über den normalen Ticket-Workflow.
+- UI-Anmeldungen verwenden die offiziellen Wege und legen keine Geheimnisse in Tickets oder Logs ab.

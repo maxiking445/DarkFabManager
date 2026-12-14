@@ -1,2 +1,41 @@
 # DarkFabManager
- 
+
+DarkFabManager is a local, single-user development manager. The UI is in English. Each ticket is a JSON file in its repository under `.darkfab/tickets/`. SQLite stores project settings, agent profiles, schedules, run history, comments and checks, but no persistent ticket table. A separate local state file under `data/ticket-state/` holds mutable workflow status.
+
+## Start with Docker
+
+Requirements: Docker Compose, a local Git repository with an `origin` remote, and an existing GitHub repository. Set `PROJECTS_DIR` to the parent directory containing your repositories:
+
+```sh
+PROJECTS_DIR=/absolute/path/to/projects docker compose up --build
+```
+
+Open <http://127.0.0.1:3000>. In the project wizard, use the path visible **inside the container**, such as `/projects/my-app`, and enter the GitHub repository as `owner/name`. Docker publishes the UI to the host's loopback interface only. SQLite and worktrees are kept in `./data`.
+
+The image includes Git, GitHub CLI, Codex CLI and Claude Code CLI. Use **Agents & roles → Sign in** for each provider; CLI credentials persist in `./data/home` inside the Docker volume. Login starts the provider's browser or device flow and shows its instructions in the UI. For Ollama, Compose points to `host.docker.internal:11434`; configure Ollama to accept connections from Docker. The app does not automatically use paid API credentials.
+
+## Start directly on Linux
+
+Requires Node.js 24+, npm, Git, GitHub CLI, and at least one supported provider CLI or Ollama.
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+The app listens on `127.0.0.1:3000` by default. `npm run dev` starts the API and Vite development server; open the Vite URL. Set `DATA_DIR` for persistent data and `PROJECT_ROOT` to restrict project paths. The Docker configuration uses `/projects` as that root. `HOST` and `PORT` control the bind address.
+
+Run `npm test` for API, persistence and a complete simulated workflow using local Git and fake provider/GitHub CLIs. Run `npm run build` for TypeScript and frontend checks.
+
+## Workflow
+
+Create a project for an existing Git repository, then use **Initialize** to create `.darkfab/`. **Analyze & create drafts** reads the README and top-level layout, updates `.darkfab/project.json`, and creates provisional draft tickets; review them before approval. Draft ticket files are excluded through the repository's local Git exclude file. Add a Story or Bugfix ticket with desired and unacceptable behavior, acceptance criteria, agent assignments and dependencies. **Approve for Ready Check** starts the automatic workflow. An unambiguous ticket moves to Todo, then an implementation agent works in a dedicated Git worktree. The manager commits the ticket file together with the code, pushes the branch, creates a pull request, asks a separate test agent to verify the result, waits for configured GitHub checks, and merges only after checking the PR head, target branch and ticket revision. Failed verification requests repair; three unsuccessful repair rounds return the ticket to Draft.
+
+Create named agent profiles with animal avatars and assign them by role in the ticket editor. The implementing agent's name and the Story/Bugfix type appear in the Git commit. Daily scheduled jobs create approved tickets at a configured local time and IANA time zone. Quota retries can be enabled in **Agents & roles** and resume automatically with bounded backoff. Set global or agent-specific Codex/Claude permission modes there too; blocked approval requests surface as `approval_needed` on the ticket. Pause the scheduler or a ticket, cancel a run, and inspect live events in **Runs**. A restart marks active runs as interrupted; resume is explicit. No worktree with uncommitted changes is automatically deleted.
+
+## Current limits
+
+The app is intended for a trusted local machine and trusted repositories. A worktree is not a security boundary. The Ollama adapter has a bounded tool loop, but its command tool executes in the worktree without a container-level per-run sandbox. Codex and Claude use their own CLI permission mechanisms. GitHub branch protection and required manual approvals are left to GitHub. The manager does not create GitHub repositories, deploy apps or manage multiple users. Repository analysis produces provisional tickets from filenames and README content; it does not claim to fully reconstruct behavior. Codex models come from its app-server catalog, Ollama models from `/api/tags`; Claude's CLI does not expose a comparable catalog here, so its model ID remains editable.
+
+The end-to-end GitHub flow needs a valid authenticated `gh` session, reachable GitHub, a pushable `origin` remote and provider authentication. These external integrations are not exercised by the local build.

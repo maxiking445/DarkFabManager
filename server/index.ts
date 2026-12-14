@@ -1,0 +1,158 @@
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import { existsSync, readFileSync, mkdirSync, writeFileSync, appendFileSync, readdirSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { row, rows, run, json, parse, transaction, defaults } from './db.ts';
+import { availability } from './agents.ts';
+import { tick, recover, cancel, listeners, preview } from './engine.ts';
+import { command } from './process.ts';
+import { startLogin, loginStatus } from './auth.ts';
+import { z } from 'zod';
+
+const app=Fastify({logger:process.env.NODE_ENV!=='test',bodyLimit:1024*1024});
+await app.register(cors,{origin:false});
+function bad(reply:any,message:string,status=400) { return reply.code(status).send({error:message}); }
+function params(req:any) { return Number(req.params.id); }
+function ticket(id:number) { return row('SELECT * FROM tickets WHERE id=?',id); }
+function settings() { return Object.fromEntries(rows('SELECT * FROM settings').map(x=>[x.key,parse(x.value,x.value)])); }
+function body(req:any) { return req.body as any||{}; }
+function allowedPath(path:string) { const root=resolve(process.env.PROJECT_ROOT||'/'); const value=resolve(path); return root==='/'||value===root||value.startsWith(root+'/'); }
+const projectSchema=z.object({name:z.string().trim().min(1),repo_path:z.string().trim().min(1),github_repo:z.string().optional(),target_branch:z.string().optional(),definition:z.record(z.string(),z.unknown()).optional()});
+const ticketSchema=z.object({project_id:z.number().int().positive().optional(),title:z.string().trim().min(1),description:z.string().optional(),acceptance:z.string().optional(),instructions:z.string().optional(),test_instructions:z.string().optional(),ticket_type:z.enum(['story','bugfix']).optional(),desired_behavior:z.string().trim().min(1),unacceptable_behavior:z.string().trim().min(1),agent_assignments:z.record(z.string(),z.number().int().nonnegative()).optional(),priority:z.number().int().min(1).max(4).optional(),role_models:z.record(z.string(),z.unknown()).optional(),check_config:z.record(z.string(),z.unknown()).optional()});
+app.get('/api/health',async()=>({ok:true}));
+app.get('/api/state',async()=>({projects:rows('SELECT * FROM projects ORDER BY id DESC').map(p=>({...p,definition:parse(p.definition,{})})),tickets:rows('SELECT * FROM tickets ORDER BY priority,id').map(t=>({...t,role_models:parse(t.role_models,{}),agent_assignments:parse(t.agent_assignments,{})})),settings:settings(),roles:rows('SELECT * FROM role_profiles'),agents:rows('SELECT * FROM agent_profiles ORDER BY id').map(a=>({...a,permissions:parse(a.permissions,{})})),jobs:rows('SELECT * FROM scheduled_jobs ORDER BY id'),runs:rows('SELECT * FROM runs ORDER BY id DESC LIMIT 100').map(r=>({...r,snapshot:parse(r.snapshot,{}),result:parse(r.result,{})}))}));
+app.get('/api/providers',async()=>availability());
+app.post('/api/login/:provider',async(req:any,reply)=>{try{return {id:startLogin(String(req.params.provider))}}catch(e){return bad(reply,String(e))}});
+app.get('/api/login/:id',async(req:any,reply)=>loginStatus(String(req.params.id))||bad(reply,'Login session not found',404));
+app.get('/api/inspect',async(req:any,reply)=>{
+  const path=String(req.query.path||''); if(!path||!allowedPath(path)) return bad(reply,'Invalid repository path');
+  const root=resolve(path),result:any={git:existsSync(join(root,'.git')),suggestions:{}};
+  if(existsSync(join(root,'package.json'))) {
+    try { const pkg=JSON.parse(readFileSync(join(root,'package.json'),'utf8'));
+      result.suggestions={languages:'TypeScript / JavaScript',runtime:'Node.js',packageManager:existsSync(join(root,'pnpm-lock.yaml'))?'pnpm':existsSync(join(root,'yarn.lock'))?'yarn':'npm',installCommand:'npm install',startCommand:pkg.scripts?.dev?'npm run dev':pkg.scripts?.start?'npm start':'',buildCommand:pkg.scripts?.build?'npm run build':'',testCommand:pkg.scripts?.test?'npm test':''};
+    } catch { result.warning='Could not parse package.json'; }
+  }
+  if(existsSync(join(root,'pyproject.toml'))) result.suggestions={...result.suggestions,languages:'Python',packageManager:'pip'};
+  if(existsSync(join(root,'Cargo.toml'))) result.suggestions={...result.suggestions,languages:'Rust',packageManager:'cargo',buildCommand:'cargo build',testCommand:'cargo test'};
+  if(existsSync(join(root,'go.mod'))) result.suggestions={...result.suggestions,languages:'Go',buildCommand:'go build ./...',testCommand:'go test ./...'};
+  return result;
+});
+app.get('/api/projects/:id/inspect',async(req:any,reply)=>{
+  const p=row('SELECT * FROM projects WHERE id=?',params(req)); if(!p) return bad(reply,'Project not found',404);
+  const found:any={};
+  for(const name of ['package.json','pyproject.toml','Cargo.toml','go.mod','pom.xml']) {
+    const path=join(p.repo_path,name); if(existsSync(path)) found[name]=name==='package.json'?JSON.parse((await import('node:fs')).readFileSync(path,'utf8')):{present:true};
+  }
+  return found;
+});
+app.post('/api/projects/:id/initialize',async(req:any,reply)=>{
+  const p=row('SELECT * FROM projects WHERE id=?',params(req)); if(!p) return bad(reply,'Project not found',404);
+  if(!allowedPath(p.repo_path)||!existsSync(join(p.repo_path,'.git'))) return bad(reply,'A local Git repository is required');
+  const root=join(p.repo_path,'.darkfab'); mkdirSync(join(root,'tickets'),{recursive:true});
+  const definition=join(root,'project.json'); if(!existsSync(definition)) writeFileSync(definition,JSON.stringify({schemaVersion:1,name:p.name,definition:parse(p.definition,{})},null,2)+'\n');
+  const exclude=join(p.repo_path,'.git','info','exclude'); mkdirSync(join(p.repo_path,'.git','info'),{recursive:true});
+  const rule='/.darkfab/tickets/DF-*.json'; if(!existsSync(exclude)||!readFileSync(exclude,'utf8').split(/\r?\n/).includes(rule)) appendFileSync(exclude,`\n${rule}\n`);
+  return {ok:true,path:root};
+});
+app.post('/api/projects/:id/analyze',async(req:any,reply)=>{
+  const p=row('SELECT * FROM projects WHERE id=?',params(req));if(!p)return bad(reply,'Project not found',404);
+  if(!allowedPath(p.repo_path)||!existsSync(join(p.repo_path,'.git')))return bad(reply,'A local Git repository is required');
+  const definition=parse<any>(p.definition,{}),readme=['README.md','README.MD','readme.md'].map(n=>join(p.repo_path,n)).find(existsSync);
+  const overview=readme?readFileSync(readme,'utf8').slice(0,12000):'';
+  const modules=readdirSync(p.repo_path,{withFileTypes:true}).filter(x=>x.isDirectory()&&!x.name.startsWith('.')&&!['node_modules','vendor','dist','build','target','data','coverage'].includes(x.name)).slice(0,12).map(x=>x.name);
+  const scripts=existsSync(join(p.repo_path,'package.json'))?(()=>{try{return JSON.parse(readFileSync(join(p.repo_path,'package.json'),'utf8')).scripts||{}}catch{return {}}})():{};
+  const updated={...definition,repositoryOverview:overview,modules,scripts,analysisNote:'Read-only baseline from repository names and README. Review every proposed ticket before approval.'};
+  run('UPDATE projects SET definition=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',json(updated),p.id);
+  const root=join(p.repo_path,'.darkfab');mkdirSync(join(root,'tickets'),{recursive:true});
+  writeFileSync(join(root,'project.json'),JSON.stringify({schemaVersion:1,name:p.name,definition:updated},null,2)+'\n');
+  const exclude=join(p.repo_path,'.git','info','exclude'),rule='/.darkfab/tickets/DF-*.json';
+  mkdirSync(join(p.repo_path,'.git','info'),{recursive:true});
+  if(!existsSync(exclude)||!readFileSync(exclude,'utf8').split(/\r?\n/).includes(rule))appendFileSync(exclude,`\n${rule}\n`);
+  const created:number[]=[];
+  for(const name of modules) {
+    const title=`Document existing ${name} behavior`;
+    if(row('SELECT 1 FROM tickets WHERE project_id=? AND title=?',p.id,title))continue;
+    const files=readdirSync(join(p.repo_path,name)).filter(n=>!n.startsWith('.')).slice(0,20);
+    const description=`Baseline for ${name}. Found: ${files.join(', ')||'no visible files'}. Review the implementation and replace this provisional description with observed behavior.`;
+    const id=run('INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance,status) VALUES (?,?,?,?,?,?,?)',p.id,title,description,'Preserve the current user-visible behavior of this component. Record concrete examples after review.','Unintentional changes to existing behavior or public interfaces.','Document observed behavior and verify existing checks.','draft').lastInsertRowid;
+    created.push(Number(id));
+  }
+  return {ok:true,modules,created,definition:updated};
+});
+app.post('/api/projects',async(req:any,reply)=>{
+  const parsed=projectSchema.safeParse(body(req)); if(!parsed.success) return bad(reply,'Invalid project fields'); const b=parsed.data;
+  if(!allowedPath(b.repo_path)) return bad(reply,'Repository path is outside PROJECT_ROOT');
+  const id=run('INSERT INTO projects(name,definition,repo_path,github_repo,target_branch) VALUES (?,?,?,?,?)',b.name.trim(),json(b.definition||{}),resolve(b.repo_path),b.github_repo||'',b.target_branch||'main').lastInsertRowid;
+  return reply.code(201).send({id:Number(id)});
+});
+app.put('/api/projects/:id',async(req:any,reply)=>{
+  const parsed=projectSchema.safeParse(body(req)),id=params(req); if(!parsed.success) return bad(reply,'Invalid project fields'); const b=parsed.data; if(!row('SELECT 1 FROM projects WHERE id=?',id)) return bad(reply,'Project not found',404);
+  if(!b.name?.trim()||!b.repo_path?.trim()||!allowedPath(b.repo_path)) return bad(reply,'Invalid project fields');
+  run('UPDATE projects SET name=?,definition=?,repo_path=?,github_repo=?,target_branch=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',b.name.trim(),json(b.definition||{}),resolve(b.repo_path),b.github_repo||'',b.target_branch||'main',id); return {ok:true};
+});
+app.post('/api/tickets',async(req:any,reply)=>{
+  const parsed=ticketSchema.safeParse(body(req)); if(!parsed.success) return bad(reply,'Title, desired behavior and unacceptable behavior are required'); const b=parsed.data; if(!row('SELECT 1 FROM projects WHERE id=?',Number(b.project_id))) return bad(reply,'Project required');
+  const id=run('INSERT INTO tickets(project_id,title,description,acceptance,instructions,test_instructions,priority,role_models,check_config,ticket_type,desired_behavior,unacceptable_behavior,agent_assignments) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',Number(b.project_id),b.title.trim(),b.description||'',b.acceptance||'',b.instructions||'',b.test_instructions||'',Number(b.priority)||2,json(b.role_models||{}),json(b.check_config||{}),b.ticket_type||'story',b.desired_behavior||'',b.unacceptable_behavior||'',json(b.agent_assignments||{})).lastInsertRowid;
+  return reply.code(201).send({id:Number(id)});
+});
+app.put('/api/tickets/:id',async(req:any,reply)=>{
+  const id=params(req),t=ticket(id),parsed=ticketSchema.safeParse(body(req)); if(!t) return bad(reply,'Ticket not found',404); if(!parsed.success) return bad(reply,'Title, desired behavior and unacceptable behavior are required'); const b=parsed.data;
+  if(t.status==='done') return bad(reply,'Merged ticket cannot be edited');
+  if(!b.title?.trim()) return bad(reply,'Title required');
+  run('UPDATE tickets SET title=?,description=?,acceptance=?,instructions=?,test_instructions=?,priority=?,role_models=?,check_config=?,ticket_type=?,desired_behavior=?,unacceptable_behavior=?,agent_assignments=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=?',b.title.trim(),b.description||'',b.acceptance||'',b.instructions||'',b.test_instructions||'',Number(b.priority)||2,json(b.role_models||{}),json(b.check_config||{}),b.ticket_type||'story',b.desired_behavior||'',b.unacceptable_behavior||'',json(b.agent_assignments||{}),id);
+  if(t.status!=='draft') run("UPDATE tickets SET flag='stale',wait_reason='Requirements changed during work' WHERE id=?",id);
+  return {ok:true};
+});
+app.get('/api/tickets/:id',async(req:any,reply)=>{
+  const id=params(req),t=ticket(id); if(!t) return bad(reply,'Ticket not found',404);
+  return {...t,role_models:parse(t.role_models,{}),check_config:parse(t.check_config,{}),agent_assignments:parse(t.agent_assignments,{}),dependencies:rows('SELECT depends_on FROM dependencies WHERE ticket_id=?',id).map(x=>x.depends_on),comments:rows('SELECT * FROM comments WHERE ticket_id=? ORDER BY id',id),runs:rows('SELECT * FROM runs WHERE ticket_id=? ORDER BY id',id).map(r=>({...r,snapshot:parse(r.snapshot,{}),result:parse(r.result,{})})),checks:rows('SELECT * FROM checks WHERE ticket_id=? ORDER BY id DESC',id)};
+});
+app.put('/api/tickets/:id/dependencies',async(req:any,reply)=>{
+  const id=params(req),ids=body(req).ids,current=ticket(id); if(!current||!Array.isArray(ids)||ids.some((v:any)=>!Number.isInteger(v)||v===id||ticket(v)?.project_id!==current.project_id)) return bad(reply,'Invalid dependencies');
+  try { transaction(()=>{run('DELETE FROM dependencies WHERE ticket_id=?',id); for(const dep of ids) run('INSERT INTO dependencies(ticket_id,depends_on) VALUES (?,?)',id,dep);
+      const cycle=row(`WITH RECURSIVE reach(x) AS (SELECT depends_on FROM dependencies WHERE ticket_id=? UNION SELECT d.depends_on FROM dependencies d JOIN reach r ON d.ticket_id=r.x) SELECT 1 AS cycle FROM reach WHERE x=? LIMIT 1`,id,id);
+      if(cycle) throw Error('Dependency cycle'); });
+  } catch(e) { return bad(reply,String(e)); }
+  return {ok:true};
+});
+app.post('/api/tickets/:id/comments',async(req:any,reply)=>{
+  const id=params(req),b=body(req); if(!ticket(id)||!b.body?.trim()) return bad(reply,'Ticket and comment required');
+  run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)',id,'User',b.body.trim()); return reply.code(201).send({ok:true});
+});
+app.post('/api/tickets/:id/approve',async(req:any,reply)=>{
+  const id=params(req),t=ticket(id); if(!t) return bad(reply,'Ticket not found',404);
+  if(t.status!=='draft') return bad(reply,'Only draft tickets can enter Ready Check');
+  run("UPDATE tickets SET status='ready_check',flag='',wait_reason='',repair_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?",id); void tick(); return {ok:true};
+});
+app.post('/api/tickets/:id/resume',async(req:any,reply)=>{
+  const id=params(req),t=ticket(id); if(!t) return bad(reply,'Ticket not found',404);
+  if(!['interrupted','cancelled','blocked','auth','quota','environment','model','approval_needed','checks_failed','merge_wait','stale'].includes(t.flag)) return bad(reply,'Ticket is not resumable');
+  run("UPDATE tickets SET status=CASE WHEN status='progress' THEN 'todo' ELSE status END,flag='',wait_reason='' WHERE id=?",id); void tick(); return {ok:true};
+});
+app.post('/api/tickets/:id/pause',async(req:any,reply)=>{const id=params(req);if(!ticket(id))return bad(reply,'Ticket not found',404);run("UPDATE tickets SET flag='paused',wait_reason='Paused by user' WHERE id=?",id);return {ok:true};});
+app.get('/api/tickets/:id/instructions/:role',async(req:any,reply)=>{try{return preview(params(req),req.params.role)}catch(e){return bad(reply,String(e),404)}});
+app.get('/api/runs/:id/events',async(req:any)=>rows('SELECT * FROM events WHERE run_id=? ORDER BY id',params(req)));
+app.post('/api/runs/:id/cancel',async(req:any,reply)=>cancel(params(req))?{ok:true}:bad(reply,'Run is not active',404));
+const agentSchema=z.object({name:z.string().trim().min(1).max(80),role:z.string().trim().min(1).max(40),provider:z.enum(['codex','claude','ollama']),model:z.string().max(100).default(''),avatar:z.enum(['fox','owl','wolf','cat','bear','rabbit','otter','raven']).default('fox'),instructions:z.string().default(''),capabilities:z.string().default(''),permissions:z.record(z.string(),z.unknown()).optional()});
+app.post('/api/agents',async(req:any,reply)=>{const parsed=agentSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid agent profile');const a=parsed.data;const id=run('INSERT INTO agent_profiles(name,role,provider,model,avatar,instructions,capabilities,permissions) VALUES (?,?,?,?,?,?,?,?)',a.name,a.role,a.provider,a.model,a.avatar,a.instructions,a.capabilities,json(a.permissions||{})).lastInsertRowid;return reply.code(201).send({id:Number(id)});});
+app.put('/api/agents/:id',async(req:any,reply)=>{const parsed=agentSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid agent profile');if(!row('SELECT 1 FROM agent_profiles WHERE id=?',params(req)))return bad(reply,'Agent not found',404);const a=parsed.data;run('UPDATE agent_profiles SET name=?,role=?,provider=?,model=?,avatar=?,instructions=?,capabilities=?,permissions=? WHERE id=?',a.name,a.role,a.provider,a.model,a.avatar,a.instructions,a.capabilities,json(a.permissions||{}),params(req));return {ok:true};});
+const jobSchema=z.object({project_id:z.number().int().positive(),agent_id:z.number().int().positive().nullable().optional(),title:z.string().trim().min(1),instructions:z.string().trim().min(1),utc_time:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),timezone:z.string().default('UTC').refine(value=>{try{new Intl.DateTimeFormat('en-US',{timeZone:value});return true}catch{return false}}),enabled:z.union([z.boolean(),z.number()]).optional()});
+app.post('/api/jobs',async(req:any,reply)=>{const parsed=jobSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid schedule');const j=parsed.data;if(!row('SELECT 1 FROM projects WHERE id=?',j.project_id)||j.agent_id&&!row('SELECT 1 FROM agent_profiles WHERE id=?',j.agent_id))return bad(reply,'Project or agent not found');const id=run('INSERT INTO scheduled_jobs(project_id,agent_id,title,instructions,utc_time,timezone,enabled) VALUES (?,?,?,?,?,?,?)',j.project_id,j.agent_id||null,j.title,j.instructions,j.utc_time,j.timezone,j.enabled===false||j.enabled===0?0:1).lastInsertRowid;return reply.code(201).send({id:Number(id)});});
+app.put('/api/jobs/:id',async(req:any,reply)=>{const parsed=jobSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid schedule');const j=parsed.data;if(!row('SELECT 1 FROM scheduled_jobs WHERE id=?',params(req)))return bad(reply,'Schedule not found',404);run('UPDATE scheduled_jobs SET project_id=?,agent_id=?,title=?,instructions=?,utc_time=?,timezone=?,enabled=? WHERE id=?',j.project_id,j.agent_id||null,j.title,j.instructions,j.utc_time,j.timezone,j.enabled===false||j.enabled===0?0:1,params(req));return {ok:true};});
+app.put('/api/roles/:role/:project',async(req:any,reply)=>{const {role,project}=req.params; if(!['clarify','implement','test','review'].includes(role)||typeof body(req).instructions!=='string')return bad(reply,'Invalid role');run('INSERT INTO role_profiles(role,project_id,instructions) VALUES (?,?,?) ON CONFLICT(role,project_id) DO UPDATE SET instructions=excluded.instructions',role,Number(project),body(req).instructions);return {ok:true};});
+app.post('/api/roles/:role/:project/reset',async(req:any,reply)=>{const {role,project}=req.params;if(!defaults[role])return bad(reply,'Invalid role');if(Number(project)===0)run('UPDATE role_profiles SET instructions=? WHERE role=? AND project_id=0',defaults[role],role);else run('DELETE FROM role_profiles WHERE role=? AND project_id=?',role,Number(project));return {ok:true};});
+app.put('/api/settings',async(req:any,reply)=>{const b=body(req);for(const [key,value] of Object.entries(b)){if(!['paused','limits','providerLimits','autoRetryQuota','retryMinutes','agentPermissions','role:clarify','role:implement','role:test','role:review'].includes(key))return bad(reply,'Invalid setting');run('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',key,json(value));}void tick();return {ok:true};});
+app.get('/api/events',async(_req,reply)=>{
+  reply.hijack(); reply.raw.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','Connection':'keep-alive'});
+  const listener=(data:any)=>reply.raw.write(`data: ${JSON.stringify(data)}\n\n`); listeners.add(listener);
+  const heartbeat=setInterval(()=>reply.raw.write(': keepalive\n\n'),20000);
+  reply.raw.on('close',()=>{clearInterval(heartbeat);listeners.delete(listener)});
+});
+const dist=resolve('dist');
+app.get('/',async(_req,reply)=>reply.type('text/html').send((await import('node:fs')).readFileSync(join(dist,'index.html'))));
+app.get('/*',async(req:any,reply)=>{const path=resolve(dist,'.'+req.url);if(!path.startsWith(dist+'/')||!existsSync(path))return bad(reply,'Not found',404);const ext=path.split('.').at(-1);reply.type(({js:'application/javascript',css:'text/css',svg:'image/svg+xml',png:'image/png'} as any)[ext||'']||'application/octet-stream');return reply.send((await import('node:fs')).createReadStream(path));});
+if(process.env.NODE_ENV!=='test') {
+  recover(); setInterval(()=>void tick(),5000); void tick();
+  await app.listen({host:process.env.HOST||'127.0.0.1',port:Number(process.env.PORT)||3000});
+}
+export { app };

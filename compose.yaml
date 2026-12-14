@@ -1,0 +1,16 @@
+services:
+  manager:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      DATA_DIR: /data
+      HOME: /data/home
+      HOST: 0.0.0.0
+      PROJECT_ROOT: /projects
+      OLLAMA_URL: http://host.docker.internal:11434
+    volumes:
+      - ./data:/data
+      - ${PROJECTS_DIR:-./projects}:/projects
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
