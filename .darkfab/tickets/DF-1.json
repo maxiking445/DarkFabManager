@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 1,
+  "project_id": 1,
+  "title": "Create an Favicon for the app",
+  "description": "Create a favicon",
+  "acceptance": "",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "I want to see a favicon in browser",
+  "unacceptable_behavior": "no favicon is there",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
