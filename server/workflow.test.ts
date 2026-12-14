@@ -21,16 +21,18 @@ const fs=require('fs'),cp=require('child_process'),path=process.env.FAKE_GH_STAT
 if(args[0]==='pr'&&args[1]==='list')console.log(JSON.stringify(state?[state]:[]));
 else if(args[0]==='pr'&&args[1]==='create'){state={number:1,url:'https://github.invalid/owner/repo/pull/1',state:'OPEN'};save();console.log(state.url)}
 else if(args[0]==='pr'&&args[1]==='view')console.log(JSON.stringify({...state,headRefOid:head()}));
-else if(args[0]==='pr'&&args[1]==='merge'){state.state='MERGED';save();console.log('merged')}
+else if(args[0]==='pr'&&args[1]==='merge'){Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500);state.state='MERGED';save();console.log('merged')}
 else {console.error('Unsupported fake gh command',args.join(' '));process.exit(1)}
 `);
   chmodSync(join(bin,'codex'),0o755); chmodSync(join(bin,'gh'),0o755);
   const {db,row,rows,run}=await import('./db.ts');
   const {tick}=await import('./engine.ts');
+  let pulse:ReturnType<typeof setInterval>|undefined;
   try {
     const project=Number(run('INSERT INTO projects(name,repo_path,github_repo,target_branch,definition) VALUES (?,?,?,?,?)','Demo',repo,'owner/repo','main','{}').lastInsertRowid);
     const ticket=Number(run("INSERT INTO tickets(project_id,title,description,acceptance,status,approved_revision,approved_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)",project,'Build feature','Create feature.txt','File exists','ready_check',1).lastInsertRowid);
     await tick();
+    pulse=setInterval(()=>{void tick()},10);
     const deadline=Date.now()+15000;
     while(Date.now()<deadline) { const state=row('SELECT status,flag,wait_reason FROM tickets WHERE id=?',ticket)!; if(state.status==='done') break; if(state.flag&&state.flag!=='repair') throw Error(`Workflow stopped: ${JSON.stringify(state)}`); await new Promise(resolve=>setTimeout(resolve,100)); }
     assert.equal(row('SELECT status FROM tickets WHERE id=?',ticket)?.status,'done');
@@ -40,5 +42,5 @@ else {console.error('Unsupported fake gh command',args.join(' '));process.exit(1
     assert.equal(JSON.parse(git(['show',`HEAD:.darkfab/tickets/DF-${ticket}.json`],worktree)).title,'Build feature');
     assert.match(git(['log','-1','--format=%s'],worktree),/^feat: DF-1 Build feature \(DarkFab Agent\)$/);
     assert.equal(JSON.parse(readFileSync(process.env.FAKE_GH_STATE!,'utf8')).state,'MERGED');
-  } finally { db.close(); process.env.PATH=oldPath; rmSync(dir,{recursive:true,force:true}); }
+  } finally { if(pulse)clearInterval(pulse); db.close(); process.env.PATH=oldPath; rmSync(dir,{recursive:true,force:true}); }
 });

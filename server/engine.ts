@@ -262,10 +262,10 @@ async function perform(id:number) {
       output.evidence.push(...checks.evidence);
       if(checks.outcome!=='pass') { output.outcome=checks.outcome; output.summary=checks.outcome==='fail'?'Structured verification failed':'Structured verification is blocked'; }
     }
-    run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output),id);
     event(id,'result',output.summary);
     if(output.errorType!=='quota'&&classify(output.summary)!=='quota')run("UPDATE tickets SET retry_count=0,retry_at='' WHERE id=?",ticket.id);
     await applyResult(ticket,p,role,output,id,cwd);
+    run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output),id);
   } catch(e) {
     const message=String(e); const category=controller.signal.aborted?'cancelled':classify(message);
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',category==='cancelled'?'cancelled':'blocked',json({error:message}),id);
