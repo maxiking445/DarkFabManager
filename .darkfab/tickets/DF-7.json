@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 7,
+  "project_id": 1,
+  "title": "Place every dialog close button at the top right",
+  "description": "Dialog close buttons are inconsistent; the New Agent dialog is a visible example of an awkwardly placed X.",
+  "acceptance": "1. Every dialog has one visible X in the top-right of its header at desktop and mobile widths. 2. The New Agent dialog follows the same placement. 3. The button has an accessible Close label and visible focus state. 4. Close behavior and unsaved-change handling are consistent across dialogs.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Use a consistent dialog header with an X close button aligned to the top-right corner in every dialog, including New Agent, New Role and ticket details.",
+  "unacceptable_behavior": "A close button floating in the form body, shifting position between dialogs, overlapping content, or lacking a keyboard-accessible label.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

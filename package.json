@@ -7,7 +7,8 @@
     "dev": "concurrently -k \"tsx watch server/index.ts\" \"vite --host 127.0.0.1\"",
     "build": "tsc --noEmit && vite build",
     "start": "tsx server/index.ts",
-    "test": "node --import tsx --test server/*.test.ts"
+    "test": "node --import tsx --test server/*.test.ts",
+    "test:dialogs": "npm run build && node --test test/dialogs.test.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.1.0",
@@ -22,6 +23,7 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
     "concurrently": "^9.2.0",
+    "playwright": "^1.66.0",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",
     "vite": "^7.2.0"

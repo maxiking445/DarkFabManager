@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test, before, after } from 'node:test';
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+
+const project = { id: 1, name: 'Sample project', target_branch: 'main', definition: {} };
+const ticket = { id: 1, project_id: 1, title: 'Sample ticket', status: 'draft', priority: 2, revision: 1, ticket_type: 'feature' };
+const state = {
+  projects: [project],
+  tickets: [ticket],
+  agents: [{ id: 1, name: 'Sample agent', roles: ['implement'], provider: 'codex', model: 'GPT-6.2 Astra' }],
+  roleCatalog: [{ key: 'implement', name: 'Implement' }],
+  roles: [{ role: 'implement', project_id: 0, instructions: 'Existing role prompt' }],
+  jobs: [{ id: 1, title: 'Sample job', scope: 'global', utc_time: '03:00', timezone: 'UTC', enabled: 1 }],
+  runs: [],
+  settings: {},
+};
+
+let browser;
+let server;
+let url;
+
+before(async () => {
+  browser = await chromium.launch();
+  server = await preview({ preview: { host: '127.0.0.1', port: 0, proxy: {} } });
+  url = `http://127.0.0.1:${server.httpServer.address().port}`;
+});
+
+after(async () => {
+  await browser?.close();
+  if (server) {
+    const closed = once(server.httpServer, 'close');
+    server.httpServer.close();
+    await closed;
+  }
+});
+
+const editors = [
+  { title: 'New ticket', opener: '+ New ticket', field: 'Title' },
+  { title: 'Edit DF-1', card: 'Sample ticket', opener: 'Edit', field: 'Title' },
+  { title: 'New project', section: 'Projects', opener: '+ New project', field: 'Project name' },
+  { title: 'Edit project', section: 'Projects', opener: 'Edit', field: 'Project name' },
+  { title: 'New project', empty: true, opener: '+ New project', field: 'Project name' },
+  { title: 'New agent', tab: 'Agents', opener: '+ New agent', field: 'Name' },
+  { title: 'Edit agent', tab: 'Agents', opener: /Sample agent/, field: 'Name' },
+  { title: 'New role', tab: 'Roles', opener: '+ New role', field: 'Role name' },
+  { title: 'Implement', tab: 'Roles', opener: /Implement/, field: 'Role prompt' },
+  { title: 'New scheduled job', tab: 'Scheduler', opener: '+ New job', field: 'Title' },
+  { title: 'Edit job', tab: 'Scheduler', opener: 'Edit', field: 'Title' },
+  { title: 'Move ticket', drag: true, field: 'Reason for moving' },
+  { title: 'Delete ticket', card: 'Sample ticket', opener: 'Delete' },
+];
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 }]) {
+  for (const editor of editors) {
+    const name = editor.empty ? 'New project from empty board' : editor.title;
+    test(`${name} at ${viewport.width}px`, async t => {
+      const touch = viewport.width < 600;
+      const page = await browser.newPage({ viewport, hasTouch: touch });
+      t.after(() => page.close());
+      page.setDefaultTimeout(5000);
+      const writes = [];
+      const prompts = [];
+      page.on('dialog', prompt => {
+        prompts.push(prompt.type());
+        void prompt.dismiss();
+      });
+      await page.route(/\/api\//, route => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        if (request.method() !== 'GET') writes.push(path);
+        if (path === '/api/events') return route.abort();
+        if (path === '/api/state') return route.fulfill({ json: editor.empty ? { ...state, projects: [] } : state });
+        if (path === '/api/tickets/1') return route.fulfill({ json: ticket });
+        return route.fulfill({ json: {} });
+      });
+      await page.route('https://fonts.googleapis.com/**', route => route.abort());
+      await page.goto(url);
+
+      const button = name => page.getByRole('button', { name, exact: typeof name === 'string' });
+      if (editor.tab) {
+        await page.locator('.sidebar button').filter({ hasText: 'Settings' }).click();
+        await button(editor.tab).click();
+      }
+      if (editor.section) await page.locator('.sidebar button').filter({ hasText: editor.section }).click();
+      if (editor.card) await button(new RegExp(editor.card)).click();
+
+      const opener = editor.opener && button(editor.opener);
+      const open = async () => {
+        if (opener) {
+          await opener.press('Enter');
+          return;
+        }
+
+        const card = button(/Sample ticket/);
+        const destination = page.locator('.column').filter({ hasText: 'Ready Check' });
+        if (touch) {
+          // Deliver the HTML drag events directly because the columns scroll horizontally on mobile.
+          const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+          await card.dispatchEvent('dragstart', { dataTransfer });
+          await destination.dispatchEvent('drop', { dataTransfer });
+          await dataTransfer.dispose();
+        } else {
+          await card.dragTo(destination);
+        }
+      };
+      const dialog = page.getByRole('dialog', { name: editor.title, exact: true });
+      const close = dialog.getByRole('button', { name: 'Close', exact: true });
+      const field = editor.field && dialog.getByRole('textbox', { name: editor.field, exact: true });
+      await open();
+      await dialog.waitFor();
+      const originalValue = field && await field.inputValue();
+
+      assert.equal(await page.getByRole('dialog').count(), 1);
+      assert.equal(await close.count(), 1);
+      assert.equal(await dialog.getByRole('button', { name: 'Cancel' }).count(), 1);
+      assert.equal(await close.textContent(), '×');
+      assert.equal(await close.evaluate(element => element === document.activeElement), true);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      assert.deepEqual(await close.evaluate(element => {
+        const heading = element.parentElement.getBoundingClientRect();
+        const title = element.previousElementSibling.getBoundingClientRect();
+        const button = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          focused: element === document.activeElement,
+          ring: element.matches(':focus-visible') && style.outlineStyle === 'solid' && style.outlineWidth === '2px',
+          topGap: button.top - heading.top,
+          rightGap: heading.right - button.right,
+          overlapsTitle: button.left < title.right,
+        };
+      }), { focused: true, ring: true, topGap: 16, rightGap: touch ? 14 : 20, overlapsTitle: false });
+      const relativePosition = () => close.evaluate(element => {
+        const panel = element.closest('dialog').getBoundingClientRect();
+        const button = element.getBoundingClientRect();
+        return [button.top - panel.top, panel.right - button.right];
+      });
+      const position = await relativePosition();
+      await dialog.locator('.dialog-body').evaluate(element => { element.scrollTop = element.scrollHeight; });
+      assert.deepEqual(await relativePosition(), position, 'Close stays in place when the dialog body scrolls');
+
+      const dismissals = {
+        Escape: () => page.keyboard.press('Escape'),
+        Close: () => touch ? close.tap() : close.click(),
+        Cancel: () => dialog.getByRole('button', { name: 'Cancel' }).click(),
+        Backdrop: () => touch ? page.touchscreen.tap(2, 2) : page.mouse.click(2, 2),
+      };
+      for (const [label, dismiss] of Object.entries(dismissals)) {
+        if (field) await field.fill(`Unsaved after ${label}`);
+        await dismiss();
+        await dialog.waitFor({ state: 'detached' });
+        if (opener) assert.equal(await opener.evaluate(element => element === document.activeElement), true, `${label} restores focus`);
+        await open();
+        await dialog.waitFor();
+        if (field) assert.equal(await field.inputValue(), originalValue, `${label} discards the draft`);
+      }
+      assert.deepEqual(writes, []);
+      assert.deepEqual(prompts, []);
+    });
+  }
+}

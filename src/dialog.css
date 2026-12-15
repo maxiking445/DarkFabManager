@@ -1,0 +1,97 @@
+.editor-dialog {
+  position: fixed;
+  width: min(720px, calc(100% - 24px));
+  max-width: none;
+  max-height: min(90dvh, calc(100dvh - 24px));
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  background: #171923;
+  border: 1px solid #2b2e3c;
+  border-radius: 12px;
+  box-shadow: 0 25px 80px #0008;
+}
+
+.editor-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-dialog::backdrop {
+  background: #05060acc;
+}
+
+body:has(.editor-dialog[open]) {
+  overflow: hidden;
+}
+
+.dialog-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #2b2e3c;
+  overflow-wrap: anywhere;
+}
+
+.dialog-heading h2 {
+  margin: 6px 0 0;
+}
+
+.dialog-heading p {
+  margin: 6px 0 0;
+}
+
+.dialog-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.dialog-close:hover {
+  background: #282b3c;
+  color: #fff;
+}
+
+.editor-dialog :focus-visible {
+  outline: 2px solid #c1a8ff;
+  outline-offset: 3px;
+}
+
+.dialog-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 20px;
+  scroll-padding: 8px;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid #2b2e3c;
+  padding: 12px 20px;
+}
+
+.dialog-error {
+  max-height: 20dvh;
+  overflow: auto;
+  padding: 8px 20px;
+  background: #43262d;
+  color: #ffc2c6;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .dialog-heading,
+  .dialog-body,
+  .dialog-actions {
+    padding-inline: 14px;
+  }
+}
