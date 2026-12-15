@@ -1,5 +1,5 @@
 import { command, classify } from './process.ts';
-import { codexModels } from './models.ts';
+import { codexModels, claudeModels, claudeFallbackModels } from './models.ts';
 import { readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { resolve, relative, isAbsolute, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
@@ -39,7 +39,7 @@ export async function availability() {
   // Keep a useful, curated fallback when a CLI cannot expose its model catalog.
   const codexFallback=['gpt-6.3-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna','gpt-5.6-luna'];
   if(result.codex) result.codex.models=[...new Set([...codexFallback,...result.codex.models])];
-  if(result.claude&&!result.claude.models.length) result.claude.models=['claude-sonnet-4-5','claude-opus-4-5','claude-haiku-4-5'];
+  if(result.claude) result.claude.models=result.claude.available?await claudeModels():claudeFallbackModels;
   try { const response=await fetch(`${process.env.OLLAMA_URL||'http://127.0.0.1:11434'}/api/tags`,{signal:AbortSignal.timeout(3000)}); const body=await response.json() as any; result.ollama={available:response.ok,detail:response.ok?'Connected':`HTTP ${response.status}`,models:(body.models||[]).map((m:any)=>m.name)}; }
   catch(e) { result.ollama={available:false,detail:String(e),models:[]}; }
   try { const gh=await command('gh',['auth','status'],process.cwd(),10000); result.github={available:gh.code===0,authenticated:gh.code===0,detail:gh.code===0?'Authenticated':'Login required',models:[]}; }
