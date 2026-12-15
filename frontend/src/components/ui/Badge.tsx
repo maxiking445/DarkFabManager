@@ -1,4 +1,17 @@
+import { faCircleCheck, faCircleInfo, faCircleNotch, faCircleXmark, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
+import { Fa } from './Fa.tsx';
+
+const icons: Record<string, IconDefinition> = {
+  done: faCircleCheck, pass: faCircleCheck, available: faCircleCheck, configured: faCircleCheck, 'signed-in': faCircleCheck,
+  progress: faCircleNotch, running: faCircleNotch, test: faCircleNotch,
+  conflict: faCircleXmark, fail: faCircleXmark, 'checks-failed': faCircleXmark, unavailable: faCircleXmark,
+  question: faTriangleExclamation, blocked: faTriangleExclamation, environment: faTriangleExclamation,
+  auth: faTriangleExclamation, quota: faTriangleExclamation, interrupted: faTriangleExclamation,
+};
+
 /** Status or flag label such as "checks failed". Underscores become spaces and dashes in the class. */
 export function Badge({ status }: { status: string }) {
-  return <span className={'badge ' + status.replaceAll('_', '-')}>{status.replaceAll('_', ' ')}</span>;
+  const cls = status.replaceAll('_', '-').replaceAll(' ', '-');
+  return <span className={'badge ' + status.replaceAll('_', '-')}><Fa icon={icons[cls] ?? faCircleInfo} /> {status.replaceAll('_', ' ')}</span>;
 }
