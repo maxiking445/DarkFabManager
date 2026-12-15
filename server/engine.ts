@@ -11,7 +11,7 @@ const mergeQueues = new Map<string,Promise<void>>();
 let ticking=false;
 let lastReconcile=0;
 export function publish(type:string,data:any) { for(const listener of listeners) listener({type,data}); }
-export function event(runId:number,kind:string,message:string) { run('INSERT INTO events(run_id,kind,message) VALUES (?,?,?)',runId,kind,message.slice(0,20000)); publish('event',{runId,kind,message}); }
+export function event(runId:number,kind:string,message:string) { const result=run('INSERT INTO events(run_id,kind,message) VALUES (?,?,?)',runId,kind,message.slice(0,20000)); publish('event',{id:Number(result.lastInsertRowid),runId,kind,message}); }
 function comment(ticketId:number,author:string,body:string) { run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)',ticketId,author,body); publish('ticket',{ticketId}); }
 function update(ticketId:number,status:string,flag='',waitReason='') { run('UPDATE tickets SET status=?,flag=?,wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',status,flag,waitReason,ticketId); publish('ticket',{ticketId}); }
 function setting(key:string) { return row('SELECT value FROM settings WHERE key=?',key)?.value||''; }
@@ -23,12 +23,21 @@ function scheduleQuotaRetry(ticketId:number) {
   run('UPDATE tickets SET retry_at=?,retry_count=? WHERE id=?',new Date(Date.now()+minutes*60000).toISOString(),count,ticketId);
 }
 function project(ticket:any) { return row('SELECT * FROM projects WHERE id=?',ticket.project_id)!; }
-async function performGlobalJob(job:any) {
+async function performGlobalJob(job:any,id:number) {
   const agent=job.agent_id?row('SELECT * FROM agent_profiles WHERE id=?',job.agent_id):undefined;
   const permissions=parse<any>(agent?.permissions||'{}',{});
   const controller=new AbortController();
-  const result=await executeAgent({role:'implement',provider:agent?.provider||'codex',model:agent?.model||'',cwd:resolve(process.env.PROJECT_ROOT||process.cwd()),signal:controller.signal,timeout:60*60*1000,permissions,prompt:`You are running the scheduled global runner job "${job.title}". ${job.instructions}\n\nYou have no single project context. Use the DarkFab Manager MCP endpoint at http://127.0.0.1:${process.env.PORT||3000}/mcp (JSON-RPC over POST) to list projects and tickets, then inspect the relevant GitHub repositories with the available tools. Follow the requested policy for comments, drafts, merges and approvals. Do not merge unless the job explicitly allows it. Return a structured report with every repository and action.`,log:message=>publish('runner',{jobId:job.id,message})});
-  publish('runner',{jobId:job.id,result});
+  controllers.set(id,controller);
+  try {
+    const result=await executeAgent({role:'implement',provider:agent?.provider||'codex',model:agent?.model||'',cwd:resolve(process.env.PROJECT_ROOT||process.cwd()),signal:controller.signal,timeout:60*60*1000,permissions,prompt:`You are running the scheduled global runner job "${job.title}". ${job.instructions}\n\nYou have no single project context. Use the DarkFab Manager MCP endpoint at http://127.0.0.1:${process.env.PORT||3000}/mcp (JSON-RPC over POST) to list projects and tickets, then inspect the relevant GitHub repositories with the available tools. Follow the requested policy for comments, drafts, merges and approvals. Do not merge unless the job explicitly allows it. Return a structured report with every repository and action.`,log:message=>{event(id,'log',message);publish('runner',{jobId:job.id,message})}});
+    run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',controller.signal.aborted?'cancelled':result.outcome,json(result),id);
+    event(id,'result',result.summary);
+    publish('runner',{jobId:job.id,result});
+  } catch(error) {
+    run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',controller.signal.aborted?'cancelled':'blocked',json({error:String(error)}),id);
+    event(id,'error',String(error));
+    publish('runner',{jobId:job.id,error:String(error)});
+  } finally { controllers.delete(id); }
 }
 function shellSafeBranch(id:number) { return `darkfab/ticket-${id}`; }
 function assignedAgent(ticket:any,role:Role) { const id=parse<Record<string,number>>(ticket.agent_assignments||'{}',{})[role]; if(id)return row('SELECT * FROM agent_profiles WHERE id=? AND enabled=1',id); if(role==='review'){const reviewers=parse<number[]>(ticket.review_agents||'[]',[]),passed=Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass'",ticket.id)?.n||0);const reviewerId=reviewers[passed];if(reviewerId)return row('SELECT * FROM agent_profiles WHERE id=? AND enabled=1',reviewerId);} return rows('SELECT * FROM agent_profiles WHERE enabled=1 AND provider!=\'\' AND model!=\'\' ORDER BY id').find(agent=>{const roles=parse<string[]>(agent.roles||'[]',agent.role?[agent.role]:[]);return roles.includes(role)}); }
@@ -57,33 +66,23 @@ function reserve(ticket:any,role:Role): number | undefined {
     if(!current||current.status!==ticket.status||row("SELECT 1 FROM runs WHERE ticket_id=? AND status='running'",ticket.id)) return;
     const config=roleSettings(current,role); const snapshot=effective(current,role);
     if(role==='implement'&&current.flag==='repair') run('UPDATE tickets SET repair_count=repair_count+1 WHERE id=?',ticket.id);
-    const result=run('INSERT INTO runs(ticket_id,role,provider,model,status,snapshot,started_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)',ticket.id,role,config.provider,config.model,'running',json(snapshot));
+    const origin=row('SELECT id,status,job_id,job_title,trigger_source FROM runs WHERE ticket_id=? AND job_id IS NOT NULL ORDER BY id LIMIT 1',ticket.id);
+    const values=[role,config.provider,config.model,json(snapshot)];
+    let id:number;
+    if(origin?.status==='queued'){
+      id=origin.id;
+      run("UPDATE runs SET role=?,provider=?,model=?,snapshot=?,status='running',started_at=CURRENT_TIMESTAMP WHERE id=?",...values,id);
+    }else{
+      id=Number(run(`INSERT INTO runs(role,provider,model,snapshot,ticket_id,job_id,job_title,trigger_source,status,started_at)
+        VALUES (?,?,?,?,?,?,?,?,'running',CURRENT_TIMESTAMP)`,...values,ticket.id,origin?.job_id??null,origin?.job_title??null,origin?.trigger_source??null).lastInsertRowid);
+    }
     if(role==='implement') update(ticket.id,'progress');
-    return Number(result.lastInsertRowid);
+    return id;
   });
 }
 function requiredDone(ticketId:number) { return !row("SELECT 1 FROM dependencies d JOIN tickets t ON t.id=d.depends_on WHERE d.ticket_id=? AND t.status!='done'",ticketId); }
 function active(role:Role) { return Number(row("SELECT COUNT(*) AS n FROM runs WHERE status='running' AND role=?",role)?.n||0); }
-export async function tick() {
-  if(ticking||setting('paused')==='true') return; ticking=true;
-  try {
-    const now=new Date();
-    for(const job of rows('SELECT * FROM scheduled_jobs WHERE enabled=1')) {
-      const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:job.timezone||'UTC',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).map(part=>[part.type,part.value]));
-      const date=`${parts.year}-${parts.month}-${parts.day}`,time=`${parts.hour}:${parts.minute}`;
-      if(job.last_date===date||job.utc_time>time)continue;
-      transaction(()=>{
-        const fresh=row('SELECT * FROM scheduled_jobs WHERE id=?',job.id);
-        if(!fresh||fresh.last_date===date||fresh.scope==='project'&&!row('SELECT 1 FROM projects WHERE id=?',fresh.project_id))return;
-        run('UPDATE scheduled_jobs SET last_date=? WHERE id=?',date,job.id);
-        if(fresh.scope==='global') { publish('scheduler',{jobId:fresh.id,title:fresh.title,instructions:fresh.instructions}); void performGlobalJob(fresh).catch(error=>publish('runner',{jobId:fresh.id,error:String(error)})); return; }
-        run("INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,agent_assignments,status,approved_revision,approved_at) VALUES (?,?,?,?,?,?,?,?,?,1,CURRENT_TIMESTAMP)",fresh.project_id,`${fresh.title} (${date})`,fresh.instructions,fresh.instructions,'Unintended changes to unrelated behavior or dependencies.',fresh.instructions,fresh.instructions,json(fresh.agent_id?{implement:fresh.agent_id}:{}),'ready_check');
-      });
-    }
-    if(parse(setting('autoRetryQuota'),false)) for(const ticket of rows("SELECT * FROM tickets WHERE flag='quota' AND retry_at!='' AND retry_at<=?",new Date().toISOString())) {
-      run("UPDATE tickets SET status=CASE WHEN status='progress' THEN 'todo' ELSE status END,flag='',wait_reason='',retry_at='' WHERE id=?",ticket.id);
-      comment(ticket.id,'Manager','Quota retry started automatically');
-    }
+function dispatchWorkers() {
     const limits=parse<any>(setting('limits'),{clarify:1,implement:2,test:1});
     for (const [status,baseRole] of [['ready_check','clarify'],['todo','implement'],['test','test']] as const) {
       let available=Math.max(0,Number(limits[baseRole]||0)-active(baseRole)-(baseRole==='test'?active('review'):0));
@@ -105,6 +104,64 @@ export async function tick() {
         const id=reserve(ticket,role); if(id) { available--; void perform(id); }
       }
     }
+}
+
+// Only automatic dispatch supplies a date and advances last_date.
+export function triggerJob(jobId:number, date?:string) {
+  const reservation=transaction(()=>{
+    const job=row('SELECT * FROM scheduled_jobs WHERE id=?',jobId);
+    if(!job)return {error:'Schedule not found',status:404};
+    if(setting('paused')==='true')return {error:'Scheduler is paused',status:409};
+    if(date&&(!job.enabled||job.last_date===date))return {error:'Schedule is not due',status:409};
+    if(!date&&row(`SELECT 1 FROM runs WHERE job_id=? AND
+      (status IN ('queued','running') OR requested_at >= datetime('now','-2 seconds'))`,jobId))
+      return {error:'Job is already queued, running or just requested',status:409};
+
+    let id:number;
+    if(job.scope==='global'){
+      const agent=job.agent_id?row('SELECT * FROM agent_profiles WHERE id=?',job.agent_id):undefined;
+      const provider=agent?.provider||'codex';
+      const limit=parse<any>(setting('providerLimits'),{})[provider];
+      if(active('implement')>=Number(parse<any>(setting('limits'),{implement:2}).implement||0)||
+        (limit&&row("SELECT COUNT(*) AS n FROM runs WHERE status='running' AND provider=?",provider)!.n>=Number(limit)))
+        return {error:'No worker capacity available',status:409};
+      // Global runners have no repository ticket. Ticket IDs start at one.
+      id=Number(run(`INSERT INTO runs(ticket_id,role,provider,model,status,snapshot,started_at)
+        VALUES (0,'implement',?,?,'running',?,CURRENT_TIMESTAMP)`,provider,agent?.model||'',json(job)).lastInsertRowid);
+    }else{
+      if(!row('SELECT 1 FROM projects WHERE id=?',job.project_id))return {error:'Project not found',status:409};
+      const ticketId=Number(run("INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,agent_assignments,status,approved_revision,approved_at) VALUES (?,?,?,?,?,?,?,?,?,1,CURRENT_TIMESTAMP)",job.project_id,`${job.title} (${date||'manual'})`,job.instructions,job.instructions,'Unintended changes to unrelated behavior or dependencies.',job.instructions,job.instructions,json(job.agent_id?{implement:job.agent_id}:{}),'ready_check').lastInsertRowid);
+      id=Number(run(`INSERT INTO runs(ticket_id,role,provider,status,snapshot)
+        VALUES (?,'clarify','','queued',?)`,ticketId,json(job)).lastInsertRowid);
+    }
+    run('UPDATE runs SET job_id=?,job_title=?,trigger_source=?,requested_at=CURRENT_TIMESTAMP WHERE id=?',job.id,job.title,date?'scheduled':'manual',id);
+    if(date)run('UPDATE scheduled_jobs SET last_date=? WHERE id=?',date,job.id);
+    return {job,id};
+  });
+  if(!reservation.job)return reservation;
+  const {job,id}=reservation;
+  if(job.scope==='global'){
+    publish('scheduler',{jobId:job.id,title:job.title,instructions:job.instructions});
+    void performGlobalJob(job,id);
+  }else if(!date)dispatchWorkers();
+  return {runId:id};
+}
+
+export async function tick() {
+  if(ticking||setting('paused')==='true') return; ticking=true;
+  try {
+    const now=new Date();
+    for(const job of rows('SELECT * FROM scheduled_jobs WHERE enabled=1')) {
+      const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:job.timezone||'UTC',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).map(part=>[part.type,part.value]));
+      const date=`${parts.year}-${parts.month}-${parts.day}`,time=`${parts.hour}:${parts.minute}`;
+      if(job.last_date===date||job.utc_time>time)continue;
+      triggerJob(job.id,date);
+    }
+    if(parse(setting('autoRetryQuota'),false)) for(const ticket of rows("SELECT * FROM tickets WHERE flag='quota' AND retry_at!='' AND retry_at<=?",new Date().toISOString())) {
+      run("UPDATE tickets SET status=CASE WHEN status='progress' THEN 'todo' ELSE status END,flag='',wait_reason='',retry_at='' WHERE id=?",ticket.id);
+      comment(ticket.id,'Manager','Quota retry started automatically');
+    }
+    dispatchWorkers();
     await pollChecks();
     if(Date.now()-lastReconcile>60000) { lastReconcile=Date.now(); await reconcilePullRequests(); }
   } finally { ticking=false; }
