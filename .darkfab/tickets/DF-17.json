@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 17,
+  "project_id": 1,
+  "title": "Display Run Console Directly Below the Selected Run",
+  "description": "Currently, when selecting a run in the Runs view, the console is displayed at the bottom of the page. This makes it difficult to inspect individual runs, especially when multiple runs are listed.",
+  "acceptance": "The console opens directly below the selected run.\n\nOnly one console can be open at any given time.\n\nSelecting another run automatically closes the previous console.\n\nClicking an already expanded run collapses its console.\n\nExisting console functionality remains fully operational.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "When a user clicks on a run, its console should expand directly below the corresponding run entry. Only one console should be open at a time. Selecting another run should automatically close the previously opened console and expand the newly selected one.",
+  "unacceptable_behavior": "Displaying the console at the bottom of the page.\n\nHaving multiple consoles open simultaneously.\n\nRequiring the user to scroll to the bottom of the page to inspect a run.\n\nDisplaying console output from a previously selected run.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

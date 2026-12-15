@@ -12,7 +12,7 @@ const mergeQueues = new Map<string,Promise<void>>();
 let ticking=false;
 let lastReconcile=0;
 export function publish(type:string,data:any) { for(const listener of listeners) listener({type,data}); }
-export function event(runId:number,kind:string,message:string) { run('INSERT INTO events(run_id,kind,message) VALUES (?,?,?)',runId,kind,message.slice(0,20000)); publish('event',{runId,kind,message}); }
+export function event(runId:number,kind:string,message:string) { const result=run('INSERT INTO events(run_id,kind,message) VALUES (?,?,?)',runId,kind,message.slice(0,20000)); publish('event',{id:Number(result.lastInsertRowid),runId,kind,message}); }
 function comment(ticketId:number,author:string,body:string) { run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)',ticketId,author,body); publish('ticket',{ticketId}); }
 function update(ticketId:number,status:string,flag='',waitReason='') { run('UPDATE tickets SET status=?,flag=?,wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',status,flag,waitReason,ticketId); publish('ticket',{ticketId}); }
 function setting(key:string) { return row('SELECT value FROM settings WHERE key=?',key)?.value||''; }

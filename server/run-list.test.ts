@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { RunList, mergeEvents, type Run } from '../src/RunList.tsx';
+
+const runs = [3,2,1].map(id => ({
+  id, ticket_id: 17, role: 'test', provider: 'local', model: 'test', status: 'running'
+}));
+const event = (id: number) => ({id, created_at: 'now', kind: 'log', message: 'output ' + id});
+
+test('one inline console follows the expanded row and can switch or collapse', () => {
+  let selected: Run | null = null;
+  const props = () => ({
+    runs, selected, events: selected ? [event(selected.id)] : [], placeholder: '',
+    select: (run: Run | null) => { selected = run; },
+    cancel: () => {}, badge: (status: string) => status
+  });
+  const render = () => renderToStaticMarkup(createElement(RunList, props()));
+  function click(index: number) {
+    const row = RunList(props()).props.children[index].props.children[0];
+    row.props.children[0].props.onClick();
+  }
+  assert.doesNotMatch(render(), /live-console/);
+  click(0);
+  assert.match(render(), /Cancel<\/button><\/div><div class="panel"><h2>Live console · Run #3.*output 3.*#2 · DF/);
+  click(1);
+  const html = render();
+  assert.equal(html.match(/live-console/g)?.length, 1);
+  assert.match(html, /#2 · DF.*Live console · Run #2.*output 2.*#1 · DF/);
+  assert.doesNotMatch(html, /output 3/);
+  click(1);
+  assert.doesNotMatch(render(), /live-console/);
+});
+
+test('work history can expand a run outside the recent list', () => {
+  const html = renderToStaticMarkup(createElement(RunList, {
+    runs: runs.slice(0,2), selected: runs[2], events: [], placeholder: 'Loading',
+    select: () => {}, cancel: () => {}, badge: () => null
+  }));
+  assert.match(html, /aria-expanded="true".*#1 · DF.*Live console · Run #1.*Loading/);
+});
+
+test('history and live output overlap without losing or repeating events', () => {
+  const merged = mergeEvents([event(1),event(2)], [event(2),event(4)]);
+  assert.deepEqual(merged, [event(1),event(2),event(4)]);
+  assert.deepEqual(mergeEvents(merged, [event(4)]), merged);
+});
