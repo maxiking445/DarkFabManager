@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { command } from './process.ts';
 
 export const testerInstructions = `Compare the implementation and existing tests with every acceptance criterion. Fill coverage gaps yourself by creating or extending unit tests, including edge cases, regressions, fixtures and mocks. Never return a ticket solely for missing tests. Use conventional test directories or filenames such as tests/, __mocks__/, *.test.ts or *_test.py. Extend existing tests additively. Edit only test files in the assigned worktree. Never change production code, remove, skip or weaken tests, or ignore known defects. Leave changes uncommitted. The manager commits and pushes tests to the existing PR branch even for failing tests. Do not run Git mutations, create branches or PRs, or merge.
@@ -20,6 +21,42 @@ export async function beginTesting(git:Git,cwd:string,branch:string,target:strin
   return head;
 }
 
+// A diff alone cannot tell whether an unchanged assertion is still reachable.
+function addsExit(node:ts.Node):boolean {
+  // A new helper or test callback has its own control flow.
+  if(ts.isFunctionLike(node)) return false;
+  return ts.isReturnStatement(node) || ts.isBreakStatement(node) ||
+    ts.isContinueStatement(node) || !!ts.forEachChild(node,addsExit);
+}
+
+function preservesStatements(before:ts.Node,after:ts.Node):boolean {
+  if(before.kind!==after.kind) return false;
+  if(before.getText()===after.getText()) return true;
+  if((ts.isBlock(before)||ts.isSourceFile(before)) && (ts.isBlock(after)||ts.isSourceFile(after))) {
+    // Keep existing statements in order and in their original enclosing blocks.
+    let index=0;
+    for(const statement of after.statements) {
+      const original=before.statements[index];
+      if(original && preservesStatements(original,statement)) index++;
+      else if(addsExit(statement)) return false;
+    }
+    return index===before.statements.length;
+  }
+  const oldChildren=before.getChildren(),newChildren=after.getChildren();
+  return oldChildren.length>0 && oldChildren.length===newChildren.length &&
+    oldChildren.every((child,i)=>preservesStatements(child,newChildren[i]));
+}
+
+async function weakensExistingTests(git:Git,cwd:string) {
+  const modified=await git(['diff','--cached','--no-renames','--diff-filter=M','--name-only','-z'],cwd);
+  for(const path of modified.split('\0')) {
+    if(!/\.[cm]?[jt]sx?$/i.test(path)) continue;
+    const parse=async(ref:string)=>ts.createSourceFile(path,await git(['show',ref+':'+path],cwd),ts.ScriptTarget.Latest,true);
+    if(!preservesStatements(await parse('HEAD'),await parse(''))) return true;
+  }
+  return false;
+}
+
 export async function publishTests(git:Git,cwd:string,branch:string,head:string,id:number,name?:string) {
   if(await git(['branch','--show-current'],cwd)!==branch || await git(['rev-parse','HEAD'],cwd)!==head)
     throw Error('Tester changed the branch or HEAD. Inspect the worktree before retrying.');
@@ -32,7 +69,7 @@ export async function publishTests(git:Git,cwd:string,branch:string,head:string,
   const patch=await git(['diff','--cached','--no-ext-diff','-U0'],cwd);
   // Node's TestContext parameter can have any name.
   const disablesContext=/^\+.*\.[ \t]*(?:skip|todo)[ \t]*\(/m.test(patch);
-  if(invalid.length || unsafe || disablesContext || /create mode (120000|160000)|mode change/.test(modes) ||
+  if(invalid.length || unsafe || disablesContext || await weakensExistingTests(git,cwd) || /create mode (120000|160000)|mode change/.test(modes) ||
     /^-(?!-- ).*\b(?:test|it|describe|expect|assert\w*|def test_\w+|func Test\w+)\b/m.test(patch) ||
     /^\+.*(?:\b(?:test|it|describe)\.(?:skip|only|todo)\b|@(?:pytest\.mark\.(?:skip|xfail)|unittest\.skip|Disabled|Ignore)\b)/m.test(patch)) {
     await git(['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local','stash','push','-m',`Rejected tester edits DF-${id}`],cwd);

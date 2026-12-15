@@ -101,3 +101,30 @@ test('tester cannot bypass a failing assertion with an unconditional early retur
   assert.match(publication ?? '', /stashed/);
   assert.equal(await git(['rev-parse', 'refs/heads/feature'], remote), head);
 });
+
+test('tester can add helpers and assertions but cannot bypass existing TypeScript checks', async t => {
+  const root=mkdtempSync(join(tmpdir(),'darkfab-additive-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const cwd=join(root,'repo');
+  const git=async(args:string[],dir=cwd)=>execFileSync('git',args,{cwd:dir,stdio:'pipe'}).toString().trim();
+  await git(['init','--bare','origin.git'],root);
+  await git(['init','-b','feature',cwd],root);
+  await git(['remote','add','origin',join(root,'origin.git')]);
+  const file=join(cwd,'feature.test.ts');
+  const suite=(body:string)=>`test('feature', () => {\n${body}\n});\n`;
+  writeFileSync(file,suite('  check();'));
+  await git(['add','.']);
+  await git(['-c','user.name=Setup','-c','user.email=setup@example.org','commit','-m','start']);
+  await git(['push','origin','feature']);
+  const head=await beginTesting(git,cwd,'feature','main');
+  for(const body of ['if (true) return 1;\n  check();','if (false) {\n  check();\n}', '/*\n  check();\n*/']) {
+    writeFileSync(file,suite(body));
+    await assert.rejects(publishTests(git,cwd,'feature',head,27),/stashed/);
+    assert.equal(await git(['status','--porcelain']),'');
+    assert.equal(await git(['show','stash@{0}:feature.test.ts']),suite(body).trim());
+  }
+  const extended=suite('  function value(): number { return 1; }\n  check();\n  assert.equal(value(), 1);');
+  writeFileSync(file,extended);
+  await publishTests(git,cwd,'feature',head,27);
+  assert.equal(await git(['show','feature:feature.test.ts'],join(root,'origin.git')),extended.trim());
+});
