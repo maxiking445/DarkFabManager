@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 29,
+  "project_id": 1,
+  "title": "Replace Scheduler Enabled Label with an Interactive Toggle Switch",
+  "description": "Currently, the Scheduler overview displays a static \"Enabled\" label indicating whether a scheduled task is active. Users must open the edit dialog to enable or disable a scheduled task.",
+  "acceptance": "The static \"Enabled\" label is replaced with an interactive toggle switch.\n\nThe switch is positioned directly after the Edit button.\n\nUsers can enable and disable scheduled tasks directly from the overview.\n\nChanges are saved immediately without additional confirmation.\n\nThe updated state persists across page refreshes.\n\nDisabled scheduled tasks do not trigger future executions.\n\nRe-enabled scheduled tasks resume their configured schedule.\n\nFailed updates display an error and restore the previous state.\n\nExisting scheduler configuration and functionality remain unaffected.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Replace the existing \"Enabled\" label with an interactive toggle switch and position it directly after the Edit button in the Scheduler overview.\n\nUsers should be able to enable or disable individual scheduled tasks directly from the overview without opening the edit dialog.\n\nThe toggle switch should:\n\nReflect the current enabled or disabled state.\n\nImmediately save changes when toggled.\n\nProvide clear visual feedback for both states.\n\nDisplay an error message and restore the previous state if the update fails.\n\nDisabling a scheduled task should prevent future executions without deleting its configuration or interrupting an already running execution.",
+  "unacceptable_behavior": "Displaying the existing static \"Enabled\" label.\n\nRequiring users to open the edit dialog to enable or disable a scheduled task.\n\nRequiring an additional Save button.\n\nDisplaying an incorrect scheduler state.\n\nLosing the updated state after refreshing the page.\n\nModifying other scheduler settings when toggling the switch.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

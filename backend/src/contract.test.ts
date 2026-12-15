@@ -15,7 +15,7 @@ mkdirSync(process.env.PROJECT_ROOT!, { recursive: true });
 const { app, routes } = await import('./app.ts');
 after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
 
-const METHODS = ['get', 'post', 'put', 'delete'] as const;
+const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 
 const operations = Object.entries<any>(spec.paths).flatMap(([path, item]) =>
   METHODS.filter(method => item[method]).map(method => ({ path, method, operation: item[method] })));
