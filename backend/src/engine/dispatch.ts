@@ -29,12 +29,15 @@ function reserve(ticket:any,role:Role): number | undefined {
 }
 export function requiredDone(ticketId:number) { return !row("SELECT 1 FROM dependencies d JOIN tickets t ON t.id=d.depends_on WHERE d.ticket_id=? AND t.status!='done'",ticketId); }
 export function active(role:Role) { return Number(row("SELECT COUNT(*) AS n FROM runs WHERE status='running' AND role=?",role)?.n||0); }
+export function workerCandidates(status: string) {
+  return rows('SELECT * FROM tickets WHERE status=? ORDER BY approved_at ASC, id ASC', status);
+}
 export function dispatchWorkers() {
     const limits=parse<any>(setting('limits'),{clarify:1,implement:2,test:1});
     for (const [status,baseRole] of [['ready_check','clarify'],['todo','implement'],['test','test']] as const) {
       let available=Math.max(0,Number(limits[baseRole]||0)-active(baseRole)-(baseRole==='test'?active('review'):0));
       if(!available) continue;
-      const candidates=rows('SELECT * FROM tickets WHERE status=? ORDER BY priority ASC, approved_at ASC, id ASC',status);
+      const candidates=workerCandidates(status);
       for(const ticket of candidates) {
         if(!available) break;
         if(activeTicketRun(ticket.id)) continue;

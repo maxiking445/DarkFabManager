@@ -33,7 +33,7 @@ export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, 
       <div className="status-line">
         <Badge status={ticket.status} />
         {ticket.flag && <Badge status={ticket.flag} />}
-        <span>{ticket.ticket_type || 'story'} · Priority P{ticket.priority}</span>
+        <span>{ticket.ticket_type || 'story'}</span>
         {ticket.pr_url && <a href={ticket.pr_url} target="_blank">Open pull request ↗</a>}
       </div>
     </PageTitle>

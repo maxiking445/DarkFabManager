@@ -12,13 +12,15 @@ type Props = {
   ticketOpen: boolean;
   draft: TicketDraft | null;
   setDraft: Dispatch<SetStateAction<TicketDraft | null>>;
+  saving: boolean;
+  ticketError: string;
   onNewTicket: () => void;
   onNewProject: () => void;
   onOpenTicket: (event: MouseEvent<HTMLAnchorElement>, ticket: Ticket) => void;
   onSaveTicket: () => void;
 };
 
-export function BoardView({ ticketOpen, draft, setDraft, onNewTicket, onNewProject, onOpenTicket, onSaveTicket }: Props) {
+export function BoardView({ ticketOpen, draft, setDraft, saving, ticketError, onNewTicket, onNewProject, onOpenTicket, onSaveTicket }: Props) {
   const { state, project, projectId, refresh } = useWorkspace();
   const [filter, setFilter] = useState('');
   const tickets = state.tickets.filter(t => t.project_id === projectId);
@@ -50,6 +52,7 @@ export function BoardView({ ticketOpen, draft, setDraft, onNewTicket, onNewProje
       moveTicket={(id, status, comment) => api.moveTicket(id, status as TicketStatus, comment)}
       moveSelected={(ids, status, comment) => api.moveTickets(projectId, ids, status, comment)}
       renderCard={ticket => <TicketCardContent ticket={ticket} />} />}
-    {!ticketOpen && draft && <TicketEditorDialog draft={draft} setDraft={setDraft} agents={state.agents} onSave={onSaveTicket} />}
+    {!ticketOpen && draft && <TicketEditorDialog draft={draft} setDraft={setDraft} agents={state.agents}
+      saving={saving} error={ticketError} onSave={onSaveTicket} />}
   </Page>;
 }

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 33,
+  "project_id": 1,
+  "title": "Remove Priority form Ticket as field",
+  "description": "Remove Priority form Ticket as field",
+  "acceptance": "Remove Priority form Ticket as field",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Remove Priority form Ticket as field",
+  "unacceptable_behavior": "Remove Priority form Ticket as field",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

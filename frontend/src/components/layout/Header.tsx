@@ -2,8 +2,8 @@ import { useRef, type MouseEvent } from 'react';
 import { faBell } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { Project, Ticket, UserProfile } from '../../services/types.ts';
-import type { View } from '../../lib/navigation.ts';
-import { routeHash } from '../../lib/navigation.ts';
+import { ThemeToggle } from '../../features/board/ThemeToggle.tsx';
+import { routeHash, type View } from '../../lib/navigation.ts';
 import { Avatar } from '../ui/Avatar.tsx';
 import { Button } from '../ui/index.ts';
 
@@ -16,24 +16,23 @@ type Props = {
   projects: Project[];
   projectId: number;
   onSelectProject: (id: number) => void;
-  onRefresh: () => void;
   profile: UserProfile | null;
   attention: Ticket[];
   onEditProfile: () => void;
   onOpenTicket: (event: MouseEvent<HTMLAnchorElement>, ticket: Ticket) => void;
 };
 
-export function Header({ view, projects, projectId, onSelectProject, onRefresh, profile, attention, onEditProfile, onOpenTicket }: Props) {
+export function Header({ view, projects, projectId, onSelectProject, profile, attention, onEditProfile, onOpenTicket }: Props) {
   const notifications = useRef<HTMLDivElement>(null);
   const profileMenu = useRef<HTMLDivElement>(null);
   return <header>
     <div className="crumb">WORKSPACE <span>/</span> {CRUMBS[view]}</div>
     <div className="head-actions">
       {projects.length > 0 && view !== 'projects' &&
-        <select value={projectId} onChange={e => onSelectProject(Number(e.target.value))}>
+        <select aria-label="Project" value={projectId} onChange={e => onSelectProject(Number(e.target.value))}>
           {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
         </select>}
-      <Button onClick={onRefresh}>↻ Refresh</Button>
+      <ThemeToggle />
       <button type="button" className="header-icon" popoverTarget="notifications-menu"
         aria-label={`Notifications (${attention.length})`} title="Notifications">
         <FontAwesomeIcon icon={faBell} />

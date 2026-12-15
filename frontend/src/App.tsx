@@ -59,7 +59,7 @@ export function App() {
       <Sidebar view={view} projectId={projectId} settingsTab={tab} />
       <main>
         <Header view={view} projects={state.projects} projectId={projectId}
-          onSelectProject={id => goTo('board', 0, id)} onRefresh={() => void refresh()}
+          onSelectProject={id => goTo('board', 0, id)}
           profile={state.profile} attention={state.tickets.filter(t => t.needs_attention)}
           onEditProfile={() => setEditingProfile(true)} onOpenTicket={session.showTicket} />
         {loaded && requested > 0 && !selected && requested !== projectId && <Alert kind="warning">Project unavailable. Showing the default workspace.</Alert>}
@@ -67,7 +67,8 @@ export function App() {
         <Notices pinned={view === 'settings'} error={error} notice={notice} onDismissError={() => setError('')} onDismissNotice={() => setNotice('')} />
         {view === 'board' && <BoardView
           ticketOpen={!!selected} draft={session.draft} setDraft={session.setDraft}
-          onNewTicket={() => { session.setDraft(emptyTicket(projectId)); goTo('board'); }}
+          saving={session.saving} ticketError={session.dialogError}
+          onNewTicket={() => { session.setDialogError(''); session.setDraft(emptyTicket(projectId)); goTo('board'); }}
           onNewProject={() => { setProjectDraft(emptyProject()); goTo('projects'); }}
           onOpenTicket={session.showTicket} onSaveTicket={session.saveTicket} />}
         {view === 'projects' && <ProjectsView draft={projectDraft} setDraft={setProjectDraft} />}

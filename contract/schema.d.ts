@@ -1093,7 +1093,6 @@ export interface components {
             required_capabilities: {
                 [key: string]: string[];
             };
-            priority: number;
             status: components["schemas"]["TicketStatus"];
             /** @description Why the ticket is waiting (empty when it is not). See the UI for the known flags. */
             flag: string;
@@ -1152,7 +1151,6 @@ export interface components {
             required_capabilities?: {
                 [key: string]: string[];
             };
-            priority?: number;
             role_models?: {
                 [key: string]: components["schemas"]["ModelChoice"];
             };
@@ -1306,7 +1304,6 @@ export interface components {
             status: string;
             /** @description The role that will work on it next */
             role: string;
-            priority: number;
             /** @description Name of the assigned agent */
             agent: string | null;
             /** @description Place in the queue of its status column */

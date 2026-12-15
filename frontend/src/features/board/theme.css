@@ -1,0 +1,92 @@
+:root {
+  color-scheme: light;
+  --canvas: #f4f5fa;
+  --bar: #ffffff;
+  --surface: #ffffff;
+  --card: #ffffff;
+  --well: #ebedf5;
+  --input: #fafbff;
+  --subtle: #eff1f8;
+  --line: #ccd0df;
+  --control: #787e92;
+  --text: #202339;
+  --secondary: #414862;
+  --muted: #525970;
+  --accent: #5432ac;
+  --highlight: #ede7ff;
+  --focus: #5730c0;
+  --error: #952032;
+  --error-bg: #ffe5e9;
+  --warning: #794500;
+  --warning-bg: #fff0cd;
+  --success: #096044;
+  --success-bg: #d9f7eb;
+  --info: #224e99;
+  --info-bg: #e1ecff;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #0c0e15;
+  --bar: #11131d;
+  --surface: #171923;
+  --card: #1d202c;
+  --well: #141620;
+  --input: #10121c;
+  --subtle: #242737;
+  --line: #383c50;
+  --control: #757d96;
+  --text: #e8eaf2;
+  --secondary: #c4cada;
+  --muted: #a5acc1;
+  --accent: #c6afff;
+  --highlight: #352a51;
+  --focus: #b294ff;
+  --error: #ffb4b4;
+  --error-bg: #4b2930;
+  --warning: #ffda9d;
+  --warning-bg: #493a2b;
+  --success: #99ebc6;
+  --success-bg: #203d35;
+  --info: #aecaff;
+  --info-bg: #28374e;
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 90px;
+  min-height: 40px;
+}
+.sidebar svg { flex: none; }
+.head-actions, .head-actions select { min-width: 0; }
+.head-actions select { max-width: 35vw; }
+.profile-picker button.selected { color: white; }
+::placeholder { color: var(--muted); opacity: 1; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.list-row:focus-visible, .run-row a:focus-visible { outline-offset: -3px; }
+.content, .modal { overflow-wrap: anywhere; }
+.form-actions, .button-group, .tabs, .list-row, .run-row { flex-wrap: wrap; }
+@media (max-width: 700px) {
+  header { flex-wrap: wrap; height: auto; gap: 8px; padding: 12px; }
+  .head-actions { width: 100%; justify-content: flex-end; }
+  .head-actions select { max-width: none; }
+  .tile-grid { grid-template-columns: minmax(0, 1fr); }
+  .modal-backdrop { padding: 10px; grid-template-columns: minmax(0, 1fr); }
+  .panel { padding: 14px; }
+  .content { padding: 20px 12px; }
+  .panel-head, .run-row a:first-child { flex-wrap: wrap; }
+}
+@media (max-width: 1000px) {
+  .sidebar a { padding: 12px 0; }
+  .sidebar a span {
+    display: block;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

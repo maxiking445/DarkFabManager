@@ -21,6 +21,7 @@
 @import './role-selector.css';
 @import './settings-misc.css';
 @import './move-dialog.css';
+@import '../features/board/theme.css';
 @import './ticket-links.css';
 @import './switch.css';
 @import './identity.css';

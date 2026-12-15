@@ -22,7 +22,6 @@ export const ticketSchema = z.object({
   agent_assignments: z.record(z.string(), z.number().int().nonnegative()).optional(),
   review_agents: z.array(z.number().int().positive()).optional(),
   required_capabilities: z.record(z.string(), z.array(z.string().trim().min(1))).optional(),
-  priority: z.number().int().min(1).max(4).optional(),
   role_models: z.record(z.string(), z.unknown()).optional(),
   check_config: z.record(z.string(), z.unknown()).optional()
 });
