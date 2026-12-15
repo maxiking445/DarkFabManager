@@ -10,7 +10,3 @@
 .ticket-card strong{display:block;font-size:13px;line-height:1.35}
 .ticket-card p{color:#8d93a5;font-size:11px;line-height:1.45;margin:8px 0 20px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .card-foot{font-size:10px;color:#ac9aff}
-.priority{font-weight:700;border-radius:5px;padding:3px 5px}
-.p1{color:#ffac9d;background:#462b32}
-.p2{color:#ffd397;background:#443b2d}
-.p3,.p4{color:#9dbcf9;background:#28374e}

@@ -62,7 +62,7 @@ for (let i = 0; i < migrations.length; i++) {
 }
 
 const dataDir=process.env.DATA_DIR||'./data';
-const ticketColumns=['id','project_id','title','description','acceptance','instructions','test_instructions','priority','role_models','check_config','ticket_type','desired_behavior','unacceptable_behavior','agent_assignments','review_agents','required_capabilities'];
+const ticketColumns=['id','project_id','title','description','acceptance','instructions','test_instructions','role_models','check_config','ticket_type','desired_behavior','unacceptable_behavior','agent_assignments','review_agents','required_capabilities'];
 const runtimeColumns=['status','flag','wait_reason','revision','approved_revision','branch','pr_number','pr_url','repair_count','approved_at','created_at','updated_at','retry_at','retry_count'];
 function ticketPaths(project:any,id:number) { return {spec:join(project.repo_path,'.darkfab','tickets',`DF-${id}.json`),state:join(dataDir,'ticket-state',`DF-${id}.json`)}; }
 function writeIfChanged(path:string,value:string) { if(existsSync(path)&&readFileSync(path,'utf8')===value)return; mkdirSync(dirname(path),{recursive:true}); const temp=`${path}.${process.pid}.tmp`; writeFileSync(temp,value); renameSync(temp,path); }
@@ -92,7 +92,7 @@ if(!db.prepare('SELECT 1 FROM schema_migrations WHERE version=3').get()) {
 db.exec(`CREATE TEMP TABLE tickets (
   id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '', acceptance TEXT NOT NULL DEFAULT '', instructions TEXT NOT NULL DEFAULT '',
-  test_instructions TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 2, role_models TEXT NOT NULL DEFAULT '{}',
+  test_instructions TEXT NOT NULL DEFAULT '', role_models TEXT NOT NULL DEFAULT '{}',
   check_config TEXT NOT NULL DEFAULT '{}', ticket_type TEXT NOT NULL DEFAULT 'story',
   desired_behavior TEXT NOT NULL DEFAULT '', unacceptable_behavior TEXT NOT NULL DEFAULT '', agent_assignments TEXT NOT NULL DEFAULT '{}', review_agents TEXT NOT NULL DEFAULT '[]', required_capabilities TEXT NOT NULL DEFAULT '{}',
   status TEXT NOT NULL DEFAULT 'draft', flag TEXT NOT NULL DEFAULT '', wait_reason TEXT NOT NULL DEFAULT '',
@@ -100,7 +100,7 @@ db.exec(`CREATE TEMP TABLE tickets (
   pr_number INTEGER, pr_url TEXT NOT NULL DEFAULT '', repair_count INTEGER NOT NULL DEFAULT 0,
   approved_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   retry_at TEXT NOT NULL DEFAULT '', retry_count INTEGER NOT NULL DEFAULT 0
-); CREATE INDEX temp.tickets_queue ON tickets(status,priority,approved_at);`);
+); CREATE INDEX temp.tickets_queue ON tickets(status,approved_at,id);`);
 if(!(db.prepare('PRAGMA table_info(tickets)').all() as any[]).some(x=>x.name==='review_agents'))db.exec("ALTER TABLE tickets ADD COLUMN review_agents TEXT NOT NULL DEFAULT '[]'");
 export function importProjectTickets(projectId:number) {
   const project=db.prepare('SELECT * FROM projects WHERE id=?').get(projectId) as any;
@@ -115,7 +115,7 @@ export function importProjectTickets(projectId:number) {
     let tracked=false;
     try {execFileSync('git',['ls-files','--error-unmatch',`.darkfab/tickets/${name}`],{cwd:project.repo_path,stdio:'ignore'});tracked=true}catch{}
     const now=new Date().toISOString();
-    const item={description:'',acceptance:'',instructions:'',test_instructions:'',priority:2,ticket_type:'story',desired_behavior:'',unacceptable_behavior:'',status:tracked?'done':'draft',flag:'',wait_reason:'',revision:1,approved_revision:null,branch:'',pr_number:null,pr_url:'',repair_count:0,approved_at:null,created_at:now,updated_at:now,retry_at:'',retry_count:0,...spec,...state,project_id:project.id};
+    const item={description:'',acceptance:'',instructions:'',test_instructions:'',ticket_type:'story',desired_behavior:'',unacceptable_behavior:'',status:tracked?'done':'draft',flag:'',wait_reason:'',revision:1,approved_revision:null,branch:'',pr_number:null,pr_url:'',repair_count:0,approved_at:null,created_at:now,updated_at:now,retry_at:'',retry_count:0,...spec,...state,project_id:project.id};
     item.role_models=JSON.stringify(spec.role_models||{}); item.check_config=JSON.stringify(spec.check_config||{}); item.agent_assignments=JSON.stringify(spec.agent_assignments||{}); item.review_agents=JSON.stringify(spec.review_agents||[]); item.required_capabilities=JSON.stringify(spec.required_capabilities||{});
     const columns=[...ticketColumns,...runtimeColumns];
     db.prepare(`INSERT INTO temp.tickets(${columns.join(',')}) VALUES (${columns.map(()=>'?').join(',')})`).run(...columns.map(key=>item[key]??null));

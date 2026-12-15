@@ -13,7 +13,7 @@ test('ticket details preserve the board and attention list', async t => {
   page.setDefaultTimeout(4000);
   const tickets = Array.from({length:20},(_,i)=>({
     id:i+1, project_id:1, title:'Example '+i, status:'done', flag:'blocked',
-    description:'Long text '.repeat(400), priority:2, ticket_type:'feature'
+    description:'Long text '.repeat(400), ticket_type:'feature'
   }));
   tickets.splice(13,0,{...tickets[0],id:21,project_id:2,title:'Ticket from another project'});
   let rejectSave = true;
@@ -28,7 +28,9 @@ test('ticket details preserve the board and attention list', async t => {
         rejectSave=false;
         return route.fulfill({status:400,json:{error:'Save rejected'}});
       }
-      Object.assign(ticket,request.postDataJSON());
+      const payload=request.postDataJSON();
+      assert.equal(Object.hasOwn(payload,'priority'),false);
+      Object.assign(ticket,payload);
     }
     return route.fulfill({json:path==='/api/state'
       ? {projects:[{id:1,name:'Demo'},{id:2,name:'Other project'}],tickets,agents:[],roles:[],jobs:[],runs:[],settings:{}}
@@ -38,12 +40,18 @@ test('ticket details preserve the board and attention list', async t => {
   const dialog=page.getByRole('dialog');
   const close=dialog.getByRole('button',{name:'Close ticket'});
   const position=()=>page.evaluate(()=>[scrollY,document.querySelector('.board')?.scrollLeft]);
+  await page.getByRole('button',{name:'+ New ticket'}).click();
+  const createForm=page.locator('.ticket-editor');
+  await createForm.getByLabel('Title',{exact:true}).waitFor();
+  assert.equal(await createForm.getByLabel('Priority',{exact:true}).count(),0);
+  await createForm.getByRole('button',{name:'Cancel'}).click();
   for(const selector of ['.ticket-card','.action-row']){
     const board=selector==='.ticket-card';
     const view=board?'board':'decisions';
     if(!board)await page.locator('.sidebar a[href^="#/decisions"]').click();
     const trigger=board?page.locator(selector).nth(12):page.locator(selector+'[data-ticket-id="21"]');
     await trigger.waitFor();
+    if(board)assert.equal(await trigger.getByText(/^P(?:[1-4]|undefined)$/).count(),0);
     await page.evaluate(()=>document.fonts.ready);
     await trigger.evaluate(el=>el.scrollIntoView({block:"center"}));
     const before=await position();
@@ -52,12 +60,14 @@ test('ticket details preserve the board and attention list', async t => {
     assert.equal(await page.locator('.head-actions select').inputValue(),'1');
     assert.deepEqual(await position(),before);
     await dialog.getByText('Discussion').waitFor();
+    assert.equal(await dialog.getByText(/Priority/).count(),0);
     assert.ok(await close.evaluate(el=>el===document.activeElement));
     assert.ok(await dialog.evaluate(el=>el.scrollHeight>el.clientHeight&&el.scrollWidth===el.clientWidth));
     await page.keyboard.press('Tab');
     assert.ok(await dialog.evaluate(el=>el.contains(document.activeElement)));
     await dialog.getByText('Edit',{exact:true}).click();
     const field=dialog.getByLabel('Title',{exact:true});
+    assert.equal(await dialog.getByLabel('Priority',{exact:true}).count(),0);
     assert.ok(await field.evaluate(el=>el===document.activeElement));
     await field.fill('Changed '+selector);
     for(const action of [()=>page.keyboard.press('Escape'),()=>close.click(),()=>page.mouse.click(1,1)]){

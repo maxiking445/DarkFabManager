@@ -21,10 +21,11 @@ test('project and ticket API preserves Draft approval and revision gates',async(
     assert.equal(response.statusCode,200);
     response=await app.inject({method:'POST',url:'/api/agents',payload:{name:'Claudius',role:'implement',provider:'claude',model:'opus',avatar:'owl'}});
     assert.equal(response.statusCode,201);const agentId=response.json().id;
-    response=await app.inject({method:'POST',url:'/api/tickets',payload:{project_id:projectId,title:'Add a feature',ticket_type:'story',desired_behavior:'Show the result',unacceptable_behavior:'No silent failure',agent_assignments:{implement:agentId},acceptance:'It works'}});
+    response=await app.inject({method:'POST',url:'/api/tickets',payload:{project_id:projectId,title:'Add a feature',ticket_type:'story',desired_behavior:'Show the result',unacceptable_behavior:'No silent failure',agent_assignments:{implement:agentId},acceptance:'It works',priority:1}});
     assert.equal(response.statusCode,201); const ticketId=response.json().id;
     const file=JSON.parse(readFileSync(join(repo,'.darkfab','tickets',`DF-${ticketId}.json`),'utf8'));
     assert.equal(file.desired_behavior,'Show the result');assert.equal(file.agent_assignments.implement,agentId);
+    assert.equal(Object.hasOwn(file,'priority'),false);
     response=await app.inject({method:'POST',url:'/api/tickets',payload:{project_id:otherProjectId,title:'Searchable cross project item',desired_behavior:'Find me',unacceptable_behavior:'No failure'}});
     const linkedTicketId=response.json().id;
     response=await app.inject({method:'GET',url:`/api/tickets/search?q=${encodeURIComponent('Other project')}&current_project_id=${projectId}`});
@@ -49,12 +50,13 @@ test('project and ticket API preserves Draft approval and revision gates',async(
     assert.equal(response.statusCode,200);
     response=await app.inject({method:'POST',url:`/api/tickets/${ticketId}/approve`});
     assert.equal(response.statusCode,400);
-    response=await app.inject({method:'PUT',url:`/api/tickets/${ticketId}`,payload:{title:'Add a better feature',desired_behavior:'Show the better result',unacceptable_behavior:'No silent failure',acceptance:'It still works'}});
+    response=await app.inject({method:'PUT',url:`/api/tickets/${ticketId}`,payload:{title:'Add a better feature',desired_behavior:'Show the better result',unacceptable_behavior:'No silent failure',acceptance:'It still works',priority:4}});
     assert.equal(response.statusCode,200);
     response=await app.inject({method:'GET',url:`/api/tickets/${ticketId}`});
     assert.equal(response.json().revision,2);
     assert.equal(response.json().approved_revision,1);
     assert.equal(response.json().flag,'stale');
+    assert.equal(Object.hasOwn(response.json(),'priority'),false);
     response=await app.inject({method:'POST',url:'/api/tickets',payload:{project_id:projectId,title:'Dependent task',desired_behavior:'Complete the task',unacceptable_behavior:'No regression'}});
     const secondId=response.json().id;
     response=await app.inject({method:'POST',url:`/api/tickets/${secondId}/move`,payload:{status:'ready_check'}});

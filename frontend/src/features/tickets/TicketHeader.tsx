@@ -34,7 +34,7 @@ export function TicketHeader({ ticket, agents, onEdit, onDelete, onApprove, onRe
       <div className="status-line">
         <Badge status={ticket.status} />
         {ticket.flag && <Badge status={ticket.flag} />}
-        <span>{ticket.ticket_type || 'story'} · Priority P{ticket.priority}</span>
+        <span>{ticket.ticket_type || 'story'}</span>
         {ticket.status !== 'done' && ticket.status !== 'draft' &&
           <span>{agent ? avatarGlyph(agent.avatar) : '🤖'} {agent?.name || 'Default agent'}</span>}
         {ticket.pr_url && <a href={ticket.pr_url} target="_blank">Open pull request ↗</a>}
