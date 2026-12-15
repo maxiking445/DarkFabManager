@@ -7,7 +7,7 @@ import { executeAgent, type Role, type AgentOutput } from '../agents.ts';
 import { assignedAgent, project, prompt } from './context.ts';
 import { comment, event, setting, update } from './events.ts';
 import { git, workspace } from './git.ts';
-import { createPr, merge } from './pull-requests.ts';
+import { createPr, merge, routeConflict } from './pull-requests.ts';
 import { controllers } from './run-control.ts';
 import { tick } from './scheduler.ts';
 import { checks, structuredChecks } from './verification.ts';
@@ -65,9 +65,9 @@ export async function perform(id:number) {
           const files=await conflictedFiles(cwd);
           await command('git',['merge','--abort'],cwd);
           const message=`Target branch merge conflict in ${files.join(', ')||'unknown files'}. The implementation agent resolves it next.`;
-          comment(ticket.id,'Manager',message);
           run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:message,files}),id);
-          update(ticket.id,'todo','repair','Resolve the target branch merge conflict');
+          event(id,'error',message);
+          routeConflict(ticket.id,message);
           return;
         }
         await git(['push','origin',ticket.branch],cwd);
@@ -118,7 +118,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
       update(ticket.id,'draft','needs_human','No implementation changes to commit');return;
     }
     const unresolved=await unresolvedConflicts(cwd);
-    if(unresolved.length) { comment(ticket.id,'Manager',`Merge conflict markers remain in: ${unresolved.join(', ')}`); update(ticket.id,'progress','blocked',`Unresolved merge conflicts: ${unresolved.join(', ')}`); return; }
+    if(unresolved.length) { routeConflict(ticket.id,`The agent left unresolved conflict markers in: ${unresolved.join(', ')}.`); return; }
     await git(['add','-A'],cwd);
     await git(['add','-f',ticketPath],cwd);
     const staged=await command('git',['diff','--cached','--quiet'],cwd);
