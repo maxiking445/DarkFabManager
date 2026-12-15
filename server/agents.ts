@@ -37,7 +37,7 @@ export async function availability() {
     catch(e) { result[name]={available:false,detail:String(e),models:[]}; }
   }
   // Keep a useful, curated fallback when a CLI cannot expose its model catalog.
-  const codexFallback=['GPT-6.2 Astra','GPT-6.2 Sol','GPT-6 Astra','GPT-6.1 Sol','GPT-6.1 Terra','GPT-6 Luna'];
+  const codexFallback=['gpt-6.3-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna','gpt-5.6-luna'];
   if(result.codex) result.codex.models=[...new Set([...codexFallback,...result.codex.models])];
   if(result.claude&&!result.claude.models.length) result.claude.models=['claude-sonnet-4-5','claude-opus-4-5','claude-haiku-4-5'];
   try { const response=await fetch(`${process.env.OLLAMA_URL||'http://127.0.0.1:11434'}/api/tags`,{signal:AbortSignal.timeout(3000)}); const body=await response.json() as any; result.ollama={available:response.ok,detail:response.ok?'Connected':`HTTP ${response.status}`,models:(body.models||[]).map((m:any)=>m.name)}; }
