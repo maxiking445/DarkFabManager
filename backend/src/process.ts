@@ -14,6 +14,7 @@ export function command(bin: string, args: string[], cwd: string, timeout = 1200
     child.stderr.on('data', chunk => { const str=String(chunk); stderr += str; buffer += str; const lines=buffer.split('\n'); buffer=lines.pop()||''; for (const line of lines) onLine?.(line); });
     child.on('error', error => { clearTimeout(timer); if(killTimer)clearTimeout(killTimer); reject(error); });
     child.on('close', code => { clearTimeout(timer); if(killTimer)clearTimeout(killTimer); if(buffer) onLine?.(buffer); resolve({ code: code ?? -1, stdout, stderr }); });
+    child.stdin.on('error', () => {}); // child may exit before reading stdin (EPIPE); the close event reports the result
     child.stdin.end(input);
   });
 }
