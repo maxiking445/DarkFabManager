@@ -19,6 +19,8 @@ const flagLabels: Record<string, string> = {
   failure: 'Agent run failed', checks_failed: 'Checks failed', merge_wait: 'Waiting for merge', pr_closed: 'Pull request closed',
   stale: 'Stale', prerequisite: 'Missing prerequisite', quota: 'Quota or rate limit reached'
 };
+/** Flags that mean a run stopped; only these inherit red from a failed run, so a question never revives an old failure. */
+const stoppedByFailure = new Set(['blocked', 'needs_human', 'capability', 'auth', 'model', 'prerequisite']);
 const failedRun = new Set(['failed', 'fail']);
 const oneLine = (text: unknown) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
 
@@ -39,22 +41,24 @@ function agentName(run: any) {
 export function notifications(): NotificationItem[] {
   const items: NotificationItem[] = [];
   const projects = new Map(rows('SELECT id,name FROM projects').map(p => [p.id, p.name as string]));
-  let quotaTicket = false;
+  const quotaAgents: { provider: string; model: string }[] = [];
 
   for (const ticket of rows("SELECT * FROM tickets WHERE flag!='' AND status!='done' ORDER BY updated_at DESC,id DESC")) {
     if (silentFlags.has(ticket.flag) || !needsAttention(ticket)) continue;
-    if (ticket.flag === 'quota') quotaTicket = true;
     const latest = row('SELECT * FROM runs WHERE ticket_id=? ORDER BY id DESC LIMIT 1', ticket.id);
-    const failed = !!latest && failedRun.has(latest.status);
-    const red = failureFlags.has(ticket.flag) || (failed && ticket.flag !== 'quota');
+    if (ticket.flag === 'quota' && latest) quotaAgents.push({ provider: String(latest.provider || ''), model: String(latest.model || '') });
+    // An unresolved failure stays active while a retry is queued or running, so judge by the last finished run.
+    const finished = row("SELECT * FROM runs WHERE ticket_id=? AND status NOT IN ('queued','running','pending') ORDER BY id DESC LIMIT 1", ticket.id);
+    const failed = !!finished && failedRun.has(finished.status) && stoppedByFailure.has(ticket.flag);
+    const red = failureFlags.has(ticket.flag) || failed;
     const reasons = [flagLabels[ticket.flag] || ticket.flag];
-    for (const extra of [oneLine(ticket.wait_reason), latest && (failed || red) ? runError(latest) : '']) {
+    for (const extra of [oneLine(ticket.wait_reason), finished && (failed || red) ? runError(finished) : '']) {
       if (extra && !reasons.includes(extra)) reasons.push(extra);
     }
     items.push({
       id: `ticket:${ticket.id}`, severity: red ? 'red' : 'yellow', kind: 'ticket', type: ticket.flag, title: ticket.title,
       reasons, project_id: ticket.project_id, project_name: projects.get(ticket.project_id) ?? '', ticket_id: ticket.id,
-      run_id: red && latest ? latest.id : 0, agent: agentName(latest), created_at: ticket.updated_at,
+      run_id: red && (finished || latest) ? (finished || latest)!.id : 0, agent: agentName(latest), created_at: ticket.updated_at,
       link: `#/ticket/${ticket.id}?project=${ticket.project_id}`
     });
   }
@@ -62,7 +66,7 @@ export function notifications(): NotificationItem[] {
   // Ticketless (global) runs: failed until a later run of the same job succeeds or someone resolves it.
   for (const run of rows(`SELECT r.* FROM runs r WHERE r.ticket_id=0 AND r.status IN ('failed','fail','blocked') AND r.resolved_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM runs n WHERE n.ticket_id=0 AND n.job_id IS r.job_id AND n.id>r.id AND n.status IN ('done','pass'))
-      ORDER BY r.id DESC LIMIT 50`)) {
+      ORDER BY r.id DESC`)) {
     items.push({
       id: `run:${run.id}`, severity: 'red', kind: 'run', type: 'run_failed', title: run.job_title || `Run ${run.id}`,
       reasons: [runError(run) || 'Scheduled run failed'], project_id: 0, project_name: '', ticket_id: 0, run_id: run.id,
@@ -71,7 +75,8 @@ export function notifications(): NotificationItem[] {
   }
 
   // Provider pauses already shown through a quota-flagged ticket are the same issue.
-  if (!quotaTicket) for (const pause of cooldowns()) {
+  for (const pause of cooldowns()) {
+    if (quotaAgents.some(a => a.provider === pause.provider && (!a.model || !pause.model || a.model === pause.model))) continue;
     items.push({
       id: `provider:${pause.provider}:${pause.model}`, severity: 'yellow', kind: 'provider', type: 'quota',
       title: `${pause.provider}${pause.model ? ` · ${pause.model}` : ''} is paused`, reasons: [pause.reason || 'Quota or rate limit reached'],

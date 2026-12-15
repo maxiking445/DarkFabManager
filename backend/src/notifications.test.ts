@@ -4,14 +4,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+let dir = '';
 test('notifications are derived per ticket, ranked by severity and clear when resolved', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'darkfab-notify-'));
+  dir = mkdtempSync(join(tmpdir(), 'darkfab-notify-'));
   Object.assign(process.env, { DATA_DIR: join(dir, 'data'), NODE_ENV: 'test' });
   const { app } = await import('./app.ts');
   const { db, run } = await import('./db.ts');
   const { update } = await import('./engine/events.ts');
   const { pauseAgent, clearCooldown } = await import('./engine/cooldown.ts');
-  t.after(async () => { await app.close(); db.close(); rmSync(dir, { recursive: true, force: true }); });
   run("UPDATE settings SET value='true' WHERE key='paused'");
   run("INSERT INTO projects(name,repo_path) VALUES ('Alpha',?),('Beta',?)", dir, dir);
   run("INSERT INTO tickets(project_id,title) VALUES (1,'One'),(2,'Two'),(1,'Three')");
@@ -62,4 +62,23 @@ test('notifications are derived per ticket, ranked by severity and clear when re
   // Clearing the flag resolves the ticket notification; viewing never does.
   update(1, 'todo', '');
   assert.deepEqual(await get(), { count: 0, severity: 'none', items: [] });
+});
+
+test('old failures do not revive, retries keep failures, unrelated providers still notify', async () => {
+  const { run, db } = await import('./db.ts');
+  const { app } = await import('./app.ts');
+  const { update } = await import('./engine/events.ts');
+  const { notifications } = await import('./engine/notifications.ts');
+  run("INSERT INTO projects(name,repo_path) VALUES ('A','/tmp')");
+  run("INSERT INTO tickets(id,project_id,title) VALUES (10,1,'Fresh')");
+  run("INSERT INTO runs(ticket_id,role,provider,status,snapshot,result) VALUES (10,'implement','codex','failed','{}','{}')");
+  update(10, 'draft', 'question', 'Q?');
+  assert.equal(notifications().find(i => i.ticket_id === 10)!.severity, 'yellow');
+  update(10, 'draft', 'blocked', 'stuck');
+  assert.equal(notifications().find(i => i.ticket_id === 10)!.severity, 'red');
+  run("INSERT INTO runs(ticket_id,role,provider,status,snapshot,result) VALUES (10,'implement','codex','running','{}','{}')");
+  assert.equal(notifications().find(i => i.ticket_id === 10)!.severity, 'red');
+  for (let i = 0; i < 60; i++) run("INSERT INTO runs(ticket_id,role,provider,status,snapshot,result,job_id) VALUES (0,'implement','codex','failed','{}','{}',?)", 100 + i);
+  assert.equal(notifications().filter(i => i.kind === 'run').length, 60);
+  await app.close(); db.close(); rmSync(dir, { recursive: true, force: true });
 });
