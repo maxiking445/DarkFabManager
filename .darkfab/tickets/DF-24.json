@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 24,
+  "project_id": 1,
+  "title": "Agent creation and validation feedback",
+  "description": "Reconciled by owner decision recorded in DF-43.",
+  "acceptance": "A valid agent can be created successfully. Every save provides visible feedback: success after a valid save and a validation error when input is invalid. The agent overview identifies profiles that cannot be used because required setup is missing. See DF-43 for the owner decision.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Agent creation succeeds for valid input and every save gives visible feedback, including success and validation errors. Empty role selections remain allowed; those agents are saved as unassigned and shown as broken in the overview with a red warning icon and hover text explaining that a role is missing. See DF-43 for the owner decision.",
+  "unacceptable_behavior": "A valid save without success feedback, invalid input without a validation error, or rejecting an agent solely because no role was selected. An unassigned agent must be visibly marked as broken and explain the missing role on hover. See DF-43 for the owner decision.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
