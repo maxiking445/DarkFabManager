@@ -60,6 +60,7 @@ test('board selection, group drag, keyboard and touch moves share the same workf
   await checkbox('Alpha').check();
   await page.mouse.move(0, 0);
   await card('Beta').focus();
+  assert.equal(await checkbox('Beta').evaluate(input => getComputedStyle(input.parentElement).opacity), '1');
   await page.keyboard.press('Tab');
   assert.ok(await checkbox('Beta').evaluate(input => input === document.activeElement));
   await page.keyboard.press('Space');
@@ -71,6 +72,15 @@ test('board selection, group drag, keyboard and touch moves share the same workf
   await page.keyboard.press('Space');
   await selection(2).waitFor();
   assert.match(page.url(), /#\/board/);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+
+  await card('Alpha').click();
+  const details = page.getByRole('dialog', { name: 'Ticket DF-1' });
+  await details.getByRole('heading', { name: 'Alpha' }).waitFor();
+  await details.getByRole('button', { name: 'Close ticket' }).click();
+  await details.waitFor({ state: 'hidden' });
+  await selection(2).waitFor();
+  assert.ok(await card('Alpha').evaluate(link => link === document.activeElement));
 
   const data = await page.evaluateHandle(() => new DataTransfer());
   await card('Alpha').dispatchEvent('dragstart', { dataTransfer: data });

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { manualMoveError, ticketColumns, type BulkMoveResult } from '../shared/ticket-status';
 import { MoveTicketDialog } from './MoveTicketDialog';
 import { routeHash } from './navigation';
@@ -10,6 +10,7 @@ type StatusMenu = Move & { source: HTMLElement; x: number; y: number };
 
 type Props<T extends BoardTicket> = {
   tickets: T[];
+  onOpenTicket: (event: MouseEvent<HTMLAnchorElement>, ticket: T) => void;
   renderCard: (ticket: T) => ReactNode;
   moveTicket: (id: number, status: string, comment: string) => Promise<unknown>;
   moveSelected: (ids: number[], status: string, comment: string) => Promise<BulkMoveResult>;
@@ -20,7 +21,7 @@ function ticketCount(count: number) {
   return `${count} ticket${count === 1 ? '' : 's'}`;
 }
 
-export function TicketBoard<T extends BoardTicket>({ tickets, renderCard, moveTicket, moveSelected, refresh }: Props<T>) {
+export function TicketBoard<T extends BoardTicket>({ tickets, onOpenTicket, renderCard, moveTicket, moveSelected, refresh }: Props<T>) {
   const [selected, setSelected] = useState<number[]>([]);
   const [drag, setDrag] = useState<Move | null>(null);
   const dragMove = useRef<Move | null>(null);
@@ -166,11 +167,11 @@ export function TicketBoard<T extends BoardTicket>({ tickets, renderCard, moveTi
             }
           }}
           onDrop={event => {
+            const move = dragMove.current;
+            if (!move) return;
             event.preventDefault();
-            const id = Number(event.dataTransfer.getData('ticket-id'));
-            const move = dragMove.current ?? (statuses.has(id) ? moveFor(id) : null);
             endDrag();
-            if (move) requestMove(move, status, title);
+            requestMove(move, status, title);
           }}
         >
           <div className="column-title"><span>{title}</span><b>{cards.length}</b></div>
@@ -201,6 +202,9 @@ export function TicketBoard<T extends BoardTicket>({ tickets, renderCard, moveTi
                   onDragStart={event => beginDrag(event, ticket.id)}
                   onDragEnd={endDrag}
                   href={routeHash('ticket', ticket.project_id, ticket.id)}
+                  data-ticket-id={ticket.id}
+                  onClick={event => onOpenTicket(event, ticket)}
+                  aria-haspopup="dialog"
                 >{renderCard(ticket)}</a>
                 <label className="ticket-selection">
                   <input
