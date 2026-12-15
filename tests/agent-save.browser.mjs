@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 test('agent saves report results and mark unassigned profiles as broken', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'agent-save-browser-'));
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
-  const { app } = await import('../server/index.ts');
+  const { app } = await import('../backend/src/index.ts');
   t.after(async () => {
     await app.close();
     rmSync(dir, { recursive: true, force: true });
