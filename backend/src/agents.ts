@@ -90,9 +90,12 @@ export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
     const lines=result.stdout.trim().split('\n'); const messages=lines.map(line=>{try{return JSON.parse(line)}catch{return null}}).filter(Boolean).filter(e=>e.type==='item.completed'&&e.item?.type==='agent_message').map(e=>e.item.text);
     const parsed=parseOutput(messages.at(-1)||''); if(parsed) return parsed;
   } else if(input.provider==='claude') {
-    const allowed=input.role==='implement'?(input.permissions?.claudeAllowedTools||'Read,Glob,Grep,Edit,Write'):'Read,Glob,Grep';
+    // Agents must run builds and tests, so every role gets a shell. The container is the sandbox.
+    // The first release stored a tool list without Bash as the default; it counts as "not customised".
+    const custom=input.permissions?.claudeAllowedTools;
+    const allowed=input.role==='implement'?(custom&&custom!=='Read,Glob,Grep,Edit,Write'?custom:'Read,Glob,Grep,Edit,Write,Bash'):'Read,Glob,Grep,Bash';
     const mode=['manual','acceptEdits','auto'].includes(input.permissions?.claudeMode||'')?input.permissions!.claudeMode!:'acceptEdits';
-    const args=['--print','--output-format','json','--json-schema',JSON.stringify(schema),'--permission-mode',mode,'--tools',allowed,'--permission-prompts','none']; if(input.model) args.push('--model',input.model);
+    const args=['--print','--output-format','json','--json-schema',JSON.stringify(schema),'--permission-mode',mode,'--tools',allowed,'--allowedTools',allowed,'--permission-prompts','none']; if(input.model) args.push('--model',input.model);
     result=await command('claude',args,input.cwd,input.timeout,prompt,undefined,input.signal);
     try { const response=JSON.parse(result.stdout); const parsed=response.structured_output&&valid(response.structured_output)?response.structured_output:parseOutput(response.result||''); if(parsed) return parsed; } catch { /* classified below */ }
   } else throw Error(`Unknown provider: ${input.provider}`);
