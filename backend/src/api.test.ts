@@ -14,6 +14,9 @@ test('project and ticket API preserves Draft approval and revision gates',async(
     const repo=join(dir,'projects','example');mkdirSync(repo,{recursive:true});execFileSync('git',['init','-b','main'],{cwd:repo});
     let response=await app.inject({method:'POST',url:'/api/projects',payload:{name:'Example',repo_path:repo,definition:{purpose:'Test'}}});
     assert.equal(response.statusCode,201); const projectId=response.json().id;
+    const otherRepo=join(dir,'projects','other');mkdirSync(otherRepo,{recursive:true});execFileSync('git',['init','-b','main'],{cwd:otherRepo});
+    response=await app.inject({method:'POST',url:'/api/projects',payload:{name:'Other project',repo_path:otherRepo}});
+    assert.equal(response.statusCode,201);const otherProjectId=response.json().id;
     response=await app.inject({method:'POST',url:`/api/projects/${projectId}/initialize`});
     assert.equal(response.statusCode,200);
     response=await app.inject({method:'POST',url:'/api/agents',payload:{name:'Claudius',role:'implement',provider:'claude',model:'opus',avatar:'owl'}});
@@ -22,6 +25,18 @@ test('project and ticket API preserves Draft approval and revision gates',async(
     assert.equal(response.statusCode,201); const ticketId=response.json().id;
     const file=JSON.parse(readFileSync(join(repo,'.darkfab','tickets',`DF-${ticketId}.json`),'utf8'));
     assert.equal(file.desired_behavior,'Show the result');assert.equal(file.agent_assignments.implement,agentId);
+    response=await app.inject({method:'POST',url:'/api/tickets',payload:{project_id:otherProjectId,title:'Searchable cross project item',desired_behavior:'Find me',unacceptable_behavior:'No failure'}});
+    const linkedTicketId=response.json().id;
+    response=await app.inject({method:'GET',url:`/api/tickets/search?q=${encodeURIComponent('Other project')}&current_project_id=${projectId}`});
+    assert.equal(response.statusCode,200);assert.equal(response.json()[0].id,linkedTicketId);assert.equal(response.json()[0].project_name,'Other project');
+    response=await app.inject({method:'GET',url:`/api/tickets/search?q=DF-${linkedTicketId}&current_project_id=${projectId}`});assert.equal(response.json()[0].id,linkedTicketId);
+    response=await app.inject({method:'POST',url:`/api/tickets/${ticketId}/links`,payload:{ticket_id:linkedTicketId}});assert.equal(response.statusCode,201);
+    response=await app.inject({method:'POST',url:`/api/tickets/${linkedTicketId}/links`,payload:{ticket_id:ticketId}});assert.equal(response.statusCode,201);
+    response=await app.inject({method:'GET',url:`/api/tickets/${linkedTicketId}`});assert.deepEqual(response.json().links.map((x:any)=>x.id),[ticketId]);
+    response=await app.inject({method:'POST',url:`/api/tickets/${ticketId}/links`,payload:{ticket_id:ticketId}});assert.equal(response.statusCode,400);
+    const {rows}=await import('./db.ts');assert.equal(rows('SELECT * FROM ticket_links WHERE ticket_low=? AND ticket_high=?',Math.min(ticketId,linkedTicketId),Math.max(ticketId,linkedTicketId)).length,1);
+    response=await app.inject({method:'DELETE',url:`/api/tickets/${linkedTicketId}/links/${ticketId}`});assert.equal(response.statusCode,200);
+    response=await app.inject({method:'GET',url:`/api/tickets/${ticketId}`});assert.deepEqual(response.json().links,[]);
     response=await app.inject({method:'POST',url:'/api/jobs',payload:{project_id:projectId,agent_id:agentId,title:'Update dependencies',instructions:'Review and update safe versions',utc_time:'00:00'}});
     assert.equal(response.statusCode,201);
     await app.inject({method:'PUT',url:'/api/settings',payload:{limits:{clarify:0,implement:0,test:0}}});

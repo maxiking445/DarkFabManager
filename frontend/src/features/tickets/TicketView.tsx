@@ -3,7 +3,7 @@ import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { TicketDialog } from './TicketDialog.tsx';
 import { TicketForm } from './TicketForm.tsx';
 import { TicketHeader } from './TicketHeader.tsx';
-import { ChecksPanel, DependenciesPanel, DescriptionPanel, DiscussionPanel, InstructionsPanel, WorkHistoryPanel } from './TicketPanels.tsx';
+import { ChecksPanel, DependenciesPanel, DescriptionPanel, DiscussionPanel, InstructionsPanel, LinksPanel, WorkHistoryPanel } from './TicketPanels.tsx';
 import type { TicketSession } from './useTicketSession.ts';
 
 type Props = {
@@ -19,7 +19,7 @@ export function TicketView({ id, loaded, session }: Props) {
   const { state } = useWorkspace();
   const {
     act, detail, draft, setDraft, preview, setPreview, comment, setComment, dialogError, setDialogError, dialogNotice,
-    saving, dirty, original, trigger, sessionId, ticketProject, closeTicket, followRun, saveTicket
+    saving, dirty, original, trigger, sessionId, ticketProject, closeTicket, followRun, showTicket, saveTicket
   } = session;
   const ticketExists = state.tickets.some(t => t.id === id);
   const sessionAtRender = sessionId.current;
@@ -45,6 +45,10 @@ export function TicketView({ id, loaded, session }: Props) {
             onPause={() => act(() => api.pauseTicket(detail.id), 'Paused')} />
           <div className="detail-grid">
             <div>
+              <LinksPanel ticket={detail} projectId={ticketProject} projects={state.projects}
+                onLink={target => void act(() => api.linkTicket(detail.id, target.id), 'Ticket linked')}
+                onUnlink={target => void act(() => api.unlinkTicket(detail.id, target.id), 'Ticket unlinked')}
+                onOpen={showTicket} />
               <DescriptionPanel ticket={detail} />
               <DiscussionPanel ticket={detail} comment={comment} onChange={setComment}
                 onSubmit={() => act(async () => {

@@ -254,6 +254,39 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
+  /api/tickets/search:
+    get:
+      tags: [tickets]
+      operationId: searchTickets
+      summary: Search tickets of all projects by id, title or project name
+      description: Tickets of `current_project_id` are listed first. Links never change workflow dependencies.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: project_id, in: query, required: false, schema: { type: integer } }
+        - { name: current_project_id, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200': { description: Matching tickets, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/TicketLink' } } } } }
+  /api/tickets/{id}/links:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: linkTicket
+      summary: Link another ticket (any project); the link is symmetric
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [ticket_id], properties: { ticket_id: { type: integer } } } } } }
+      responses:
+        '201': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/links/{otherId}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - { name: otherId, in: path, required: true, schema: { type: integer } }
+    delete:
+      tags: [tickets]
+      operationId: unlinkTicket
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '404': { $ref: '#/components/responses/Error' }
   /api/tickets/{id}/comments:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -671,13 +704,23 @@ components:
       allOf:
         - $ref: '#/components/schemas/TicketBase'
         - type: object
-          required: [check_config, dependencies, comments, runs, checks]
+          required: [check_config, dependencies, links, comments, runs, checks]
           properties:
             check_config: { $ref: '#/components/schemas/CheckConfig' }
             dependencies: { type: array, items: { type: integer } }
+            links: { type: array, items: { $ref: '#/components/schemas/TicketLink' } }
             comments: { type: array, items: { $ref: '#/components/schemas/Comment' } }
             runs: { type: array, items: { $ref: '#/components/schemas/Run' } }
             checks: { type: array, items: { $ref: '#/components/schemas/Check' } }
+    TicketLink:
+      type: object
+      required: [id, project_id, title, status, project_name]
+      properties:
+        id: { type: integer }
+        project_id: { type: integer }
+        title: { type: string }
+        status: { type: string }
+        project_name: { type: string }
     TicketInput:
       type: object
       required: [title, desired_behavior, unacceptable_behavior]
