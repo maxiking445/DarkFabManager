@@ -117,11 +117,18 @@ paths:
       responses:
         '200': { description: 'Final login state', content: { application/json: { schema: { $ref: '#/components/schemas/LoginStatus' } } } }
         '404': { $ref: '#/components/responses/Error' }
+  /api/mcp/status:
+    get:
+      tags: [integrations]
+      operationId: getMcpStatus
+      summary: Whether the agents DarkFab starts have the MCP server, and whether the app runs in a container
+      responses:
+        '200': { description: 'MCP status', content: { application/json: { schema: { $ref: '#/components/schemas/McpStatus' } } } }
   /api/mcp/setup:
     post:
       tags: [integrations]
       operationId: setupMcp
-      summary: Register this manager as an MCP server with a provider CLI
+      summary: Register this manager as an MCP server in the user's own provider CLI (host setup)
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [provider], properties: { provider: { type: string, enum: [codex, claude] } } } } } }
       responses:
         '200': { description: 'Setup result', content: { application/json: { schema: { $ref: '#/components/schemas/McpSetupResult' } } } }
@@ -960,13 +967,31 @@ components:
         acceptsCode: { type: boolean, description: True while the login waits for a pasted authorization code }
     McpSetupResult:
       type: object
-      required: [provider, url, command, configured, output, message]
+      required: [provider, url, command, target, configured, output, message]
       properties:
         provider: { type: string }
         url: { type: string }
         command: { type: string }
         configured: { type: boolean }
+        target: { type: string, enum: [internal, host] }
         output: { type: string }
+        message: { type: string }
+    McpStatus:
+      type: object
+      required: [docker, internal]
+      properties:
+        docker: { type: boolean, description: True when the app runs in a container and cannot configure the host's Claude }
+        internal:
+          type: object
+          required: [codex, claude]
+          properties:
+            codex: { $ref: '#/components/schemas/InternalMcp' }
+            claude: { $ref: '#/components/schemas/InternalMcp' }
+    InternalMcp:
+      type: object
+      required: [configured, message]
+      properties:
+        configured: { type: boolean }
         message: { type: string }
     GithubRepo:
       type: object

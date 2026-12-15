@@ -41,3 +41,18 @@ test('an existing registration is replaced instead of failing the setup',async()
   assert.deepEqual(calls.map(args=>args[1]),['add','remove','add','get']);
   assert.deepEqual(calls[1],['mcp','remove','--scope','user','darkfab-manager']);
 });
+
+test('startup registers the manager for every installed CLI and reports missing ones',async()=>{
+  const { ensureInternalMcp, internalMcpStatus } = await import('./mcp-setup.ts');
+  const calls:string[]=[];
+  await ensureInternalMcp(async(bin,args,_cwd,_t,_a,_b,_c,env)=>{
+    calls.push(`${bin} ${args.join(' ')}`);
+    if(bin==='codex')throw Error('spawn codex ENOENT');
+    if(args[0]==='mcp'&&args[1]==='get')return {code:0,stderr:'',stdout:'ok'};
+    return {code:0,stderr:'',stdout:'ok'};
+  },{});
+  assert.equal(internalMcpStatus().claude.configured,true);
+  assert.equal(internalMcpStatus().codex.configured,false);
+  assert.match(internalMcpStatus().codex.message,/not available/);
+  assert.ok(calls.some(call=>call.startsWith('claude mcp add --scope user')));
+});

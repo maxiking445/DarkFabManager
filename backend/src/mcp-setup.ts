@@ -1,15 +1,25 @@
 import { existsSync } from 'node:fs';
 import { command } from './process.ts';
 
-export async function setupMcp(provider: 'codex'|'claude', execute = command, env = process.env) {
+export type McpTarget='internal'|'host';
+export const inDocker=()=>existsSync('/.dockerenv');
+
+/**
+ * Registers this manager as an MCP server.
+ * internal: for the agents the manager starts itself (the CLI config of the running process).
+ * host: for the user's own CLI. Inside a container only Codex can reach it, through the mounted config directory.
+ */
+export async function setupMcp(provider: 'codex'|'claude', execute = command, env = process.env, target: McpTarget = 'host') {
   const url=`http://127.0.0.1:${env.PORT||3000}/mcp`;
   const args=provider==='claude'
     ? ['mcp','add','--scope','user','--transport','http','darkfab-manager',url]
     : ['mcp','add','darkfab-manager','--url',url];
   const base={provider,url,command:`${provider} ${args.join(' ')}`};
-  const targetEnv=provider==='codex'&&env.MCP_CODEX_HOME?{...env,CODEX_HOME:env.MCP_CODEX_HOME}:env;
+  const targetEnv=target==='host'&&provider==='codex'&&env.MCP_CODEX_HOME?{...env,CODEX_HOME:env.MCP_CODEX_HOME}:env;
+  if(target==='host'&&provider==='claude'&&inDocker())
+    return {...base,target,configured:false,output:'',message:'The app runs in a container and cannot change your computer. Run the command below in your own terminal.'};
   try {
-    if(provider==='codex'&&existsSync('/.dockerenv')&&!env.MCP_CODEX_HOME)
+    if(target==='host'&&provider==='codex'&&inDocker()&&!env.MCP_CODEX_HOME)
       throw Error('Host Codex configuration is not mounted. Set MCP_CODEX_HOME to its mounted directory.');
     const run=(commandArgs:string[])=>execute(provider,commandArgs,process.cwd(),30000,undefined,undefined,undefined,targetEnv);
     let added=await run(args);
@@ -26,10 +36,25 @@ export async function setupMcp(provider: 'codex'|'claude', execute = command, en
       const saved=JSON.parse(checked.stdout);
       if(saved.enabled===false||saved.transport?.url!==url)throw Error('Saved MCP configuration does not match the application URL.');
     }
-    return {...base,configured:true,output:checked.stdout.trim(),message:provider==='claude'&&existsSync('/.dockerenv')
-      ? 'Registered for Claude inside the container. Run the command below on your computer to register desktop Claude too.'
+    return {...base,target,configured:true,output:checked.stdout.trim(),message:target==='internal'
+      ? 'Registered for the agents DarkFab starts.'
       : 'MCP registration verified. Restart Codex or Claude to load the server and its tools in existing sessions.'};
   } catch(error) {
-    return {...base,configured:false,output:String(error),message:`MCP setup failed: ${String(error)}. Run the command below on your computer if needed.`};
+    return {...base,target,configured:false,output:String(error),message:`MCP setup failed: ${String(error)}. Run the command below on your computer if needed.`};
+  }
+}
+
+export type InternalMcpStatus=Record<'codex'|'claude',{configured:boolean;message:string}>;
+const internal:InternalMcpStatus={codex:{configured:false,message:'Not checked yet'},claude:{configured:false,message:'Not checked yet'}};
+export const internalMcpStatus=()=>internal;
+/** Called at startup: every installed provider CLI gets the manager's MCP server for the agents it runs. */
+export async function ensureInternalMcp(execute = command, env = process.env) {
+  for(const provider of ['claude','codex'] as const) {
+    try {
+      const present=await execute(provider,['--version'],process.cwd(),10000);
+      if(present.code!==0){internal[provider]={configured:false,message:`${provider} CLI not available`};continue;}
+      const result=await setupMcp(provider,execute,env,'internal');
+      internal[provider]={configured:result.configured,message:result.configured?result.message:result.output};
+    } catch(error) { internal[provider]={configured:false,message:`${provider} CLI not available: ${String(error)}`}; }
   }
 }
