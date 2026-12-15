@@ -37,7 +37,7 @@ export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
   comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}`);
   return `\n\nMERGE CONFLICT TASK: The latest ${p.target_branch} was merged into this branch and left conflicts in: ${files.join(', ')}. First resolve every conflict so that both the ticket's changes and the changes already on ${p.target_branch} keep working, and remove all conflict markers (<<<<<<<, =======, >>>>>>>). Then run the build and tests. Do not run git commit or git push; the manager commits.`;
 }
-const TEST_PATH=/(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$|(^|\/)\.darkfab\//;
+const TEST_PATH=/(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$/;
 /** Paths the tester changed (committed or not) since the run started that are not test files. */
 export async function nonTestChanges(cwd:string,since:string) {
   const committed=(await git(['diff','--name-only',since,'HEAD'],cwd)).split('\n');
@@ -92,6 +92,14 @@ export async function perform(id:number) {
         output.summary=`Tester changed production files, which only the implementer may change: ${violations.join(', ')}`;
         output.evidence.push(output.summary);
       }
+    }
+    if(role==='test'&&output.outcome==='pass') {
+      // Tester-written tests must be part of the reviewed pull request commit.
+      await git(['add','-A'],cwd);
+      const staged=await command('git',['diff','--cached','--quiet'],cwd);
+      if(staged.code>1) throw Error(`git diff: ${staged.stderr||staged.stdout}`);
+      if(staged.code===1) await git(['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local','commit','-m',`test: DF-${ticket.id} Add missing tests (DarkFab Agent)`],cwd);
+      if((await git(['rev-parse','HEAD'],cwd))!==headBefore) await git(['push','origin',ticket.branch],cwd);
     }
     if(role==='test'&&output.outcome==='pass') {
       const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
@@ -175,6 +183,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
     update(ticket.id,latest.repair_count>=3?'draft':'todo',latest.repair_count>=3?'needs_human':'repair',latest.repair_count>=3?'Three repair rounds failed':'Repair requested'); return;
   }
   finishAgentAssignment(ticket.id,role);
+  if(role==='review') comment(ticket.id,author,`Approved: ${out.summary}\n${out.evidence.join('\n')}`,identity);
   if(latest.revision!==latest.approved_revision) { update(ticket.id,'draft','stale','Requirements changed during work'); return; }
   if(role==='test') {
     // Code review is mandatory for every ticket; the tester never merges.

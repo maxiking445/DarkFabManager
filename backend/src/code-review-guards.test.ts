@@ -26,8 +26,8 @@ test('Code Review waits for a reviewer agent and the tester may only change test
   const git = (...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a]);
   git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'x');
   const since = String(git('rev-parse', 'HEAD')).trim();
-  mkdirSync(join(cwd, 'src')); writeFileSync(join(cwd, 'src', 'a.test.ts'), ''); writeFileSync(join(cwd, 'src', 'a.ts'), '');
-  assert.deepEqual(await nonTestChanges(cwd, since), ['src/a.ts']);
+  mkdirSync(join(cwd, 'src')); writeFileSync(join(cwd, 'src', 'a.test.ts'), ''); writeFileSync(join(cwd, 'src', 'a.ts'), ''); mkdirSync(join(cwd, '.darkfab')); writeFileSync(join(cwd, '.darkfab', 'project.json'), '{}');
+  assert.deepEqual(await nonTestChanges(cwd, since), ['.darkfab/project.json', 'src/a.ts']);
   git('add', '-A'); git('commit', '-q', '-m', 'y');
-  assert.deepEqual(await nonTestChanges(cwd, since), ['src/a.ts'], 'committed production changes are detected too');
+  assert.deepEqual(await nonTestChanges(cwd, since), ['.darkfab/project.json', 'src/a.ts'], 'committed production changes are detected too');
 });
