@@ -7,3 +7,4 @@ export { Page } from './Page.tsx';
 export { PageTitle } from './PageTitle.tsx';
 export { CloseButton, Panel, PanelHead } from './Panel.tsx';
 export { Tabs } from './Tabs.tsx';
+export { Fa } from './Fa.tsx';

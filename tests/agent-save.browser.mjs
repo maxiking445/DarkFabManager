@@ -69,7 +69,7 @@ test('agent saves report results and mark unassigned profiles as broken', async 
   const warning = tile.getByText('Broken agent. Missing role', { exact: false });
   await warning.waitFor();
   assert.equal(await tile.getAttribute('title'), 'Broken agent. Missing role');
-  assert.match(await warning.innerText(), /⚠/);
+  assert.equal(await warning.locator("svg[data-icon=\"triangle-exclamation\"]").count(), 1);
   assert.equal(await warning.evaluate(el => getComputedStyle(el).color), 'rgb(255, 120, 137)');
   await tile.hover();
   await page.waitForFunction(() => {

@@ -183,8 +183,8 @@ if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=4').get()) {
   }
 }
 db.exec(`CREATE TABLE IF NOT EXISTS agent_cooldowns (provider TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', until TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(provider, model))`);
-db.exec(`CREATE TABLE IF NOT EXISTS role_catalog (key TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '✦')`);
-for(const role of [['clarify','Clarify','⌕'],['implement','Implement','⚒'],['test','Tester','✓'],['review','Code review','◉'],['ux','UX designer','✦']] as const) db.prepare('INSERT OR IGNORE INTO role_catalog(key,name,icon) VALUES (?,?,?)').run(...role);
+db.exec(`CREATE TABLE IF NOT EXISTS role_catalog (key TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT 'gears')`);
+for(const role of [['clarify','Clarify','magnifying-glass'],['implement','Implement','code'],['test','Tester','flask'],['review','Code review','clipboard-check'],['ux','UX designer','palette']] as const) db.prepare('INSERT OR IGNORE INTO role_catalog(key,name,icon) VALUES (?,?,?)').run(...role);
 db.exec(`CREATE TABLE IF NOT EXISTS scheduled_jobs (
   id INTEGER PRIMARY KEY, project_id INTEGER, agent_id INTEGER,
   title TEXT NOT NULL, instructions TEXT NOT NULL, utc_time TEXT NOT NULL,

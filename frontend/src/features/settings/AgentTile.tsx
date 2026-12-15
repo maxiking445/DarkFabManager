@@ -1,3 +1,5 @@
+import { faTriangleExclamation, faPen } from '@fortawesome/free-solid-svg-icons';
+import { Fa } from '../../components/ui/Fa.tsx';
 import type { AgentDraft } from '../../services/types.ts';
 import { roleNames } from '../agents/RoleSelector.tsx';
 
@@ -21,8 +23,9 @@ export function AgentTile({ agent, catalog, glyph, onEdit }: {
     title={warning || undefined} onClick={onEdit}>
     <span className="profile-glyph">{glyph}</span>
     <strong>{agent.name || 'Unnamed agent'}</strong>
-    {warning && <span className="agent-warning"><span aria-hidden="true">⚠︎</span> {warning}</span>}
+    {warning && <span className="agent-warning"><Fa icon={faTriangleExclamation} /> {warning}</span>}
     <small>{roleNames(catalog, agent.roles)} · {agent.provider || 'Provider missing'} {agent.model || 'Model missing'}</small>
     <small>{agent.capabilities || 'General worker'}</small>
+    <Fa icon={faPen} className="tile-edit" />
   </button>;
 }

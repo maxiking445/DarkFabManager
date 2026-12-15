@@ -148,7 +148,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
       assert.equal(await page.getByRole('dialog').count(), editor.title === 'Delete ticket' ? 2 : 1); // delete confirmation opens over the ticket details
       assert.equal(await close.count(), 1);
       assert.equal(await dialog.getByRole('button', { name: 'Cancel' }).count(), 1);
-      assert.equal(await close.textContent(), '×');
+      assert.equal(await close.locator('svg[data-icon="xmark"]').count(), 1);
       assert.equal(await close.evaluate(element => element === document.activeElement), true);
       await page.keyboard.press('Tab');
       await page.keyboard.press('Shift+Tab');
