@@ -35,7 +35,7 @@ test('token boundaries', () => {
 });
 
 test('code, links and URLs are left alone', () => {
-  const text = 'a `DF-10` b ```\nDF-10\n``` c [DF-10](https://x.test/DF-10) d https://x.test/DF-10 e www.x.test/DF-10 <https://x.test/DF-10> f DF-10';
+  const text = 'a `DF-10` b ```\nDF-10\nx ``` c [DF-10](https://x.test/DF-10) d https://x.test/DF-10 e www.x.test/DF-10 <https://x.test/DF-10> f DF-10';
   assert.deepEqual(refs(text), ['DF-10']);
   assert.equal(joined(text), text);
 });
@@ -55,4 +55,13 @@ test('tilde fences and reference-style links stay untouched', () => {
     assert.equal(joined(text), text);
   }
   assert.deepEqual(refs('~~~\nx\n~~~\nDF-10'), ['DF-10']);
+});
+
+test('longer fences, indented code and shortcut reference links stay untouched', () => {
+  assert.deepEqual(refs('````\n```\nDF-10\n```\nDF-10\n````\nafter'), []);
+  assert.deepEqual(refs('para\n\n    DF-10\n\nDF-10'), ['DF-10']);
+  assert.deepEqual(refs('See [DF-10] here\n\n[DF-10]: https://example.com'), []);
+  assert.deepEqual(refs('[DF-10][] and [x]\n\n[df-10]: https://example.com'), []);
+  assert.deepEqual(refs('Not defined [DF-10] and DF-10'), ['DF-10', 'DF-10']);
+  assert.equal(joined('````\n```\nDF-10\n```\n````\n    DF-10\n[DF-10]\n[DF-10]: x'), '````\n```\nDF-10\n```\n````\n    DF-10\n[DF-10]\n[DF-10]: x');
 });

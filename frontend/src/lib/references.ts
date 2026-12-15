@@ -5,27 +5,88 @@ export type ResolvedReference = { ticket: Pick<Ticket, 'id' | 'project_id' | 'ti
 export type Segment = { text: string } | { text: string; reference: ResolvedReference };
 export type Resolver = (key: string, id: number) => ResolvedReference | undefined;
 
-// Regions that must stay untouched come first so they win over a reference inside them:
-// fenced code, inline code, Markdown links and images, autolinks and bare URLs.
+// Inline regions that must stay untouched come first so they win over a reference inside them:
+// inline code, link reference definitions, Markdown links and images, autolinks and bare URLs.
+// A bare "[label]" only counts as a shortcut reference link when that label has a definition.
 const PATTERN = new RegExp([
-  '((?:^|\\n)[ ]{0,3}```[\\s\\S]*?(?:\\n[ ]{0,3}```[^\\n]*(?=\\n|$)|$)|(?:^|\\n)[ ]{0,3}~~~[\\s\\S]*?(?:\\n[ ]{0,3}~~~[^\\n]*(?=\\n|$)|$)|```[\\s\\S]*?(?:```|$)|`[^`\\n]*`|(?:^|\\n)[ ]{0,3}\\[[^\\]\\n]+\\]:[^\\n]*|!?\\[[^\\]\\n]*\\](?:\\([^)\\n]*\\)|\\[[^\\]\\n]*\\])|<[A-Za-z][A-Za-z0-9+.-]*:[^>\\s]*>|(?:https?:\\/\\/|www\\.)\\S+)',
+  '((?:^|\\n)[ ]{0,3}\\[[^\\]\\n]+\\]:[^\\n]*|```[\\s\\S]*?(?:```|$)|`+[^`\\n]*`+|!?\\[[^\\]\\n]*\\](?:\\([^)\\n]*\\)|\\[[^\\]\\n]*\\])|!?\\[[^\\]\\n]+\\]|<[A-Za-z][A-Za-z0-9+.-]*:[^>\\s]*>|(?:https?:\\/\\/|www\\.)\\S+)',
   '(?<![A-Za-z0-9_\\-/.#@])([A-Za-z]{2,5})-([1-9]\\d{0,14})(?![A-Za-z0-9_]|-\\d|\\.\\d)'
 ].join('|'), 'g');
+
+const normalizeLabel = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Splits text into code blocks (fenced or indented, kept verbatim) and the prose between them. */
+function splitCodeBlocks(text: string): { text: string; code: boolean }[] {
+  const parts: { text: string; code: boolean }[] = [];
+  const lines = text.split('\n');
+  let fence: { char: string; length: number } | undefined;
+  let previousBlank = true;
+  let inIndented = false;
+  lines.forEach((line, index) => {
+    const withBreak = index < lines.length - 1 ? line + '\n' : line;
+    const blank = line.trim() === '';
+    let code = false;
+    if (fence) {
+      code = true;
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (close && close[1][0] === fence.char && close[1].length >= fence.length) fence = undefined;
+    } else {
+      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
+        fence = { char: open[1][0], length: open[1].length };
+        code = true;
+        inIndented = false;
+      } else if (!blank && /^(?: {4}|\t)/.test(line) && (previousBlank || inIndented)) {
+        code = true;
+        inIndented = true;
+      } else if (blank && inIndented) {
+        code = true; // blank line inside an indented code block
+      } else {
+        inIndented = false;
+      }
+    }
+    previousBlank = blank;
+    const last = parts[parts.length - 1];
+    if (last && last.code === code) last.text += withBreak;
+    else parts.push({ text: withBreak, code });
+  });
+  return parts;
+}
 
 /** Splits text into plain parts and resolved ticket references. Unresolvable references stay plain text. */
 export function splitReferences(text: string, resolve: Resolver): Segment[] {
   const segments: Segment[] = [];
   let plain = '';
-  let last = 0;
   const flush = () => { if (plain) segments.push({ text: plain }); plain = ''; };
-  for (const match of text.matchAll(PATTERN)) {
-    plain += text.slice(last, match.index);
-    last = match.index + match[0].length;
-    const resolved = match[1] === undefined ? resolve(match[2].toUpperCase(), Number(match[3])) : undefined;
-    if (resolved) { flush(); segments.push({ text: match[0], reference: resolved }); }
-    else plain += match[0];
+  const blocks = splitCodeBlocks(text);
+  const labels = new Set<string>();
+  for (const block of blocks) {
+    if (block.code) continue;
+    for (const m of block.text.matchAll(/(?:^|\n)[ ]{0,3}\[([^\]\n]+)\]:/g)) labels.add(normalizeLabel(m[1]));
   }
-  plain += text.slice(last);
+  for (const block of blocks) {
+    if (block.code) { plain += block.text; continue; }
+    const source = block.text;
+    const pattern = new RegExp(PATTERN.source, 'g');
+    let last = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(source))) {
+      if (match[1] !== undefined) {
+        const shortcut = /^!?\[([^\]\n]+)\]$/.exec(match[1]);
+        if (shortcut && !labels.has(normalizeLabel(shortcut[1]))) {
+          // Not a reference link: leave the brackets as text and scan their content.
+          pattern.lastIndex = match.index + (match[1].startsWith('!') ? 2 : 1);
+          continue;
+        }
+      }
+      plain += source.slice(last, match.index);
+      last = match.index + match[0].length;
+      const resolved = match[1] === undefined ? resolve(match[2].toUpperCase(), Number(match[3])) : undefined;
+      if (resolved) { flush(); segments.push({ text: match[0], reference: resolved }); }
+      else plain += match[0];
+    }
+    plain += source.slice(last);
+  }
   flush();
   return segments;
 }
