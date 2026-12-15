@@ -9,7 +9,6 @@ export function TicketCardContent({ ticket, agents }: { ticket: Ticket; agents: 
   return <>
     <div className="card-top">
       <span>DF-{ticket.id}</span>
-      <span className={`priority p${ticket.priority}`}>P{ticket.priority}</span>
     </div>
     <strong>{ticket.title}</strong>
     <p>{ticket.description || 'No description yet'}</p>

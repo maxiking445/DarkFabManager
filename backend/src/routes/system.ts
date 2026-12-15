@@ -12,7 +12,7 @@ export async function systemRoutes(app: FastifyInstance) {
 
   app.get('/api/state', async (req: any) => ({
     projects: rows('SELECT * FROM projects ORDER BY id DESC').map(projectView),
-    tickets: rows('SELECT * FROM tickets ORDER BY priority,id').map(ticketListView),
+    tickets: rows('SELECT * FROM tickets ORDER BY id').map(ticketListView),
     settings: settings(),
     roles: rows('SELECT * FROM role_profiles'),
     roleCatalog: rows('SELECT * FROM role_catalog ORDER BY key'),

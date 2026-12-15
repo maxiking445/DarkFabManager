@@ -1,12 +1,12 @@
-import { row, rows, parse } from '../db.ts';
+import { row, parse } from '../db.ts';
 import type { Role } from '../agents.ts';
 import { assignedAgent, missingCapabilities, project, roleSettings } from './context.ts';
 import { pauseReason } from './cooldown.ts';
 import { setting } from './events.ts';
-import { active, requiredDone } from './dispatch.ts';
+import { active, requiredDone, workerCandidates } from './dispatch.ts';
 
 export type QueueEntry = {
-  ticket_id: number; project_id: number; title: string; status: string; role: string; priority: number;
+  ticket_id: number; project_id: number; title: string; status: string; role: string;
   agent: string | null; position: number; reason: string; paused_until: string | null;
 };
 
@@ -21,7 +21,7 @@ export function queue(): QueueEntry[] {
     const busy = active(baseRole) + (baseRole === 'test' ? active('review') : 0);
     let free = Math.max(0, limit - busy);
     let position = 0;
-    for (const ticket of rows('SELECT * FROM tickets WHERE status=? ORDER BY priority ASC, approved_at ASC, id ASC', status)) {
+    for (const ticket of workerCandidates(status)) {
       if (ticket.flag && !['dependency', 'repair', 'review_pending'].includes(ticket.flag)) continue;
       const role: Role = baseRole === 'test' && ticket.flag === 'review_pending' ? 'review' : baseRole;
       if (missingCapabilities(ticket, role).length) continue;
@@ -38,7 +38,7 @@ export function queue(): QueueEntry[] {
       else if (role === 'implement' && Number(row("SELECT COUNT(*) AS n FROM runs r JOIN tickets t ON t.id=r.ticket_id WHERE r.status='running' AND r.role='implement' AND t.project_id=?", ticket.project_id)?.n || 0) >= projectLimit) reason = `Project worker limit reached (${projectLimit})`;
       else if (providerLimits[provider] && Number(row("SELECT COUNT(*) AS n FROM runs WHERE status='running' AND provider=?", provider)?.n || 0) >= Number(providerLimits[provider])) reason = `Provider limit reached for ${provider}`;
       else free--;
-      entries.push({ ticket_id: ticket.id, project_id: ticket.project_id, title: ticket.title, status, role, priority: ticket.priority,
+      entries.push({ ticket_id: ticket.id, project_id: ticket.project_id, title: ticket.title, status, role,
         agent, position, reason, paused_until: !paused && pause?.until ? pause.until : null });
     }
   }

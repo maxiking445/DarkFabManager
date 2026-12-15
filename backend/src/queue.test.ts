@@ -16,7 +16,7 @@ test('queue lists only tickets that wait for a worker, restarts resume work, con
 
   run("INSERT INTO projects(name,repo_path) VALUES ('Example',?)", dir);
   run("UPDATE settings SET value=? WHERE key='limits'", JSON.stringify({ clarify: 1, implement: 1, test: 1 }));
-  const add = (status: string, flag = '') => Number(run("INSERT INTO tickets(project_id,title,status,flag,priority) VALUES (1,'T',?,?,2)", status, flag).lastInsertRowid);
+  const add = (status: string, flag = '') => Number(run("INSERT INTO tickets(project_id,title,status,flag) VALUES (1,'T',?,?)", status, flag).lastInsertRowid);
   const waiting = add('todo'), second = add('todo'), blocked = add('todo', 'blocked'), clarifying = add('ready_check');
   run("INSERT INTO runs(role,provider,model,snapshot,ticket_id,status) VALUES ('implement','codex','m','{}',?, 'running')", waiting);
 
@@ -54,7 +54,7 @@ test('merge conflicts are routed to the implementer at most three times, then to
   const { routeConflict } = await import('./engine/pull-requests.ts');
   t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
   run("INSERT INTO projects(name,repo_path) VALUES ('Example',?)", dir);
-  const id = Number(run("INSERT INTO tickets(project_id,title,status,priority) VALUES (1,'T','test',2)").lastInsertRowid);
+  const id = Number(run("INSERT INTO tickets(project_id,title,status) VALUES (1,'T','test')").lastInsertRowid);
   for (const n of [0, 1, 2]) {
     run('UPDATE tickets SET repair_count=? WHERE id=?', n, id);
     assert.equal(routeConflict(id, 'conflict in a.txt.'), false);

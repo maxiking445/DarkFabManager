@@ -695,7 +695,6 @@ components:
         - agent_assignments
         - review_agents
         - required_capabilities
-        - priority
         - status
         - flag
         - wait_reason
@@ -722,7 +721,6 @@ components:
         required_capabilities:
           type: object
           additionalProperties: { type: array, items: { type: string } }
-        priority: { type: integer, minimum: 1, maximum: 4 }
         status: { $ref: '#/components/schemas/TicketStatus' }
         flag:
           type: string
@@ -787,7 +785,6 @@ components:
         agent_assignments: { type: object, additionalProperties: { type: integer, minimum: 0 } }
         review_agents: { type: array, items: { type: integer, minimum: 1 } }
         required_capabilities: { type: object, additionalProperties: { type: array, items: { type: string } } }
-        priority: { type: integer, minimum: 1, maximum: 4 }
         role_models: { type: object, additionalProperties: { $ref: '#/components/schemas/ModelChoice' } }
         check_config: { $ref: '#/components/schemas/CheckConfig' }
     Comment:
@@ -926,14 +923,13 @@ components:
         instructions: { type: string }
     QueueEntry:
       type: object
-      required: [ticket_id, project_id, title, status, role, priority, agent, position, reason, paused_until]
+      required: [ticket_id, project_id, title, status, role, agent, position, reason, paused_until]
       properties:
         ticket_id: { type: integer }
         project_id: { type: integer }
         title: { type: string }
         status: { type: string }
         role: { type: string, description: The role that will work on it next }
-        priority: { type: integer }
         agent: { type: [string, 'null'], description: Name of the assigned agent, if any }
         position: { type: integer, description: Place in the queue of its status column, starting at 1 }
         reason: { type: string, description: Why it is not running yet }
