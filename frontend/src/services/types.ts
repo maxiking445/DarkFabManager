@@ -54,3 +54,4 @@ export type RoleDraft = {
   instructions: string;
 };
 export type QueueEntry = Schemas['QueueEntry'];
+export type McpStatus = Schemas['McpStatus'];

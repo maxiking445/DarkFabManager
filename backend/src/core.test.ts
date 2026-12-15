@@ -60,3 +60,10 @@ test('SQLite migration and transactional reservation primitives persist and roll
     assert.equal(readFileSync(join(repo,'.darkfab','tickets','DF-1.json'),'utf8'),original);
   } finally { db.close(); rmSync(dir,{recursive:true,force:true}); }
 });
+
+test('Claude models come from the Models API when a key is set and fall back otherwise',async()=>{
+  const { claudeModels, claudeFallbackModels } = await import('./models.ts');
+  assert.deepEqual(await claudeModels({}),claudeFallbackModels);
+  const ok=async()=>new Response(JSON.stringify({data:[{id:'claude-sonnet-9-9'},{id:'other'}]}));
+  assert.deepEqual(await claudeModels({ANTHROPIC_API_KEY:'k'},ok as any),['claude-sonnet-9-9','opus','sonnet','haiku']);
+});
