@@ -1,5 +1,5 @@
 import { command, classify } from './process.ts';
-import { codexModels } from './models.ts';
+import { codexModels, claudeModels, claudeFallbackModels } from './models.ts';
 import { readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { resolve, relative, isAbsolute, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
@@ -39,7 +39,7 @@ export async function availability() {
   // Keep a useful, curated fallback when a CLI cannot expose its model catalog.
   const codexFallback=['gpt-6.3-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna','gpt-5.6-luna'];
   if(result.codex) result.codex.models=[...new Set([...codexFallback,...result.codex.models])];
-  if(result.claude&&!result.claude.models.length) result.claude.models=['claude-sonnet-4-5','claude-opus-4-5','claude-haiku-4-5'];
+  if(result.claude) result.claude.models=result.claude.available?await claudeModels():claudeFallbackModels;
   try { const response=await fetch(`${process.env.OLLAMA_URL||'http://127.0.0.1:11434'}/api/tags`,{signal:AbortSignal.timeout(3000)}); const body=await response.json() as any; result.ollama={available:response.ok,detail:response.ok?'Connected':`HTTP ${response.status}`,models:(body.models||[]).map((m:any)=>m.name)}; }
   catch(e) { result.ollama={available:false,detail:String(e),models:[]}; }
   try { const gh=await command('gh',['auth','status'],process.cwd(),10000); result.github={available:gh.code===0,authenticated:gh.code===0,detail:gh.code===0?'Authenticated':'Login required',models:[]}; }
@@ -90,9 +90,12 @@ export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
     const lines=result.stdout.trim().split('\n'); const messages=lines.map(line=>{try{return JSON.parse(line)}catch{return null}}).filter(Boolean).filter(e=>e.type==='item.completed'&&e.item?.type==='agent_message').map(e=>e.item.text);
     const parsed=parseOutput(messages.at(-1)||''); if(parsed) return parsed;
   } else if(input.provider==='claude') {
-    const allowed=input.role==='implement'?(input.permissions?.claudeAllowedTools||'Read,Glob,Grep,Edit,Write'):'Read,Glob,Grep';
+    // Agents must run builds and tests, so every role gets a shell. The container is the sandbox.
+    // The first release stored a tool list without Bash as the default; it counts as "not customised".
+    const custom=input.permissions?.claudeAllowedTools;
+    const allowed=input.role==='implement'?(custom&&custom!=='Read,Glob,Grep,Edit,Write'?custom:'Read,Glob,Grep,Edit,Write,Bash'):'Read,Glob,Grep,Bash';
     const mode=['manual','acceptEdits','auto'].includes(input.permissions?.claudeMode||'')?input.permissions!.claudeMode!:'acceptEdits';
-    const args=['--print','--output-format','json','--json-schema',JSON.stringify(schema),'--permission-mode',mode,'--tools',allowed,'--permission-prompts','none']; if(input.model) args.push('--model',input.model);
+    const args=['--print','--output-format','json','--json-schema',JSON.stringify(schema),'--permission-mode',mode,'--tools',allowed,'--allowedTools',allowed,'--permission-prompts','none']; if(input.model) args.push('--model',input.model);
     result=await command('claude',args,input.cwd,input.timeout,prompt,undefined,input.signal);
     try { const response=JSON.parse(result.stdout); const parsed=response.structured_output&&valid(response.structured_output)?response.structured_output:parseOutput(response.result||''); if(parsed) return parsed; } catch { /* classified below */ }
   } else throw Error(`Unknown provider: ${input.provider}`);
