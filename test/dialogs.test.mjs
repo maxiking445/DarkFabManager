@@ -8,7 +8,7 @@ const project = { id: 1, name: 'Sample project', target_branch: 'main', definiti
 const ticket = { id: 1, project_id: 1, title: 'Sample ticket', status: 'draft', priority: 2, revision: 1, ticket_type: 'feature' };
 const state = {
   projects: [project],
-  tickets: [ticket],
+  tickets: [ticket, { ...ticket, id: 2, title: 'Second ticket' }],
   agents: [{ id: 1, name: 'Sample agent', roles: ['implement'], provider: 'codex', model: 'GPT-6.2 Astra' }],
   roleCatalog: [{ key: 'implement', name: 'Implement' }],
   roles: [{ role: 'implement', project_id: 0, instructions: 'Existing role prompt' }],
@@ -38,17 +38,21 @@ after(async () => {
 
 const editors = [
   { title: 'New ticket', opener: '+ New ticket', field: 'Title' },
+  { title: 'Ticket DF-1', opener: /Sample ticket/, openerRole: 'link', placeholder: /Add a comment/ },
   { title: 'Edit DF-1', card: 'Sample ticket', opener: 'Edit', field: 'Title' },
   { title: 'New project', section: 'Projects', opener: '+ New project', field: 'Project name' },
   { title: 'Edit project', section: 'Projects', opener: 'Edit', field: 'Project name' },
   { title: 'New project', empty: true, opener: '+ New project', field: 'Project name' },
-  { title: 'New agent', tab: 'Agents', opener: '+ New agent', field: 'Name' },
+  { title: 'New agent', tab: 'Agents', opener: 'Create agent', field: 'Name' },
   { title: 'Edit agent', tab: 'Agents', opener: /Sample agent/, field: 'Name' },
-  { title: 'New role', tab: 'Roles', opener: '+ New role', field: 'Role name' },
+  { title: 'New role', tab: 'Roles', opener: 'Create role', field: 'Role name' },
   { title: 'Implement', tab: 'Roles', opener: /Implement/, field: 'Role prompt' },
   { title: 'New scheduled job', tab: 'Scheduler', opener: '+ New job', field: 'Title' },
   { title: 'Edit job', tab: 'Scheduler', opener: 'Edit', field: 'Title' },
-  { title: 'Move ticket', drag: true, field: 'Reason for moving' },
+  { title: 'Move DF-1', drag: true, field: 'Comment (optional)' },
+  { title: 'Move 2 tickets', drag: true, selected: true, field: 'Comment (optional)' },
+  { title: 'Move selected to', selected: true, opener: 'Move selected to…' },
+  { title: 'Move DF-1 to', contextMenu: true },
   { title: 'Delete ticket', card: 'Sample ticket', opener: 'Delete' },
 ];
 
@@ -78,41 +82,55 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
       await page.route('https://fonts.googleapis.com/**', route => route.abort());
       await page.goto(url);
 
-      const button = name => page.getByRole('button', { name, exact: typeof name === 'string' });
+      const byName = (role, name) => page.getByRole(role, { name, exact: typeof name === 'string' });
+      const ticketLink = byName('link', /Sample ticket/);
       if (editor.tab) {
-        await page.locator('.sidebar button').filter({ hasText: 'Settings' }).click();
-        await button(editor.tab).click();
+        await page.locator('.sidebar').getByRole('link', { name: 'Settings' }).click();
+        await byName('link', editor.tab).click();
       }
-      if (editor.section) await page.locator('.sidebar button').filter({ hasText: editor.section }).click();
-      if (editor.card) await button(new RegExp(editor.card)).click();
+      if (editor.section) await page.locator('.sidebar').getByRole('link', { name: editor.section }).click();
+      if (editor.selected) {
+        await page.getByRole('checkbox', { name: /Select DF-1/ }).check({ force: true });
+        await page.getByRole('checkbox', { name: /Select DF-2/ }).check({ force: true });
+      }
 
-      const opener = editor.opener && button(editor.opener);
+      const opener = editor.opener && byName(editor.openerRole || 'button', editor.opener);
       const open = async () => {
+        if (editor.card) {
+          const details = page.getByRole('dialog', { name: 'Ticket DF-1' });
+          if (!await details.isVisible()) await ticketLink.press('Enter');
+          await details.getByRole('button', { name: editor.opener, exact: true }).press('Enter');
+          return;
+        }
         if (opener) {
           await opener.press('Enter');
           return;
         }
+        if (editor.contextMenu) {
+          await ticketLink.click({ button: 'right' });
+          return;
+        }
 
-        const card = button(/Sample ticket/);
-        const destination = page.locator('.column').filter({ hasText: 'Ready Check' });
+        const destination = page.locator('.column').filter({ has: page.getByText('Ready Check', { exact: true }) });
         if (touch) {
           // Deliver the HTML drag events directly because the columns scroll horizontally on mobile.
           const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
-          await card.dispatchEvent('dragstart', { dataTransfer });
+          await ticketLink.dispatchEvent('dragstart', { dataTransfer });
           await destination.dispatchEvent('drop', { dataTransfer });
           await dataTransfer.dispose();
         } else {
-          await card.dragTo(destination);
+          await ticketLink.dragTo(destination);
         }
       };
       const dialog = page.getByRole('dialog', { name: editor.title, exact: true });
       const close = dialog.getByRole('button', { name: 'Close', exact: true });
-      const field = editor.field && dialog.getByRole('textbox', { name: editor.field, exact: true });
+      const field = editor.placeholder ? dialog.getByPlaceholder(editor.placeholder)
+        : editor.field && dialog.getByRole('textbox', { name: editor.field, exact: true });
       await open();
       await dialog.waitFor();
       const originalValue = field && await field.inputValue();
 
-      assert.equal(await page.getByRole('dialog').count(), 1);
+      assert.equal(await page.getByRole('dialog').count(), editor.title === 'Delete ticket' ? 2 : 1); // delete confirmation opens over the ticket details
       assert.equal(await close.count(), 1);
       assert.equal(await dialog.getByRole('button', { name: 'Cancel' }).count(), 1);
       assert.equal(await close.textContent(), '×');
@@ -151,7 +169,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
         if (field) await field.fill(`Unsaved after ${label}`);
         await dismiss();
         await dialog.waitFor({ state: 'detached' });
-        if (opener) assert.equal(await opener.evaluate(element => element === document.activeElement), true, `${label} restores focus`);
+        const focusTarget = editor.title === 'Edit DF-1' || editor.contextMenu || editor.drag ? ticketLink : opener;
+        if (focusTarget) assert.equal(await focusTarget.evaluate(element => element === document.activeElement), true, `${label} restores focus`);
         await open();
         await dialog.waitFor();
         if (field) assert.equal(await field.inputValue(), originalValue, `${label} discards the draft`);

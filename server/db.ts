@@ -67,9 +67,12 @@ function persistTicket(ticket:any,dependencies:number[]) {
   const paths=ticketPaths(project,ticket.id),spec:any={schemaVersion:1};
   for(const key of ticketColumns) spec[key]=ticket[key]??(key==='ticket_type'?'story':key==='desired_behavior'||key==='unacceptable_behavior'?'':key==='agent_assignments'||key==='required_capabilities'?'{}':null);
     spec.role_models=JSON.parse(spec.role_models||'{}'); spec.check_config=JSON.parse(spec.check_config||'{}'); spec.agent_assignments=JSON.parse(spec.agent_assignments||'{}'); spec.review_agents=JSON.parse(spec.review_agents||'[]'); spec.required_capabilities=JSON.parse(spec.required_capabilities||'{}'); spec.dependencies=dependencies;
-  const state:any={}; for(const key of runtimeColumns) state[key]=ticket[key]??(key==='retry_at'?'':key==='retry_count'?0:null);
   if(ticket.status!=='done'||!existsSync(paths.spec))writeIfChanged(paths.spec,JSON.stringify(spec,null,2)+'\n');
-  writeIfChanged(paths.state,JSON.stringify(state,null,2)+'\n');
+  persistTicketState(ticket, paths.state);
+}
+function persistTicketState(ticket: Record<string, any>, path: string) {
+  const state = Object.fromEntries(runtimeColumns.map(key => [key, ticket[key] ?? (key === 'retry_at' ? '' : key === 'retry_count' ? 0 : null)]));
+  writeIfChanged(path, JSON.stringify(state, null, 2) + '\n');
 }
 if(!db.prepare('SELECT 1 FROM schema_migrations WHERE version=3').get()) {
   const old=db.prepare('SELECT * FROM tickets').all() as any[];
@@ -152,6 +155,16 @@ if(scheduledInfo.some(x=>x.name==='project_id'&&x.notnull===1)) {
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='timezone'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'");
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='scope'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN scope TEXT NOT NULL DEFAULT 'project'");
 
+if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='job_id')) {
+  db.exec(`BEGIN IMMEDIATE;
+    ALTER TABLE runs ADD COLUMN job_id INTEGER;
+    ALTER TABLE runs ADD COLUMN job_title TEXT;
+    ALTER TABLE runs ADD COLUMN trigger_source TEXT;
+    ALTER TABLE runs ADD COLUMN requested_at TEXT;
+    CREATE INDEX runs_job ON runs(job_id,id);
+    COMMIT;`);
+}
+
 let inTransaction=false,pendingFlush=false;
 function flushTickets() {
   for(const ticket of db.prepare('SELECT * FROM temp.tickets').all() as any[]) {
@@ -168,7 +181,7 @@ export const defaults: Record<string, string> = {
   ux: 'Check usability, information hierarchy, accessibility and interaction quality. Report concrete improvements.'
 };
 for (const [role, instructions] of Object.entries(defaults)) db.prepare('INSERT OR IGNORE INTO role_profiles(role,project_id,instructions) VALUES (?,0,?)').run(role, instructions);
-const starterAgents=[['Number Six','clarify','owl','GPT-6.2 Sol'],['Number Eight','implement','raven','GPT-6.2 Sol'],['Number Three','test','wolf','GPT-6.1 Sol'],['Number One','review','otter','GPT-6 Astra'],['Number Five','ux','cat','GPT-6 Luna']];
+const starterAgents=[['Number Six','clarify','owl','gpt-6.2-sol'],['Number Eight','implement','raven','gpt-6.2-sol'],['Number Three','test','wolf','gpt-6.1-terra'],['Number One','review','otter','gpt-6.3-astra'],['Number Five','ux','cat','gpt-5.6-luna']];
 for(const [name,role,avatar,model] of starterAgents) { db.prepare('UPDATE agent_profiles SET name=?,model=?,roles=? WHERE role=? AND name IN (?,?,?,?,?,?,?)').run(name,model,JSON.stringify([role]),role,'The Oracle','Ripley','Deckard','The Watcher','Astra','Claudius',''); if(!db.prepare('SELECT 1 FROM agent_profiles WHERE role=?').get(role)) db.prepare('INSERT INTO agent_profiles(name,role,provider,model,avatar,instructions,capabilities,permissions,roles,enabled,thinking_level) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(name,role,'codex',model,avatar,'', '', '{}',JSON.stringify([role]),1,'medium'); }
 for(const [name,,avatar,model] of starterAgents) db.prepare('UPDATE agent_profiles SET model=?,avatar=? WHERE name=?').run(model,avatar,name);
 for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringify({clarify:1, implement:2, test:1}),autoRetryQuota:'false',retryMinutes:'30',agentPermissions:JSON.stringify({codexApproval:'never',claudeMode:'acceptEdits',claudeAllowedTools:'Read,Glob,Grep,Edit,Write'})})) db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)').run(key,value);
@@ -186,4 +199,19 @@ export function transaction<T>(callback: () => T): T {
   inTransaction=false;
   if(pendingFlush){pendingFlush=false;flushTickets()}
   return result;
+}
+
+export function moveTicket(ticket: { id: number; status: string }, status: string, comment: string) {
+  transaction(() => {
+    if (status === 'ready_check') {
+      db.prepare("UPDATE tickets SET status='ready_check',flag='',wait_reason='',approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(ticket.id);
+    } else {
+      const waitReason = status === 'todo' && ticket.status === 'done' ? 'Returned to Todo' : '';
+      db.prepare("UPDATE tickets SET status=?,flag='',wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status, waitReason, ticket.id);
+    }
+    if (comment) run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)', ticket.id, 'User', comment);
+    // Persist only this ticket's runtime state. An I/O failure rolls back the database update.
+    const updated = row('SELECT * FROM tickets WHERE id=?', ticket.id)!;
+    persistTicketState(updated, join(dataDir, 'ticket-state', `DF-${ticket.id}.json`));
+  });
 }

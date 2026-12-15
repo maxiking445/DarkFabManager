@@ -2,14 +2,15 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { existsSync, readFileSync, mkdirSync, writeFileSync, appendFileSync, readdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
-import { row, rows, run, json, parse, transaction, defaults, importProjectTickets } from './db.ts';
+import { row, rows, run, json, parse, transaction, defaults, importProjectTickets, moveTicket } from './db.ts';
 import { availability } from './agents.ts';
-import { tick, recover, cancel, listeners, preview } from './engine.ts';
+import { triggerJob, tick, recover, cancel, listeners, preview } from './engine.ts';
 import { command } from './process.ts';
 import { ensureManagedClone, managedRepoPath } from './repositories.ts';
 import { setupMcp } from './mcp-setup.ts';
 import { startLogin, loginStatus } from './auth.ts';
 import { z } from 'zod';
+import { manualMoveError, type BulkMoveResult } from '../shared/ticket-status.ts';
 
 const app=Fastify({logger:process.env.NODE_ENV!=='test',bodyLimit:1024*1024});
 await app.register(cors,{origin:false});
@@ -23,7 +24,7 @@ function isManagedProject(path:string,repo:string) { return !!repo&&resolve(path
 const projectSchema=z.object({name:z.string().trim().min(1),repo_path:z.string().optional(),github_repo:z.string().optional(),target_branch:z.string().optional(),definition:z.record(z.string(),z.unknown()).optional()});
 const ticketSchema=z.object({project_id:z.number().int().positive().optional(),title:z.string().trim().min(1),description:z.string().optional(),acceptance:z.string().optional(),instructions:z.string().optional(),test_instructions:z.string().optional(),ticket_type:z.enum(['story','bugfix','feature']).optional(),desired_behavior:z.string().trim().min(1),unacceptable_behavior:z.string().trim().min(1),agent_assignments:z.record(z.string(),z.number().int().nonnegative()).optional(),review_agents:z.array(z.number().int().positive()).optional(),required_capabilities:z.record(z.string(),z.array(z.string().trim().min(1))).optional(),priority:z.number().int().min(1).max(4).optional(),role_models:z.record(z.string(),z.unknown()).optional(),check_config:z.record(z.string(),z.unknown()).optional()});
 app.get('/api/health',async()=>({ok:true}));
-app.get('/api/state',async()=>({projects:rows('SELECT * FROM projects ORDER BY id DESC').map(p=>({...p,definition:parse(p.definition,{})})),tickets:rows('SELECT * FROM tickets ORDER BY priority,id').map(t=>({...t,role_models:parse(t.role_models,{}),agent_assignments:parse(t.agent_assignments,{}),review_agents:parse(t.review_agents,'[]'),required_capabilities:parse(t.required_capabilities,{})})),settings:settings(),roles:rows('SELECT * FROM role_profiles'),roleCatalog:rows('SELECT * FROM role_catalog ORDER BY key'),agents:rows('SELECT * FROM agent_profiles ORDER BY id').map(a=>normalizedAgent({...a,roles:parse(a.roles||'[]',[]),enabled:Boolean(a.enabled),permissions:parse(a.permissions,{})})),jobs:rows('SELECT * FROM scheduled_jobs ORDER BY id'),runs:rows('SELECT * FROM runs ORDER BY id DESC LIMIT 100').map(r=>({...r,snapshot:parse(r.snapshot,{}),result:parse(r.result,{})}))}));
+app.get('/api/state',async(req:any)=>({projects:rows('SELECT * FROM projects ORDER BY id DESC').map(p=>({...p,definition:parse(p.definition,{})})),tickets:rows('SELECT * FROM tickets ORDER BY priority,id').map(t=>({...t,role_models:parse(t.role_models,{}),agent_assignments:parse(t.agent_assignments,{}),review_agents:parse(t.review_agents,'[]'),required_capabilities:parse(t.required_capabilities,{})})),settings:settings(),roles:rows('SELECT * FROM role_profiles'),roleCatalog:rows('SELECT * FROM role_catalog ORDER BY key'),agents:rows('SELECT * FROM agent_profiles ORDER BY id').map(a=>normalizedAgent({...a,roles:parse(a.roles||'[]',[]),enabled:Boolean(a.enabled),permissions:parse(a.permissions,{})})),jobs:rows('SELECT * FROM scheduled_jobs ORDER BY id'),runs:rows('SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE id=? ORDER BY id DESC',Number(req.query.run)||0).map(r=>({...r,snapshot:parse(r.snapshot,{}),result:parse(r.result,{})}))}));
 app.get('/api/providers',async()=>availability());
 app.get('/api/github/repos',async(_req:any,reply)=>{try{const result=await command('gh',['repo','list','--limit','200','--json','nameWithOwner,isPrivate,description'],process.cwd(),30000);if(result.code)return bad(reply,result.stderr||'GitHub login required',401);return JSON.parse(result.stdout).map((x:any)=>({...x,localPath:managedRepoPath(x.nameWithOwner)}));}catch(e){return bad(reply,String(e),401)}});
 app.post('/api/github/clone',async(req:any,reply)=>{try{const repo=String(body(req).repo||'');return {path:await ensureManagedClone(repo),repo}}catch(e){return bad(reply,String(e),502)}});
@@ -138,7 +139,63 @@ app.post('/api/tickets/:id/comments',async(req:any,reply)=>{
   const id=params(req),b=body(req); if(!ticket(id)||!b.body?.trim()) return bad(reply,'Ticket and comment required');
   run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)',id,'User',b.body.trim()); return reply.code(201).send({ok:true});
 });
-app.post('/api/tickets/:id/move',async(req:any,reply)=>{const id=params(req),t=ticket(id),status=String(body(req).status||'');if(!t||!['draft','ready_check','todo','progress','test','done'].includes(status))return bad(reply,'Invalid ticket move');if(status==='done')return bad(reply,'Done is controlled by verification and merge');const commentText=String(body(req).comment||'').trim();if(status==='ready_check')run("UPDATE tickets SET status='ready_check',flag='',wait_reason='',approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?",id);else run('UPDATE tickets SET status=?,flag=?,wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',status,'',status==='todo'&&t.status==='done'?'Returned to Todo':'',id);if(commentText)run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)',id,'User',commentText);void tick();return {ok:true};});
+app.post('/api/tickets/:id/move', async (req, reply) => {
+  const t = ticket(params(req));
+  const status = String(body(req).status || '');
+  if (!t) return bad(reply, 'Invalid ticket move');
+  const reason = manualMoveError(status);
+  if (reason) return bad(reply, reason);
+  moveTicket({ id: t.id, status: t.status }, status, String(body(req).comment || '').trim());
+  void tick();
+  return { ok: true };
+});
+
+const bulkMoveSchema = z.object({
+  ids: z.array(z.number().int().positive()).nonempty(),
+  status: z.string(),
+  comment: z.string().optional(),
+});
+app.post('/api/projects/:id/tickets/move', async (req, reply) => {
+  const projectId = params(req);
+  if (!row('SELECT 1 FROM projects WHERE id=?', projectId)) return bad(reply, 'Project not found', 404);
+  const parsed = bulkMoveSchema.safeParse(req.body);
+  if (!parsed.success) return bad(reply, 'Invalid ticket move');
+  const { ids, status, comment } = parsed.data;
+  const result: BulkMoveResult = { moved: [], unchanged: [], failed: [] };
+  const destinationError = manualMoveError(status);
+  const candidates: { id: number; status: string }[] = [];
+  for (const id of new Set(ids)) {
+    const t = ticket(id);
+    if (t?.project_id !== projectId) {
+      result.failed.push({ id, reason: 'Ticket is unavailable on this board' });
+    } else if (destinationError) {
+      result.failed.push({ id, reason: destinationError });
+    } else {
+      candidates.push({ id, status: t.status });
+    }
+  }
+  if (result.failed.length) return result;
+
+  const commentText = comment?.trim() ?? '';
+  for (const candidate of candidates) {
+    const { id } = candidate;
+    if (candidate.status === status) {
+      result.unchanged.push(id);
+      continue;
+    }
+    try {
+      moveTicket(candidate, status, commentText);
+      result.moved.push(id);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const reason = code ? `Could not save the move (${code})` : 'Could not save the move';
+      req.log.error({ err: error, ticketId: id }, 'Ticket move failed');
+      result.failed.push({ id, reason });
+    }
+  }
+  if (result.moved.length) void tick();
+  return result;
+});
 app.delete('/api/tickets/:id',async(req:any,reply)=>{const id=params(req),t=ticket(id);if(!t)return bad(reply,'Ticket not found',404);if(row("SELECT 1 FROM runs WHERE ticket_id=? AND status='running'",id))return bad(reply,'Cannot delete a running ticket');transaction(()=>{run('DELETE FROM comments WHERE ticket_id=?',id);run('DELETE FROM dependencies WHERE ticket_id=? OR depends_on=?',id,id);run('DELETE FROM checks WHERE ticket_id=?',id);run('DELETE FROM runs WHERE ticket_id=?',id);run('DELETE FROM tickets WHERE id=?',id)});return {ok:true};
 });
 app.post('/api/tickets/:id/approve',async(req:any,reply)=>{
@@ -153,6 +210,8 @@ app.post('/api/tickets/:id/resume',async(req:any,reply)=>{
 });
 app.post('/api/tickets/:id/pause',async(req:any,reply)=>{const id=params(req);if(!ticket(id))return bad(reply,'Ticket not found',404);run("UPDATE tickets SET flag='paused',wait_reason='Paused by user' WHERE id=?",id);return {ok:true};});
 app.get('/api/tickets/:id/instructions/:role',async(req:any,reply)=>{try{return preview(params(req),req.params.role)}catch(e){return bad(reply,String(e),404)}});
+app.get('/api/runs/:id',async(req:any,reply)=>
+  row('SELECT id,ticket_id,role,provider,model,status FROM runs WHERE id=?',params(req)) ?? bad(reply,'Run unavailable',404));
 app.get('/api/runs/:id/events',async(req:any)=>rows('SELECT * FROM events WHERE run_id=? ORDER BY id',params(req)));
 app.post('/api/runs/:id/cancel',async(req:any,reply)=>cancel(params(req))?{ok:true}:bad(reply,'Run is not active',404));
 const agentSchema=z.object({name:z.string().trim().min(1).max(80),role:z.string().trim().max(40).optional(),roles:z.array(z.string().trim().min(1).max(40)).default([]),provider:z.enum(['','codex','claude','ollama']),model:z.string().max(100).default(''),avatar:z.enum(['fox','owl','wolf','cat','bear','rabbit','otter','raven']).default('fox'),instructions:z.string().default(''),capabilities:z.string().default(''),permissions:z.record(z.string(),z.unknown()).optional(),enabled:z.union([z.boolean(),z.number()]).default(true),thinking_level:z.enum(['low','medium','high','xhigh']).default('medium')});
@@ -161,6 +220,11 @@ app.post('/api/agents',async(req:any,reply)=>{const parsed=agentSchema.safeParse
 app.put('/api/agents/:id',async(req:any,reply)=>{const parsed=agentSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid agent profile');if(!row('SELECT 1 FROM agent_profiles WHERE id=?',params(req)))return bad(reply,'Agent not found',404);const a=normalizedAgent(parsed.data);run('UPDATE agent_profiles SET name=?,role=?,provider=?,model=?,avatar=?,instructions=?,capabilities=?,permissions=?,roles=?,enabled=?,thinking_level=? WHERE id=?',a.name,a.role,a.provider,a.model,a.avatar,a.instructions,a.capabilities,json(a.permissions||{}),json(a.roles),a.enabled===false||a.enabled===0?0:1,a.thinking_level,params(req));return {ok:true};});
 app.post('/api/mcp/setup',async(req:any,reply)=>{const provider=body(req).provider;if(!['codex','claude'].includes(provider))return bad(reply,'Unsupported provider');return setupMcp(provider);});
 const jobSchema=z.object({project_id:z.number().int().positive().nullable().optional(),agent_id:z.number().int().positive().nullable().optional(),scope:z.enum(['project','global']).default('project'),title:z.string().trim().min(1),instructions:z.string().trim().min(1),utc_time:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),timezone:z.string().default('UTC').refine(value=>{try{new Intl.DateTimeFormat('en-US',{timeZone:value});return true}catch{return false}}),enabled:z.union([z.boolean(),z.number()]).optional()});
+app.post('/api/jobs/:id/run',async(req:any,reply)=>{
+  const result=triggerJob(params(req));
+  if('error' in result && result.error)return bad(reply,result.error,result.status);
+  return reply.code(202).send(result);
+});
 app.post('/api/jobs',async(req:any,reply)=>{const parsed=jobSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid schedule');const j=parsed.data;if(j.scope==='project'&&!j.project_id)return bad(reply,'Project required for project scope');if(j.project_id&&!row('SELECT 1 FROM projects WHERE id=?',j.project_id)||j.agent_id&&!row('SELECT 1 FROM agent_profiles WHERE id=?',j.agent_id))return bad(reply,'Project or agent not found');const id=run('INSERT INTO scheduled_jobs(project_id,agent_id,title,instructions,utc_time,timezone,enabled,scope) VALUES (?,?,?,?,?,?,?,?)',j.project_id??null,j.agent_id??null,j.title,j.instructions,j.utc_time,j.timezone,j.enabled===false||j.enabled===0?0:1,j.scope);return reply.code(201).send({id:Number(id.lastInsertRowid)});});
 app.put('/api/jobs/:id',async(req:any,reply)=>{const parsed=jobSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid schedule');const j=parsed.data;if(!row('SELECT 1 FROM scheduled_jobs WHERE id=?',params(req)))return bad(reply,'Schedule not found',404);run('UPDATE scheduled_jobs SET project_id=?,agent_id=?,title=?,instructions=?,utc_time=?,timezone=?,enabled=?,scope=? WHERE id=?',j.project_id??null,j.agent_id??null,j.title,j.instructions,j.utc_time,j.timezone,j.enabled===false||j.enabled===0?0:1,j.scope,params(req));return {ok:true};});
 app.get('/mcp',async()=>({name:'DarkFab Manager',version:'1.0',transport:'streamable-http',message:'Use POST /mcp for JSON-RPC tools'}));

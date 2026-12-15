@@ -17,11 +17,15 @@
   flex-direction: column;
 }
 
+.editor-dialog-wide {
+  width: min(1120px, calc(100% - 24px));
+}
+
 .editor-dialog::backdrop {
   background: #05060acc;
 }
 
-body:has(.editor-dialog[open]) {
+html:has(.editor-dialog[open]) {
   overflow: hidden;
 }
 

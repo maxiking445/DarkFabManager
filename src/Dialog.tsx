@@ -6,33 +6,55 @@ type DialogProps = {
   title: string;
   description?: string;
   onDismiss: () => void;
-  actions: ReactNode;
+  actions?: ReactNode;
   children: ReactNode;
+  error?: string;
+  restoreFocus?: () => HTMLElement | null;
+  bodyClassName?: string;
+  wide?: boolean;
 };
 
 export const DialogErrorContext = createContext('');
 
-export function Dialog({ title, description, onDismiss, actions, children }: DialogProps) {
+export function Dialog({
+  title, description, onDismiss, actions, children, error, restoreFocus, bodyClassName, wide,
+}: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
   const startedOnBackdrop = useRef(false);
   const titleId = useId();
   const descriptionId = useId();
-  const error = useContext(DialogErrorContext);
+  const sharedError = useContext(DialogErrorContext);
+  const message = error ?? sharedError;
+  const focusTarget = useRef(restoreFocus);
+  focusTarget.current = restoreFocus;
 
   useLayoutEffect(() => {
     const element = dialog.current!;
+    const opener = document.activeElement;
+    const { scrollX, scrollY } = window;
     element.showModal();
-    return () => element.close();
+    return () => {
+      element.close();
+      const target = focusTarget.current?.() ?? opener;
+      if (target instanceof HTMLElement && target.isConnected) target.focus({ preventScroll: true });
+      window.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' });
+    };
   }, []);
+
+  useLayoutEffect(() => {
+    if (!dialog.current!.contains(document.activeElement)) close.current!.focus({ preventScroll: true });
+  }, [title]);
 
   return createPortal(
     <dialog
       ref={dialog}
-      className="editor-dialog"
+      className={wide ? 'editor-dialog editor-dialog-wide' : 'editor-dialog'}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={event => {
         event.preventDefault();
+        event.stopPropagation();
         onDismiss();
       }}
       onPointerDown={event => {
@@ -48,10 +70,10 @@ export function Dialog({ title, description, onDismiss, actions, children }: Dia
           <h2 id={titleId}>{title}</h2>
           {description && <p className="muted" id={descriptionId}>{description}</p>}
         </div>
-        <button type="button" className="icon dialog-close" aria-label="Close" onClick={onDismiss}>×</button>
+        <button ref={close} type="button" className="icon dialog-close" aria-label="Close" onClick={onDismiss}>×</button>
       </div>
-      <div className="dialog-body">{children}</div>
-      {error && <div className="dialog-error" role="alert">{error}</div>}
+      <div className={bodyClassName ? `dialog-body ${bodyClassName}` : 'dialog-body'}>{children}</div>
+      {message && <div className="dialog-error" role="alert">{message}</div>}
       <div className="dialog-actions">
         <button type="button" className="ghost" onClick={onDismiss}>Cancel</button>
         {actions}
