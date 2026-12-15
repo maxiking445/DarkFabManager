@@ -230,6 +230,11 @@ if(scheduledInfo.some(x=>x.name==='project_id'&&x.notnull===1)) {
     DROP TABLE scheduled_jobs_legacy;`);
 }
 if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='resolved_at'))db.exec('ALTER TABLE runs ADD COLUMN resolved_at TEXT');
+// Clearing a ticket flag (or finishing the ticket) persistently resolves its finished runs, so old failures never reappear.
+db.exec(`DROP TRIGGER IF EXISTS ticket_flag_resolves_runs;
+  CREATE TRIGGER ticket_flag_resolves_runs AFTER UPDATE OF flag,status ON tickets
+  WHEN (OLD.flag!='' AND NEW.flag='') OR (NEW.status='done' AND OLD.status!='done')
+  BEGIN UPDATE runs SET resolved_at=CURRENT_TIMESTAMP WHERE ticket_id=NEW.id AND resolved_at IS NULL AND status NOT IN ('queued','running','pending'); END;`);
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='timezone'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'");
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='scope'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN scope TEXT NOT NULL DEFAULT 'project'");
 

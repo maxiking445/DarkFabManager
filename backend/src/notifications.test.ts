@@ -78,6 +78,11 @@ test('old failures do not revive, retries keep failures, unrelated providers sti
   assert.equal(notifications().find(i => i.ticket_id === 10)!.severity, 'red');
   run("INSERT INTO runs(ticket_id,role,provider,status,snapshot,result) VALUES (10,'implement','codex','running','{}','{}')");
   assert.equal(notifications().find(i => i.ticket_id === 10)!.severity, 'red');
+  // Explicitly resolved failure (flag cleared) must not return when an unrelated blocker is set later.
+  update(10, 'draft', '');
+  assert.equal(notifications().find(i => i.ticket_id === 10), undefined);
+  update(10, 'draft', 'blocked', 'other');
+  assert.equal(notifications().find(i => i.ticket_id === 10)!.severity, 'yellow');
   for (let i = 0; i < 60; i++) run("INSERT INTO runs(ticket_id,role,provider,status,snapshot,result,job_id) VALUES (0,'implement','codex','failed','{}','{}',?)", 100 + i);
   assert.equal(notifications().filter(i => i.kind === 'run').length, 60);
   await app.close(); db.close(); rmSync(dir, { recursive: true, force: true });
