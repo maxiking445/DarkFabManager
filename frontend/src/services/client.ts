@@ -71,7 +71,9 @@ export const api = {
   // agents, roles, settings
   createAgent: (body: Body<'AgentInput'>) => unwrap(client.POST('/api/agents', { body })),
   updateAgent: (id: number, body: Body<'AgentInput'>) => unwrap(client.PUT('/api/agents/{id}', { params: { path: { id } }, body })),
-  createRole: (body: { key: string; name: string; icon?: string }) => unwrap(client.POST('/api/roles/catalog', { body })),
+  deleteAgent: (id: number) => unwrap(client.DELETE('/api/agents/{id}', { params: { path: { id } } })),
+  deleteRole: (role: string) => unwrap(client.DELETE('/api/roles/catalog/{role}', { params: { path: { role } } })),
+  createRole: (body: { key: string; name: string; icon?: string; instructions?: string }) => unwrap(client.POST('/api/roles/catalog', { body })),
   saveRolePrompt: (role: string, project: number, instructions: string) =>
     unwrap(client.PUT('/api/roles/{role}/{project}', { params: { path: { role, project } }, body: { instructions } })),
   resetRolePrompt: (role: string, project: number) =>

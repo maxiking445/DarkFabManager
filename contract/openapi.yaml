@@ -455,15 +455,44 @@ paths:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [agents]
+      operationId: deleteAgent
+      summary: Delete an agent; blocked (409) while tickets or schedules reference it
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/roles/catalog:
     post:
       tags: [configuration]
       operationId: createRole
       summary: Add (or replace) a role in the catalog
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string }, icon: { type: string } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string }, icon: { type: string }, instructions: { type: string } } } } } }
       responses:
         '200': { description: 'Stored role', content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string } } } } } }
         '400': { $ref: '#/components/responses/Error' }
+  /api/roles/catalog/{role}:
+    parameters:
+      - { name: role, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [configuration]
+      operationId: updateRole
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, icon: { type: string }, instructions: { type: string }, project_id: { type: integer, minimum: 0 } } } } } }
+      responses:
+        '200': { description: 'Updated role', content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [configuration]
+      operationId: deleteRole
+      summary: Delete a custom role; blocked (409) while agents are assigned to it
+      responses:
+        '200': { description: 'Deleted role', content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/roles/{role}/{project}:
     parameters:
       - { name: role, in: path, required: true, schema: { type: string } }
