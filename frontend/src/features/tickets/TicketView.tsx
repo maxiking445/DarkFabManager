@@ -19,7 +19,7 @@ export function TicketView({ id, loaded, session }: Props) {
   const { state } = useWorkspace();
   const {
     act, detail, draft, setDraft, preview, setPreview, comment, setComment, dialogError, setDialogError, dialogNotice,
-    saving, dirty, original, trigger, sessionId, ticketProject, closeTicket, followRun, showTicket, saveTicket
+    saving, dirty, original, trigger, sessionId, ticketProject, isNewlyCreated, closeTicket, followRun, showTicket, saveTicket
   } = session;
   const ticketExists = state.tickets.some(t => t.id === id);
   const sessionAtRender = sessionId.current;
@@ -68,7 +68,7 @@ export function TicketView({ id, loaded, session }: Props) {
             </div>
           </div>
         </>
-        : !dialogError && <p role="status">{loaded && !ticketExists ? `Ticket DF-${id} is unavailable.` : 'Loading ticket…'}</p>}
+        : !dialogError && <p role="status">{loaded && !ticketExists && !isNewlyCreated ? `Ticket DF-${id} is unavailable.` : 'Loading ticket…'}</p>}
   </TicketDialog>;
 }
 
