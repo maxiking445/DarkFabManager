@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 8,
+  "project_id": 1,
+  "title": "Rename the five agent profiles after Battlestar Galactica pilots",
+  "description": "The seeded agents are called Number Six, Number Eight, Number Three, Number One and Number Five; these names do not fit the pilot theme.",
+  "acceptance": "1. Existing agent IDs 1–5 have the specified distinct pilot names and retain their existing settings. 2. Agent cards, selectors, run history and ticket assignments display the current names where applicable. 3. Names persist after app restart and fresh data loading. 4. Existing ticket and reviewer references still point to the same IDs.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Rename the existing five agent profiles using distinct Battlestar Galactica pilot names or callsigns. Suggested fixed mapping by existing ID: 1 Number Six → Lee \"Apollo\" Adama; 2 Number Eight → Kara \"Starbuck\" Thrace; 3 Number Three → Karl \"Helo\" Agathon; 4 Number One → Sharon \"Boomer\" Valerii; 5 Number Five → Brendan \"Hot Dog\" Costanza. Display the new names everywhere agents are shown.",
+  "unacceptable_behavior": "Creating replacement agents, changing profile IDs, roles, models or assignments, breaking existing references such as UX reviewer Number Five on DF-5, or reverting names after restart.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
