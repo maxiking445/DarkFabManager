@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 13,
+  "project_id": 1,
+  "title": "Store managed project checkouts inside Docker and preserve host MCP access",
+  "description": "Cloning currently runs in the manager container, but compose.yaml bind-mounts ./data to /data. Managed repositories and worktrees are therefore stored on and visible from the host.",
+  "acceptance": "1. A fresh setup creates project clones and worktrees in Docker-managed persistent storage, not ./data/repos or another host checkout directory. 2. Rebuild and restart retain projects, tickets and checkouts. 3. Existing ./data installations have a documented, tested migration or import path without data loss. 4. An agent in the container can call a representative MCP service running on the host using documented addressing and authentication. 5. The host can still reach DarkFab MCP and discover its tools. 6. The real host checkout used to run Compose remains untouched by agent work.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Use persistent Docker-managed storage for managed repository clones, worktrees and app data so DarkFab does not create project checkouts in the host working tree. Preserve existing project and ticket data during migration and across container rebuilds. Keep agents able to call host-provided MCP services through an explicit, documented host-gateway address or equivalent forwarding, while the app MCP remains reachable from the host.",
+  "unacceptable_behavior": "The current host repository is used as an agent worktree, existing data is discarded, checkouts remain under a host bind mount, container localhost is mistaken for host localhost, or broad host filesystem/Docker socket access is required merely to reach MCP.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
