@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 38,
+  "project_id": 1,
+  "title": "Support Interactive Authentication and Authorization Code Input for Claude Code",
+  "description": "During the Claude Code authentication process, the CLI may require the user to complete authentication in an external browser and manually enter an authorization code into the terminal.\n\nCurrently, Darkfab does not provide a way to enter this code or respond to the interactive authentication prompt. As a result, the authentication process cannot be completed, leaving the Claude integration unusable.",
+  "acceptance": "Darkfab detects when Claude Code authentication requires manual user interaction.\n\nThe generated authorization URL is accessible and clickable.\n\nThe user can enter the authorization code directly within Darkfab.\n\nThe authorization code is securely forwarded to the corresponding authentication process.\n\nSuccessful authentication is detected and reflected in the provider configuration.\n\nInvalid or expired authorization codes produce actionable error messages.\n\nUsers can cancel and restart unsuccessful authentication attempts.\n\nAuthentication credentials are handled securely.\n\nSuccessfully authenticated agents can execute subsequent tasks without repeating the login process unnecessarily.\n\nExisting non-interactive authentication methods remain unaffected.\n\nAutomated tests cover interactive authentication, successful authorization, cancellation, and failure scenarios.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Darkfab should support the complete interactive Claude Code authentication flow, including situations where manual user input is required.\n\nWhen Claude Code requests authentication, the application should:\n\nDetect that the authentication process requires user interaction.\n\nDisplay the generated authorization URL as a clickable link.\n\nAllow the user to open the authorization page in their browser.\n\nProvide a way to enter the authorization code returned by Claude.\n\nForward the entered code to the waiting CLI authentication process.\n\nDisplay the current authentication status.\n\nConfirm whether authentication was successful.\n\nAllow the user to cancel or retry the authentication process.\n\nA dedicated authentication dialog with an authorization link and code input field would be an acceptable solution. However, the exact implementation and UI design are intentionally left open.\n\nAutomatic browser-based authentication should continue to work whenever supported, without requiring unnecessary manual input.",
+  "unacceptable_behavior": "Displaying an interactive CLI prompt without allowing the user to respond.\n\nLeaving the authentication process waiting indefinitely without providing feedback.\n\nRequiring the user to authenticate manually through an external terminal.\n\nRestarting the authentication process before the entered code can be submitted.\n\nExposing authorization codes, access tokens, or other sensitive credentials in logs or persistent console history.\n\nReporting successful authentication before it has actually been completed.\n\nImplementing workarounds that bypass Claude's official authentication flow.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

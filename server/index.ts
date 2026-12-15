@@ -8,7 +8,7 @@ import { tick, recover, cancel, listeners, preview } from './engine.ts';
 import { command } from './process.ts';
 import { ensureManagedClone, managedRepoPath } from './repositories.ts';
 import { setupMcp } from './mcp-setup.ts';
-import { startLogin, loginStatus } from './auth.ts';
+import { startLogin, loginStatus, submitCode, cancelLogin } from './auth.ts';
 import { z } from 'zod';
 
 const app=Fastify({logger:process.env.NODE_ENV!=='test',bodyLimit:1024*1024});
@@ -28,7 +28,18 @@ app.get('/api/providers',async()=>availability());
 app.get('/api/github/repos',async(_req:any,reply)=>{try{const result=await command('gh',['repo','list','--limit','200','--json','nameWithOwner,isPrivate,description'],process.cwd(),30000);if(result.code)return bad(reply,result.stderr||'GitHub login required',401);return JSON.parse(result.stdout).map((x:any)=>({...x,localPath:managedRepoPath(x.nameWithOwner)}));}catch(e){return bad(reply,String(e),401)}});
 app.post('/api/github/clone',async(req:any,reply)=>{try{const repo=String(body(req).repo||'');return {path:await ensureManagedClone(repo),repo}}catch(e){return bad(reply,String(e),502)}});
 app.post('/api/login/:provider',async(req:any,reply)=>{try{return {id:startLogin(String(req.params.provider))}}catch(e){return bad(reply,String(e))}});
-app.get('/api/login/:id',async(req:any,reply)=>loginStatus(String(req.params.id))||bad(reply,'Login session not found',404));
+app.get('/api/login/:id',async(req:any,reply)=>{
+  reply.header('Cache-Control','no-store');
+  return loginStatus(req.params.id)||bad(reply,'Login session not found',404);
+});
+app.post('/api/login/:id/code',async(req:any,reply)=>{
+  try { submitCode(req.params.id,body(req).code); return {ok:true}; }
+  catch(e){ return bad(reply,String(e)); }
+});
+app.post('/api/login/:id/cancel',async(req:any,reply)=>{
+  cancelLogin(req.params.id);
+  return loginStatus(req.params.id)||bad(reply,'Login session not found',404);
+});
 app.get('/api/inspect',async(req:any,reply)=>{
   const path=String(req.query.path||''); if(!path||!allowedPath(path)) return bad(reply,'Invalid repository path');
   const root=resolve(path),result:any={git:existsSync(join(root,'.git')),suggestions:{}};
