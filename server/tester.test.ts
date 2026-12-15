@@ -44,3 +44,25 @@ test('tester cannot publish production edits, deleted tests or skipped assertion
   }
   assert.equal(await publishTests(git,cwd,'feature',head,27,'Test Agent'),undefined);
 });
+
+test('tester cannot disable an existing Node test using TestContext.skip', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'darkfab-skip-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'repo');
+  const remote = join(root, 'origin.git');
+  const git = async (args: string[], dir = cwd) =>
+    execFileSync('git', args, { cwd: dir, stdio: 'pipe' }).toString().trim();
+  await git(['init', '--bare', remote], root);
+  await git(['init', '-b', 'feature', cwd], root);
+  await git(['remote', 'add', 'origin', remote]);
+  const file = join(cwd, 'feature.test.cjs');
+  const original = "require('node:test')('feature', t => {\n  require('node:assert').ok(true);\n});\n";
+  writeFileSync(file, original);
+  await git(['add', '.']);
+  await git(['-c', 'user.name=Setup', '-c', 'user.email=setup@example.org', 'commit', '-m', 'start']);
+  await git(['push', 'origin', 'feature']);
+  const head = await beginTesting(git, cwd, 'feature', 'main');
+  writeFileSync(file, original.replace('  require', '  return t.skip();\n  require'));
+  await assert.rejects(publishTests(git, cwd, 'feature', head, 27, 'Test Agent'), /stashed/);
+  assert.equal(await git(['rev-parse', 'refs/heads/feature'], remote), head);
+});
