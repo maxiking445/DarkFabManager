@@ -36,7 +36,7 @@ function watchClaude(id:string,session:Session) {
     if(sessions.get(id)!==session)return;
     pending=(pending+data.toString()).slice(-16384);
     const text=stripVTControlCharacters(pending);
-    if(/doesn't look like the full code/i.test(text)){
+    if(session.acceptsCode===false&&/doesn't look like the full code/i.test(text)){
       pending='';
       session.acceptsCode=true;
       session.output='Incomplete code. Paste the entire code, including the # and everything after it.';
@@ -51,12 +51,12 @@ function watchClaude(id:string,session:Session) {
       pending=text.slice(-128);
       return;
     }
-    const link=text.match(/https:\/\/(?:[\w-]+\.)*(?:claude\.ai|anthropic\.com)\/(?:oauth\/)?authorize\?[^\s<>"']+/i);
+    const link=!session.url&&text.match(/^https:\/\/(?:[\w-]+\.)*(?:claude\.ai|anthropic\.com)\/(?:oauth\/)?authorize\?[^\s<>"']+(?=\r?\n)/im);
     if(link){
       session.url=link[0];
       if(!session.acceptsCode)session.output='Complete sign-in in your browser.';
     }
-    if(/(?:paste|enter|provide)[^\n]{0,60}\bcode\b/i.test(text)){
+    if(session.acceptsCode===undefined&&/(?:paste|enter|provide)[^\n]{0,60}\bcode\b/i.test(text)){
       session.acceptsCode=true;
       session.output='Complete sign-in in your browser. If Claude gives you a code, paste it below.';
       pending='';
@@ -78,7 +78,7 @@ export function startLogin(provider:string) {
   }
   child.stdin.on('error',()=>finish(id,'failed','Unable to send the code. '+retry));
   child.on('error',()=>finish(id,'failed','Could not start login. Check the CLI installation and retry.'));
-  const timer=setTimeout(()=>finish(id,'failed','Login timed out. Please sign in again.'),600000);
+  const timer=setTimeout(()=>finish(id,'failed','Login timed out. Please sign in again.'),600000).unref();
   child.on('close',async code=>{
     clearTimeout(timer);
     if(sessions.get(id)!==session)return;
@@ -115,7 +115,7 @@ export function loginStatus(id:string) {
 export function submitCode(id:string,code:unknown) {
   const session=sessions.get(id);
   if(!session?.acceptsCode||!session.child?.stdin.writable)throw Error('Login is no longer waiting for a code. Check the login status.');
-  if(typeof code!=='string'||!/^[!-~]{1,4096}$/.test(code))throw Error('Paste a single authorization code without spaces.');
+  if(typeof code!=='string'||!code.length||code.length>4096||/[^!-~]/.test(code))throw Error('Paste a single authorization code without spaces.');
   session.acceptsCode=false;
   session.output='Verifying authorization code…';
   session.child.stdin.write(code+'\n');

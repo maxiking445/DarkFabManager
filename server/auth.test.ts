@@ -8,18 +8,28 @@ import { setTimeout as delay } from 'node:timers/promises';
 test('Claude login API keeps the waiting process and verifies credentials',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'darkfab-auth-'));
   const path=process.env.PATH;
-  process.env.PATH=dir+':'+path;
+  process.env.PATH=dir;
   process.env.DATA_DIR=dir;
   process.env.NODE_ENV='test';
   writeFileSync(join(dir,'claude'),`#!/bin/sh
-if [ "$2" = status ]; then
-  echo "{\\"loggedIn\\":$LOGGED_IN}"
+credentials="$DATA_DIR/claude-test-credentials"
+if [ "$1" = --version ]; then echo 'Claude Code fixture'; exit 0; fi
+if [ "$1" = --print ]; then
+  [ -f "$credentials" ] || exit 1
+  echo '{"structured_output":{"outcome":"pass","summary":"Authenticated task","evidence":[],"questions":[],"conflicts":[]}}'
   exit 0
 fi
-if [ "$AUTO" = yes ]; then exit 0; fi
-echo 'https://claude.ai/oauth/authorize?state=abc&client_id=xyz'
+if [ "$2" = status ]; then
+  if [ -f "$credentials" ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; fi
+  exit 0
+fi
+if [ "$AUTO" = yes ]; then : > "$credentials"; exit 0; fi
+if [ "$AUTO" = unverified ]; then exit 0; fi
+printf 'https://claude.ai/oauth/authorize?state='
+/bin/sleep 0.05
+echo 'abc&client_id=xyz'
 printf 'Paste co' >&2
-sleep 0.05
+/bin/sleep 0.05
 printf 'de here if prompted > ' >&2
 read -r code || exit 1
 if [ "$code" = partial ]; then
@@ -31,8 +41,10 @@ if [ "$code" != 'valid#state' ]; then
   echo 'Invalid authorization code' >&2
   exit 1
 fi
+: > "$credentials"
 `,{mode:0o700});
   const {app}=await import('./index.ts');
+  const {executeAgent}=await import('./agents.ts');
   t.after(async()=>{await app.close();process.env.PATH=path;rmSync(dir,{recursive:true,force:true})});
   const post=async(route:string,code?:string)=>app.inject({method:'POST',url:'/api/login/'+route,payload:code===undefined?undefined:{code}});
   const start=async()=>(await post('claude')).json().id;
@@ -48,16 +60,21 @@ fi
     }
     assert.fail('Timed out waiting for '+state);
   }
-  process.env.LOGGED_IN='true';
+  const providers=async()=>(await app.inject('/api/providers')).json();
+  assert.equal((await providers()).claude.authenticated,false);
   const first=await start();
   assert.equal((await wait(first,'prompt')).url,'https://claude.ai/oauth/authorize?state=abc&client_id=xyz');
   assert.equal(await start(),first);
   assert.equal((await post(first+'/code','two\nlines')).statusCode,400);
+  assert.equal((await post(first+'/code','valid#state\n')).statusCode,400);
   await post(first+'/code','partial');
   assert.match((await wait(first,'prompt')).output,/entire code/);
   assert.equal((await post(first+'/code','valid#state')).statusCode,200);
   assert.equal((await post(first+'/code','valid#state')).statusCode,400);
   await wait(first,'complete');
+  assert.equal((await providers()).claude.authenticated,true);
+  const task=await executeAgent({provider:'claude',model:'',role:'implement',cwd:dir,prompt:'Run a task',timeout:3000,signal:t.signal,log:()=>{}});
+  assert.equal(task.summary,'Authenticated task');
 
   const cancelled=await start();
   await wait(cancelled,'prompt');
@@ -70,9 +87,16 @@ fi
   await post(retry+'/code','bad-secret');
   assert.match((await wait(retry,'failed')).output,/fresh authorization code/);
 
-  process.env.AUTO='yes';
-  process.env.LOGGED_IN='false';
+  rmSync(join(dir,'claude-test-credentials'));
+  process.env.AUTO='unverified';
   await wait(await start(),'failed');
-  process.env.LOGGED_IN='true';
+  process.env.AUTO='yes';
   await wait(await start(),'complete');
+
+  writeFileSync(join(dir,'codex'),`#!/bin/sh
+[ "$1 $2" = 'login --device-auth' ] || exit 1
+echo 'Open your browser to continue'
+`,{mode:0o700});
+  const codex=(await post('codex')).json().id;
+  assert.match((await wait(codex,'complete')).output,/Open your browser/);
 });

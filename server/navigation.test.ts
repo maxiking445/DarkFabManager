@@ -7,8 +7,17 @@ test('workspace views have distinct reloadable URLs with project context',()=>{
   const hashes=views.map(view=>routeHash(view,3));
   assert.equal(new Set(hashes).size,views.length);
   views.forEach((view,index)=>assert.deepEqual(parseRoute(hashes[index]),{
-    view,projectId:3,selected:0,selectedRun:0,invalid:false
+    view,projectId:3,selected:0,selectedRun:0,
+    ...(view === 'settings' ? {tab:'providers'} : {}), invalid:false
   }));
+});
+
+test('settings tabs are reloadable destinations for ordinary anchor links',()=>{
+  for (const tab of ['providers','agents','roles','scheduler'] as const) {
+    const url=routeHash('settings',3,tab);
+    assert.equal(url,`#/settings/${tab}?project=3`);
+    assert.deepEqual(parseRoute(url),{view:'settings',projectId:3,selected:0,selectedRun:0,tab,invalid:false});
+  }
 });
 
 test('direct links and history entries restore only the selected entity',()=>{
