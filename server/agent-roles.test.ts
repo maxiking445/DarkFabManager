@@ -35,7 +35,13 @@ test('agent roles follow the catalog and survive edits including clearing all ro
   }));
   assert.match(tile(unassigned), /title="Broken agent. Missing role"/);
   assert.match(tile(unassigned), /class="agent-warning"/);
-  assert.doesNotMatch(tile({ ...unassigned, roles: ['test'] }), /Broken agent|agent-warning/);
+  const assigned = await app.inject({
+    method: 'PUT', url: '/api/agents/' + unassigned.id, payload: { ...draft, roles: ['test'] }
+  });
+  assert.equal(assigned.statusCode, 200);
+  const updated = (await state()).agents.find((agent: any) => agent.id === unassigned.id);
+  assert.deepEqual(updated.roles, ['test']);
+  assert.doesNotMatch(tile(updated), /Broken agent|agent-warning/);
   const reload = async () => (await state()).agents.find((agent: any) => agent.id === id);
   assert.deepEqual((await reload()).roles, ['implement', 'test']);
 
