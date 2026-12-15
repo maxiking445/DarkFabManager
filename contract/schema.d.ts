@@ -170,6 +170,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the agents DarkFab starts have the MCP server, and whether the app runs in a container */
+        get: operations["getMcpStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mcp/setup": {
         parameters: {
             query?: never;
@@ -179,7 +196,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Register this manager as an MCP server with a provider CLI */
+        /** Register this manager as an MCP server in the user's own provider CLI (host setup) */
         post: operations["setupMcp"];
         delete?: never;
         options?: never;
@@ -1205,9 +1222,21 @@ export interface components {
             url: string;
             command: string;
             configured: boolean;
-            /** @description False when the registration only exists inside the container and the command has to be run on the host too */
-            hostVisible: boolean;
+            /** @enum {string} */
+            target: "internal" | "host";
             output: string;
+            message: string;
+        };
+        McpStatus: {
+            /** @description True when the app runs in a container and cannot configure the host's Claude */
+            docker: boolean;
+            internal: {
+                codex: components["schemas"]["InternalMcp"];
+                claude: components["schemas"]["InternalMcp"];
+            };
+        };
+        InternalMcp: {
+            configured: boolean;
             message: string;
         };
         GithubRepo: {
@@ -1496,6 +1525,26 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+        };
+    };
+    getMcpStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description MCP status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpStatus"];
+                };
+            };
         };
     };
     setupMcp: {
