@@ -39,13 +39,15 @@ export async function reconcilePullRequests() {
     try { const p=project(ticket); const data=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state,headRefOid'],p.repo_path));
       if(data.state==='MERGED') update(ticket.id,'done');
       else if(data.state==='CLOSED') update(ticket.id,ticket.status,'pr_closed','Pull request was closed outside the manager');
-      else if(ticket.status==='test'&&ticket.flag==='checks_pending') {
+      else if(ticket.status==='review'&&ticket.flag==='checks_pending') {
         const cwd=join(process.env.DATA_DIR||'./data','worktrees',`ticket-${ticket.id}`);
-        if(data.headRefOid!==await git(['rev-parse','HEAD'],cwd)) update(ticket.id,'test','stale','Pull request head changed; re-test required');
+        if(data.headRefOid!==await git(['rev-parse','HEAD'],cwd)) update(ticket.id,'review','stale','Pull request head changed; re-review required');
       }
     } catch { /* Network and authentication problems are surfaced by active work. */ }
   }
 }
+export function requiredReviews(ticket:any) { return Math.max(1,parse<number[]>(ticket.review_agents||'[]',[]).length); }
+export function approvedReviews(ticketId:number,head:string) { return Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass' AND head_sha=?",ticketId,head)?.n||0); }
 export async function merge(ticket:any,p:any,cwd:string,head:string,base:string) {
   const key=p.github_repo||p.repo_path,previous=mergeQueues.get(key);
   let release!:()=>void; const current=new Promise<void>(resolve=>{release=resolve}); mergeQueues.set(key,current);
@@ -55,19 +57,21 @@ export async function merge(ticket:any,p:any,cwd:string,head:string,base:string)
 }
 async function mergeUnlocked(ticket:any,p:any,cwd:string,head:string,base:string) {
   if(ticket.revision!==ticket.approved_revision) { update(ticket.id,'draft','stale','Requirements changed; approve again'); return; }
+  // Only a reviewer-approved current commit may be merged.
+  if(approvedReviews(ticket.id,head)<requiredReviews(ticket)) { update(ticket.id,'review','','Waiting for code review approval of the current commit'); return; }
   const currentHead=await git(['rev-parse','HEAD'],cwd);
-  if(currentHead!==head) { update(ticket.id,'test','stale','PR head changed; re-test required'); return; }
+  if(currentHead!==head) { update(ticket.id,'review','stale','PR head changed; re-review required'); return; }
   const remoteBase=await git(['ls-remote','origin',`refs/heads/${p.target_branch}`],cwd); const remoteSha=remoteBase.split(/\s/)[0];
   if(remoteSha&&remoteSha!==base) { comment(ticket.id,'Manager',`${p.target_branch} advanced while this ticket was waiting to merge; it is re-tested against the new base.`); update(ticket.id,'test'); return; }
   const data=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state,headRefOid'],cwd));
   if(data.state==='MERGED') { update(ticket.id,'done'); return; }
-  if(data.state!=='OPEN'||data.headRefOid!==head) { update(ticket.id,'test','stale','PR changed or closed'); return; }
+  if(data.state!=='OPEN'||data.headRefOid!==head) { update(ticket.id,'review','stale','PR changed or closed'); return; }
   const method=parse<any>(p.definition,{}).mergeMethod==='merge'?'--merge':'--squash';
   try { await gh(['pr','merge',String(ticket.pr_number),'--repo',p.github_repo,method],cwd); }
   catch(error) {
     if(/conflict|not mergeable/i.test(String(error))) { routeConflict(ticket.id,'GitHub reports merge conflicts for the pull request.'); return; }
-    update(ticket.id,'test','merge_wait',String(error)); return;
+    update(ticket.id,'review','merge_wait',String(error)); return;
   }
   const after=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state'],cwd));
-  if(after.state==='MERGED') update(ticket.id,'done'); else update(ticket.id,'test','merge_wait','Merge awaits GitHub requirements');
+  if(after.state==='MERGED') update(ticket.id,'done'); else update(ticket.id,'review','merge_wait','Merge awaits GitHub requirements');
 }

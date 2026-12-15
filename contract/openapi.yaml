@@ -649,7 +649,7 @@ components:
         error: { type: string }
     TicketStatus:
       type: string
-      enum: [draft, ready_check, todo, progress, test, done]
+      enum: [draft, ready_check, todo, progress, test, review, done]
     BulkMoveResult:
       type: object
       required: [moved, unchanged, failed]

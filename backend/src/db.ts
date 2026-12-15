@@ -254,7 +254,7 @@ export const defaults: Record<string, string> = {
   clarify: 'Check the goal, scope, acceptance criteria, prerequisites, dependencies and contradictions. Return clear questions if anything important is unresolved.',
   implement: 'Implement the approved ticket in the assigned worktree. Add appropriate tests and run relevant checks. Explain changes and any limitations.',
   test: 'Verify the acceptance criteria, project checks, regressions and relevant tickets. Report evidence for each finding. Do not approve unverified behavior.',
-  review: 'Review architecture, maintainability and notable security concerns. Report actionable findings.',
+  review: 'You are the code reviewer; do not change code. Review the pull request diff for security vulnerabilities, architecture, correctness, maintainability and compliance with every ticket requirement and human comment. Fail with actionable remarks for any problem; pass only when the current commit is acceptable.',
   ux: 'Check usability, information hierarchy, accessibility and interaction quality. Report concrete improvements.'
 };
 for (const [role, instructions] of Object.entries(defaults)) db.prepare('INSERT OR IGNORE INTO role_profiles(role,project_id,instructions) VALUES (?,0,?)').run(role, instructions);
@@ -263,7 +263,7 @@ for (const [role, instructions] of Object.entries(defaults)) db.prepare('INSERT 
 const pilotNames=['Lee "Apollo" Adama','Kara "Starbuck" Thrace','Karl "Helo" Agathon','Sharon "Boomer" Valerii','Brendan "Hot Dog" Costanza'];
 const legacyNames=['Number Six','Number Eight','Number Three','Number One','Number Five'];
 for(let i=0;i<pilotNames.length;i++) db.prepare('UPDATE agent_profiles SET name=? WHERE id=? AND name=?').run(pilotNames[i],i+1,legacyNames[i]);
-for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringify({clarify:1, implement:2, test:1}),autoRetryQuota:'false',retryMinutes:'30',agentPermissions:JSON.stringify({codexApproval:'never',claudeMode:'acceptEdits',claudeAllowedTools:'Read,Glob,Grep,Edit,Write,Bash'})})) db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)').run(key,value);
+for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringify({clarify:1, implement:2, test:1, review:1}),autoRetryQuota:'false',retryMinutes:'30',agentPermissions:JSON.stringify({codexApproval:'never',claudeMode:'acceptEdits',claudeAllowedTools:'Read,Glob,Grep,Edit,Write,Bash'})})) db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)').run(key,value);
 
 export function rows(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).all(...args) as Record<string, any>[]; }
 export function row(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).get(...args) as Record<string, any>|undefined; }

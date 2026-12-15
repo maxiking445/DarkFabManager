@@ -4,6 +4,7 @@ export const ticketColumns = [
   ['todo', 'Todo'],
   ['progress', 'Progress'],
   ['test', 'Test'],
+  ['review', 'Code Review'],
   ['done', 'Done'],
 ] as const;
 

@@ -28,5 +28,5 @@ export const RESUMABLE_FLAGS = [
 
 export const BOARD_COLUMNS: [status: string, title: string][] = [
   ['draft', 'Draft'], ['ready_check', 'Ready Check'], ['todo', 'Todo'],
-  ['progress', 'Progress'], ['test', 'Test'], ['done', 'Done']
+  ['progress', 'Progress'], ['test', 'Test'], ['review', 'Code Review'], ['done', 'Done']
 ];

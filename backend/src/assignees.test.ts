@@ -102,13 +102,14 @@ test('profile, manual assignment, notification ownership and historical authorsh
   await call('PUT', '/api/settings', { autoRetryQuota: false });
   assert.equal((await detail()).assignee.kind, 'human');
   assert.equal((await detail()).needs_attention, true);
-  update(1, 'test', 'review_pending');
+  update(1, 'review');
   assert.equal((await setAssignee({ kind: 'agent', agent_id: 2, role: 'implement' })).statusCode, 200);
   assert.equal((await detail()).assignee.agent_id, 2);
-  update(1, 'test', 'approval_needed', 'Approve the provider action');
+  update(1, 'review', 'approval_needed', 'Approve the provider action');
   assert.equal((await detail()).assignee.kind, 'human');
   await call('POST', '/api/tickets/1/resume');
-  assert.equal((await detail()).flag, 'review_pending');
+  assert.equal((await detail()).status, 'review');
+  assert.equal((await detail()).flag, '');
   assert.equal((await detail()).assignee.agent_id, 4);
   update(1, 'done');
   assert.equal((await detail()).assignee.agent_id, 4);

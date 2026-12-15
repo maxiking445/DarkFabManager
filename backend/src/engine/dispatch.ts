@@ -33,16 +33,16 @@ export function workerCandidates(status: string) {
   return rows('SELECT * FROM tickets WHERE status=? ORDER BY approved_at ASC, id ASC', status);
 }
 export function dispatchWorkers() {
-    const limits=parse<any>(setting('limits'),{clarify:1,implement:2,test:1});
-    for (const [status,baseRole] of [['ready_check','clarify'],['todo','implement'],['test','test']] as const) {
-      let available=Math.max(0,Number(limits[baseRole]||0)-active(baseRole)-(baseRole==='test'?active('review'):0));
+    const limits=parse<any>(setting('limits'),{clarify:1,implement:2,test:1,review:1});
+    for (const [status,baseRole] of [['ready_check','clarify'],['todo','implement'],['test','test'],['review','review']] as const) {
+      let available=Math.max(0,Number(limits[baseRole]??(baseRole==='review'?1:0))-active(baseRole));
       if(!available) continue;
       const candidates=workerCandidates(status);
       for(const ticket of candidates) {
         if(!available) break;
         if(activeTicketRun(ticket.id)) continue;
-        if(ticket.flag&&!['dependency','repair','review_pending'].includes(ticket.flag)) continue;
-        const role:Role=baseRole==='test'&&ticket.flag==='review_pending'?'review':baseRole;
+        if(ticket.flag&&!['dependency','repair'].includes(ticket.flag)) continue;
+        const role:Role=baseRole;
         const missing=missingCapabilities(ticket,role);
         if(missing.length){update(ticket.id,status,'capability',`Assign an agent with: ${missing.join(', ')}`);continue;}
         if(role==='implement'&&!requiredDone(ticket.id)) {

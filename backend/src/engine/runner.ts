@@ -8,7 +8,7 @@ import { project, prompt } from './context.ts';
 import { comment, event, publish, setting, update } from './events.ts';
 import { finishAgentAssignment } from './assignees.ts';
 import { git, workspace } from './git.ts';
-import { createPr, merge, routeConflict } from './pull-requests.ts';
+import { approvedReviews, createPr, merge, requiredReviews, routeConflict } from './pull-requests.ts';
 import { clearCooldown, requeueAfterQuota } from './cooldown.ts';
 import { controllers } from './run-control.ts';
 import { tick } from './scheduler.ts';
@@ -98,9 +98,11 @@ export async function perform(id:number) {
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',category==='cancelled'?'cancelled':'blocked',json({error:message}),id);
     event(id,'error',message);
     if(category==='quota') { requeueAfterQuota(id,ticket,role,message); return; }
-    update(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
+    update(ticket.id,roleStatus(role),category,message);
   } finally { controllers.delete(id); publish('ticket',{ticketId:ticket.id}); void tick(); }
 }
+const ROLE_STATUS:Record<Role,string>={clarify:'ready_check',implement:'progress',test:'test',review:'review'};
+function roleStatus(role:Role) { return ROLE_STATUS[role]; }
 export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,cwd:string) {
   const latest=row('SELECT * FROM tickets WHERE id=?',ticket.id)!;
   const { agent }=parse<any>(row('SELECT snapshot FROM runs WHERE id=?',id)?.snapshot||'{}',{});
@@ -112,7 +114,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   if(out.questions.length || (role==='clarify' && out.outcome==='fail')) {
     comment(ticket.id,author,[out.summary,...out.questions.map(question=>`- ${question}`)].join('\n'),identity);
     if(role==='clarify') update(ticket.id,'draft','question','Answer questions and run Ready Check again');
-    else update(ticket.id,role==='implement'?'progress':'test','question','Answer questions, then resume the ticket');
+    else update(ticket.id,roleStatus(role),'question','Answer questions, then resume the ticket');
     return;
   }
   if(role==='clarify') {
@@ -121,7 +123,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
     if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; }
     update(ticket.id,'ready_check',reason==='failure'?'blocked':reason,out.summary); return;
   }
-  if(out.outcome==='blocked') { const reason=out.errorType||classify(out.summary); if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; } update(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
+  if(out.outcome==='blocked') { const reason=out.errorType||classify(out.summary); if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; } update(ticket.id,roleStatus(role),reason==='failure'?'blocked':reason,out.summary); return; }
   if(role==='implement') {
     if(out.outcome==='fail') { comment(ticket.id,author,out.summary,identity); update(ticket.id,'draft','needs_human','Implementation could not complete'); return; }
     const ticketPath=`.darkfab/tickets/DF-${ticket.id}.json`;
@@ -157,15 +159,20 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   }
   finishAgentAssignment(ticket.id,role);
   if(latest.revision!==latest.approved_revision) { update(ticket.id,'draft','stale','Requirements changed during work'); return; }
-  const reviewers=parse<number[]>(latest.review_agents||'[]',[]);
-  if(role==='test'&&(parse<any>(p.definition,{}).codeReview||reviewers.length)) { update(ticket.id,'test','review_pending',reviewers.length?'Waiting for review agents':'Waiting for code review'); return; }
-  if(role==='review'&&Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass'",ticket.id)?.n||0)<reviewers.length) { update(ticket.id,'test','review_pending','Waiting for the next reviewer'); return; }
+  if(role==='test') {
+    // Code review is mandatory for every ticket; the tester never merges.
+    run("DELETE FROM checks WHERE ticket_id=? AND kind='review'",ticket.id);
+    update(ticket.id,'review','','Waiting for code review'); return;
+  }
+  if(approvedReviews(ticket.id,head)<requiredReviews(latest)) { update(ticket.id,'review','','Waiting for the next reviewer'); return; }
   const state=await checks(latest,p,cwd,head,base);
   if(state==='pass') await merge(latest,p,cwd,head,base);
-  else if(state==='pending') update(ticket.id,'test','checks_pending','Waiting for GitHub checks');
-  else update(ticket.id,'test','checks_failed','Required GitHub checks failed or are missing');
+  else if(state==='pending') update(ticket.id,'review','checks_pending','Waiting for GitHub checks');
+  else update(ticket.id,'review','checks_failed','Required GitHub checks failed or are missing');
 }
 export function recover() {
+  // Tickets that waited for review or merge inside the Test column belong to Code Review now.
+  run("UPDATE tickets SET status='review',flag=CASE WHEN flag='review_pending' THEN '' ELSE flag END WHERE status='test' AND flag IN ('review_pending','checks_pending','checks_failed','merge_wait','stale')");
   // Work that a restart cut off goes straight back into the queue; no manual resume needed.
   const orphaned=rows("SELECT * FROM runs WHERE status='running'");
   for(const item of orphaned) {

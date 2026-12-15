@@ -47,7 +47,7 @@ export function TicketForm({ draft, setDraft, agents, saving }: Props) {
       <TextField label="Credential environment variable" value={http?.credentialEnv || ''} onChange={credentialEnv => updateHttp({ credentialEnv })} />
     </FormGrid>
     <FormGrid>
-      {['implement', 'test'].map(role => <TextField key={role} label={`Required ${role} capabilities (comma separated)`}
+      {['implement', 'test', 'review'].map(role => <TextField key={role} label={`Required ${role} capabilities (comma separated)`}
         value={(draft.required_capabilities?.[role] || []).join(', ')}
         onChange={value => update({ required_capabilities: { ...draft.required_capabilities, [role]: splitList(value) } })} />)}
       {ROLES.map(role => <SelectField key={'assignment-' + role} label={`${role} profile`} value={draft.agent_assignments?.[role] || ''}

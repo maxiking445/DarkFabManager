@@ -55,19 +55,19 @@ export async function structuredChecks(ticket:any,p:any,cwd:string,runId:number,
   return {outcome,evidence};
 }
 export async function pollChecks() {
-  for(const ticket of rows("SELECT * FROM tickets WHERE status='test' AND flag='checks_pending'")) {
+  for(const ticket of rows("SELECT * FROM tickets WHERE status='review' AND flag='checks_pending'")) {
     try { const p=project(ticket), cwd=join(process.env.DATA_DIR||'./data','worktrees',`ticket-${ticket.id}`); await git(['fetch','origin',p.target_branch],cwd); const head=await git(['rev-parse','HEAD'],cwd), base=await git(['rev-parse','FETCH_HEAD'],cwd); const state=await checks(ticket,p,cwd,head,base);
       if(state==='pass') {
         const definition=parse<any>(p.definition,{});
         if(definition.mergeAfterReview) await merge(ticket,p,cwd,head,base);
-        else update(ticket.id,'test','merge_wait','Review passed. Manual merge required by project policy.');
+        else update(ticket.id,'review','merge_wait','Review passed. Manual merge required by project policy.');
       }
-      if(state==='fail') update(ticket.id,'test','checks_failed','Required GitHub checks failed or are missing');
+      if(state==='fail') update(ticket.id,'review','checks_failed','Required GitHub checks failed or are missing');
     } catch(e) {
       const error = String(e);
       const category = classify(error);
       if (category === 'environment' || category === 'quota') continue;
-      update(ticket.id,'test',category === 'failure' ? 'blocked' : category,error);
+      update(ticket.id,'review',category === 'failure' ? 'blocked' : category,error);
     }
   }
 }

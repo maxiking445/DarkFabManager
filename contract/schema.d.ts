@@ -988,7 +988,7 @@ export interface components {
             error: string;
         };
         /** @enum {string} */
-        TicketStatus: "draft" | "ready_check" | "todo" | "progress" | "test" | "done";
+        TicketStatus: "draft" | "ready_check" | "todo" | "progress" | "test" | "review" | "done";
         BulkMoveResult: {
             moved: number[];
             /** @description Tickets that were already in the destination */
