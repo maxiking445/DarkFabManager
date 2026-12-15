@@ -12,7 +12,7 @@ Requirements: Docker Compose and an existing GitHub repository accessible to the
 docker compose up --build
 ```
 
-To pull the current Git branch, rebuild the image with current base images, and restart the container, run `./update-and-restart.sh` from this repository. It waits for the health endpoint before reporting that DarkFab is ready. `git pull --ff-only` stops if incoming changes cannot be applied without overwriting local work. The named volume persists across rebuilds.
+To pull the current Git branch, rebuild the image with current base images, and restart the container, run `./update-and-restart.sh` from this repository. It waits for the health endpoint before reporting that DarkFab is ready. `git pull --ff-only` stops if incoming changes cannot be applied without overwriting local work. If the script finds a legacy database in `./data` and the selected volume is missing its database, it stops before recreating the manager.
 
 Open <http://127.0.0.1:3000>. Select a GitHub repository in the project wizard. DarkFab clones it automatically into `/data/repos/<owner>/<name>` and uses separate ticket worktrees under `/data/worktrees`. It fetches and fast-forwards the target branch before an agent run. No host project repository is mounted or modified. SQLite, checkouts, and worktrees are kept in the Compose volume `darkfab-data` mounted at `/data`. Keep the same Compose project name across updates and avoid `docker compose down -v`, which deletes the volume.
 
@@ -20,16 +20,15 @@ The image includes Git, GitHub CLI, Codex CLI and Claude Code CLI. Use **Agents 
 
 ## Import previous Docker data
 
-Stop all writers and back up the entire legacy directory including hidden files. From the Compose directory with the new files, run each command in order and stop on any error.
+Keep the same Compose project name. From the Compose directory with the new files, stop the old manager with `docker compose down` and stop any other processes writing to `./data`. Back up the entire legacy directory including hidden files and any SQLite WAL files. Then run each command in order and stop on any error.
 
 ```sh
-docker compose down
 docker compose build manager
-docker compose run --rm --no-deps --user root -v "$PWD/data:/legacy:ro" manager sh scripts/import-data.sh
+docker compose run --rm --no-deps -T --user root -v "$PWD/data:/legacy:ro" manager sh scripts/import-data.sh
 docker compose up -d
 ```
 
-The temporary root process copies the read-only directory including SQLite sidecars, ticket state, CLI home, clones and worktrees, then restores container ownership. Absolute paths remain under `/data`. The importer refuses missing databases and nonempty destinations. If you already started a fresh instance or a copy failed, stop it and preserve that volume. Use a new project name by running `export COMPOSE_PROJECT_NAME=darkfab-import` before repeating the sequence and keep that name for future commands.
+The temporary root process copies the read-only directory including SQLite sidecars, ticket state, CLI home, clones and worktrees, then restores container ownership. The new manager sees the same absolute paths under `/data` that the old manager used. The importer refuses missing databases and nonempty destinations. An interrupted import leaves a marker that blocks manager startup on that volume. If you already started a fresh instance or an import failed, stop the manager and preserve that volume. Set a new unused project name with `export COMPOSE_PROJECT_NAME=darkfab-import`, repeat the import with the original legacy directory, and keep that project name for future commands.
 
 Check projects and tickets in the UI and run `docker compose exec manager git -C /data/repos/OWNER/REPO worktree list` before archiving the original directory outside the checkout. To roll back, stop the new manager and use the previous Compose configuration with the original directory. Later volume changes need separate reconciliation.
 
@@ -47,7 +46,7 @@ docker compose exec manager codex mcp get host-tools
 
 Registration persists in the volume. Supply the token again on recreation. All worker processes can read this variable. Use a scoped credential and HTTPS outside a trusted local network. No socket or filesystem share is needed.
 
-With host port 3000 free, run `node scripts/docker-smoke.mjs` from the repository root with Node 24 and Docker Compose. It starts a temporary bearer-protected ping tool on a random host port on all interfaces, calls it from a container worktree, recreates the manager, checks Git and host tool discovery, and removes its isolated test project and volume.
+With host port 3000 free, run `node scripts/docker-smoke.mjs` from the repository root with Node 24 and Docker Compose. The smoke test exercises the managed clone API using a local Git fixture, checks a project, ticket and linked worktree after restart and rebuild, and verifies that the Compose checkout stays untouched. It starts a temporary bearer-protected MCP service on a random host port, registers it with container Codex and uses an ephemeral Codex thread in the worktree to call the tool. It also checks DarkFab tool discovery over host loopback and removes its isolated test project and volume.
 
 ## Start directly on Linux
 
