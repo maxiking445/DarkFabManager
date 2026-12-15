@@ -3,6 +3,8 @@ import { Fragment, type ReactNode } from 'react';
 export type Run = {
   id: number;
   ticket_id: number;
+  job_title?: string;
+  trigger_source?: 'manual'|'scheduled';
   role: string;
   provider: string;
   model: string;
@@ -33,7 +35,7 @@ export function RunList({runs, selected, events, placeholder, select, cancel, ba
     return <Fragment key={run.id}>
       <div className="run-row">
         <button aria-expanded={expanded} onClick={() => select(expanded ? null : run)}>
-          <strong>#{run.id} · DF-{run.ticket_id} · {run.role}</strong>
+          <strong>#{run.id} · {run.ticket_id?`DF-${run.ticket_id}`:'Global'}{run.trigger_source&&` · ${run.trigger_source==='manual'?'Manual':'Scheduled'} · ${run.job_title}`} · {run.role}</strong>
           <span>{run.provider} {run.model}</span>{badge(run.status)}
         </button>
         {run.status === 'running' && <button className="danger" onClick={() => cancel(run.id)}>Cancel</button>}
