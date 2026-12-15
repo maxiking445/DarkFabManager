@@ -41,8 +41,9 @@ test('repeated Play clicks keep targeting the same job across success and reject
   });
   await page.goto('http://localhost/');
   await page.getByText('Settings', { exact: true }).click();
-  await page.getByRole('button', { name: 'Scheduler', exact: true }).click();
+  await page.getByRole('link', { name: 'Scheduler', exact: true }).click();
   const buttons = page.getByTitle('Run now');
+  await buttons.first().waitFor();
   assert.equal(await buttons.locator('svg[data-icon="play"]').count(), 2);
   const first = buttons.first();
   const position = await first.boundingBox();
