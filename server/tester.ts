@@ -1,3 +1,5 @@
+import type { SyntaxNode } from '@lezer/common';
+import { parser as python } from '@lezer/python';
 import ts from 'typescript';
 import { command } from './process.ts';
 
@@ -47,9 +49,44 @@ function preservesStatements(before:ts.Node,after:ts.Node):boolean {
     oldChildren.every((child,i)=>preservesStatements(child,newChildren[i]));
 }
 
+function pythonAddsExit(node:SyntaxNode):boolean {
+  if(node.name==='FunctionDefinition' || node.name==='LambdaExpression') return false;
+  // Even an unreachable yield converts the entire test into a generator.
+  if(['return','break','continue','yield'].includes(node.name)) return true;
+  for(let child=node.firstChild;child;child=child.nextSibling)
+    if(pythonAddsExit(child)) return true;
+  return false;
+}
+
+function preservesPythonStatements(original:string,updated:string) {
+  const tree=python.parse(updated);
+  let valid=true;
+  tree.iterate({enter(node){ if(node.type.isError) valid=false; }});
+
+  function matches(before:SyntaxNode,after:SyntaxNode):boolean {
+    if(before.name!==after.name) return false;
+    if(original.slice(before.from,before.to)===updated.slice(after.from,after.to)) return true;
+    if(!before.firstChild) return false;
+    // Allow extra statements only in suites, keeping expressions and headers intact.
+    const suite=before.name==='Script' || before.name==='Body';
+    let expected:SyntaxNode|null=before.firstChild;
+    for(let child=after.firstChild;child;child=child.nextSibling) {
+      if(expected && matches(expected,child)) expected=expected.nextSibling;
+      else if(!suite || pythonAddsExit(child)) return false;
+    }
+    return !expected;
+  }
+
+  return valid && matches(python.parse(original).topNode,tree.topNode);
+}
+
 async function weakensExistingTests(git:Git,cwd:string) {
   const modified=await git(['diff','--cached','--no-renames','--diff-filter=M','--name-only','-z'],cwd);
   for(const path of modified.split('\0')) {
+    if(/\.py$/i.test(path)) {
+      if(!preservesPythonStatements(await git(['show','HEAD:'+path],cwd),await git(['show',':'+path],cwd))) return true;
+      continue;
+    }
     if(!/\.[cm]?[jt]sx?$/i.test(path)) continue;
     const parse=async(ref:string)=>ts.createSourceFile(path,await git(['show',ref+':'+path],cwd),ts.ScriptTarget.Latest,true);
     if(!preservesStatements(await parse('HEAD'),await parse(''))) return true;

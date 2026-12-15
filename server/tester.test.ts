@@ -151,4 +151,15 @@ test('tester cannot bypass an existing Python assertion with an early return', a
   await assert.rejects(publishTests(git, cwd, 'feature', head, 27), /stashed/);
   assert.equal(await git(['show', 'stash@{0}:test_feature.py']), disabled.trim());
   assert.equal(await git(['rev-parse', 'refs/heads/feature'], remote), head);
+
+  for (const statement of ['if True: return', 'yield 1']) {
+    writeFileSync(file, original.replace('    assert', '    ' + statement + '\n    assert'));
+    await assert.rejects(publishTests(git, cwd, 'feature', head, 27), /stashed/);
+  }
+
+  const extended = 'def helper():\n    return 42\n\n' +
+    original.replace('    assert', '    assert helper() == 42\n    assert');
+  writeFileSync(file, extended);
+  await publishTests(git, cwd, 'feature', head, 27);
+  assert.equal(await git(['show', 'feature:test_feature.py'], remote), extended.trim());
 });
