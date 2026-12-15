@@ -13,6 +13,7 @@ test('repeated Play clicks keep targeting the same job across success and reject
   const dir = mkdtempSync(join(tmpdir(), 'scheduler-browser-'));
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
   const { app } = await import('../backend/src/index.ts');
+  await app.inject({ method: 'PUT', url: '/api/profile', payload: { name: 'Browser User' } });
   const { run, rows } = await import('../backend/src/db.ts');
   t.after(async () => {
     await app.close();

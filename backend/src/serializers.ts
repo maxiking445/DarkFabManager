@@ -1,6 +1,7 @@
 // Maps database rows to the JSON shapes described in contract/openapi.yaml.
 import type { components } from '@darkfab/contract/schema';
 import { rows, parse } from './db.ts';
+import { assigneeView } from './engine/assignees.ts';
 
 type Schemas = components['schemas'];
 
@@ -16,6 +17,7 @@ export function projectView(p: any): Schemas['Project'] {
 export function ticketListView(t: any): Schemas['Ticket'] {
   return {
     ...t,
+    ...assigneeView(t),
     role_models: parse(t.role_models, {}),
     agent_assignments: parse(t.agent_assignments, {}),
     review_agents: parse(t.review_agents, '[]'),

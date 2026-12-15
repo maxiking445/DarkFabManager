@@ -21,7 +21,8 @@ export function TicketDialog({ id, trigger, editing, close, children }: Props) {
     node.showModal();
     return () => {
       node.close();
-      const opener = trigger?.isConnected ? trigger
+      const opener = trigger?.isConnected && trigger.getClientRects().length ? trigger
+        : trigger?.closest('#notifications-menu') ? document.querySelector<HTMLElement>('[popovertarget="notifications-menu"]')
         : document.querySelector<HTMLElement>(`[data-ticket-id="${id}"]`)
           ?? document.querySelector<HTMLElement>('.sidebar .active');
       opener?.focus({ preventScroll: true });

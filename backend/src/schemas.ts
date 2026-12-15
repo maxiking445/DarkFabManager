@@ -60,5 +60,5 @@ export const settingKeys = [
 
 export const resumableFlags = [
   'interrupted', 'cancelled', 'blocked', 'auth', 'quota', 'environment', 'model',
-  'approval_needed', 'capability', 'checks_failed', 'merge_wait', 'stale'
+  'approval_needed', 'capability', 'checks_failed', 'merge_wait', 'stale', 'paused', 'pr_closed', 'prerequisite', 'failure'
 ];
