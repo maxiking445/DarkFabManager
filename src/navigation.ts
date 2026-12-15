@@ -1,25 +1,32 @@
-const views = ['board', 'runs', 'decisions', 'projects', 'settings', 'ticket'] as const;
-type View = typeof views[number];
+export type View = 'board' | 'runs' | 'decisions' | 'projects' | 'settings' | 'ticket';
 export const settingsTabs = ['providers', 'agents', 'roles', 'scheduler'] as const;
 
-export function href(view: View, project: number, item?: number | typeof settingsTabs[number]) {
-  return `#/${view}${item ? '/' + item : ''}${project ? '?project=' + project : ''}`;
-}
-
-function id(value: string | null) {
-  const n = Number(value);
-  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+export function routeHash(view: View, projectId: number, id: number | string = 0) {
+  return '#/' + view + (id ? '/' + id : '') + (projectId ? '?project=' + projectId : '');
 }
 
 export function parseRoute(hash: string) {
-  const [path, query] = hash.replace(/^#\//, '').split('?');
-  const [name, item] = path.split('/');
-  const selected = name === 'ticket' ? id(item) : 0;
-  const view = views.find(v => v === name && (v !== 'ticket' || selected)) ?? 'board';
-  return {
-    view, selected,
-    project: id(new URLSearchParams(query).get('project')),
-    selectedRun: view === 'runs' ? id(item) : 0,
-    tab: settingsTabs.find(t => t === item && view === 'settings') ?? 'providers',
-  };
+  const match = /^#\/(board|runs|decisions|projects|settings|ticket)(?:\/([a-z]+|[1-9]\d*))?(?:\?project=([1-9]\d*))?$/.exec(hash);
+  const view = match?.[1] as View | undefined;
+  const item = match?.[2] || '';
+  const id = /^[1-9]\d*$/.test(item) ? Number(item) : 0;
+  const projectId = Number(match?.[3] || 0);
+  if (!view || !Number.isSafeInteger(id) || !Number.isSafeInteger(projectId)
+      || (view === 'ticket' ? !id : view !== 'runs' && view !== 'settings' && id)
+      || (view === 'settings' && item && !settingsTabs.includes(item as typeof settingsTabs[number]))) {
+    return {view: 'board' as const, projectId: 0, selected: 0, selectedRun: 0, invalid: !!hash};
+  }
+  return {view, projectId, selected: view === 'ticket' ? id : 0,
+    selectedRun: view === 'runs' ? id : 0,
+    ...(view === 'settings' ? {tab: (item || 'providers') as typeof settingsTabs[number]} : {}), invalid: false};
+}
+
+// Ticket and run IDs are global. A short link may omit their project.
+export function sameDestination(previous: string, next: string, defaultProject: number) {
+  const from = parseRoute(previous);
+  const to = parseRoute(next);
+  if (from.view !== to.view) return false;
+  if (from.selected) return from.selected === to.selected;
+  if (from.selectedRun || to.selectedRun) return from.selectedRun === to.selectedRun;
+  return (from.projectId || defaultProject) === (to.projectId || defaultProject);
 }

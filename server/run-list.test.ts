@@ -11,9 +11,9 @@ const runs = [3,2,1].map(id => ({
 const event = (id: number) => ({id, created_at: 'now', kind: 'log', message: 'output ' + id});
 
 test('one inline console follows the expanded row and can switch or collapse', () => {
-  let selected = 0;
+  let selected: typeof runs[number] | null = null;
   const props = () => ({
-    runs, selected, events: selected ? [event(selected)] : [], placeholder: '',
+    runs, selected, events: selected ? [event(selected.id)] : [], placeholder: '',
     projectId: 8,
     cancel: () => {}, badge: (status: string) => status
   });
@@ -25,8 +25,8 @@ test('one inline console follows the expanded row and can switch or collapse', (
     assert.equal(link.props.onClick, undefined);
     const route = parseRoute(link.props.href);
     assert.equal(route.view, 'runs');
-    assert.equal(route.project, 8);
-    selected = route.selectedRun;
+    assert.equal(route.projectId, 8);
+    selected = runs.find(run => run.id === route.selectedRun) ?? null;
   }
   assert.doesNotMatch(render(), /live-console/);
   click(0);
@@ -42,7 +42,7 @@ test('one inline console follows the expanded row and can switch or collapse', (
 
 test('direct entry expands the requested run', () => {
   const html = renderToStaticMarkup(createElement(RunList, {
-    runs, selected: 1, events: [], placeholder: 'Loading',
+    runs, selected: runs[2], events: [], placeholder: 'Loading',
     projectId: 8, cancel: () => {}, badge: () => null
   }));
   assert.match(html, /aria-expanded="true".*#1 · DF.*Live console · Run #1.*Loading/);
@@ -52,4 +52,17 @@ test('history and live output overlap without losing or repeating events', () =>
   const merged = mergeEvents([event(1),event(2)], [event(2),event(4)]);
   assert.deepEqual(merged, [event(1),event(2),event(4)]);
   assert.deepEqual(mergeEvents(merged, [event(4)]), merged);
+});
+
+test('job history distinguishes manual and scheduled runs, including global jobs',()=>{
+  const html=renderToStaticMarkup(createElement(RunList,{
+    runs:[
+      {...runs[0],ticket_id:0,job_title:'Report',trigger_source:'manual'},
+      {...runs[1],job_title:'Inspect',trigger_source:'scheduled'}
+    ],
+    selected:null,events:[],placeholder:'',projectId:8,cancel:()=>{},badge:s=>s
+  }));
+  assert.match(html,/Global · Manual · Report/);
+  assert.match(html,/DF-17 · Scheduled · Inspect/);
+  assert.doesNotMatch(html,/DF-0/);
 });
