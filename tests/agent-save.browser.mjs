@@ -10,6 +10,7 @@ test('agent saves report results and mark unassigned profiles as broken', async 
   const dir = mkdtempSync(join(tmpdir(), 'agent-save-browser-'));
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
   const { app } = await import('../backend/src/index.ts');
+  await app.inject({ method: 'PUT', url: '/api/profile', payload: { name: 'Browser User' } });
   t.after(async () => {
     await app.close();
     rmSync(dir, { recursive: true, force: true });
@@ -25,7 +26,7 @@ test('agent saves report results and mark unassigned profiles as broken', async 
     const { hostname, pathname } = new URL(request.url());
     if (hostname !== 'localhost' || pathname === '/api/events') return route.abort();
     if (!pathname.startsWith('/api/')) {
-      return route.fulfill({ path: join('dist', pathname === '/' ? 'index.html' : pathname) });
+      return route.fulfill({ path: join('frontend/dist', pathname === '/' ? 'index.html' : pathname) });
     }
     if (pathname === '/api/providers') return route.fulfill({ json: {} });
     if (pathname === '/api/agents' && ++createRequests === 1) {

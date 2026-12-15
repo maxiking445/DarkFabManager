@@ -33,7 +33,9 @@ export function TicketView({ id, loaded, session }: Props) {
       ? <TicketForm draft={draft} setDraft={setDraft} agents={state.agents} saving={saving} dirty={dirty} onSave={saveTicket} />
       : detail?.id === id
         ? <>
-          <TicketHeader ticket={detail} agents={state.agents}
+          <TicketHeader ticket={detail}
+            onAssignee={input => act(() => api.setAssignee(detail.id, input), detail.needs_attention
+              ? 'Next run assignment saved' : 'Assignee updated')}
             onEdit={() => { original.current = detail; setDraft({ ...detail }); }}
             onDelete={() => {
               if (window.confirm(comment ? 'Delete ticket and discard unsent comment?' : 'Delete ticket?')) {

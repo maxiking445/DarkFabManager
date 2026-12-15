@@ -4,6 +4,7 @@ import { executeAgent } from '../agents.ts';
 import { active, dispatchWorkers } from './dispatch.ts';
 import { event, publish, setting } from './events.ts';
 import { controllers } from './run-control.ts';
+import { syncAssignee } from './assignees.ts';
 
 async function performGlobalJob(job:any,id:number) {
   const agent=job.agent_id?row('SELECT * FROM agent_profiles WHERE id=?',job.agent_id):undefined;
@@ -46,6 +47,7 @@ export function triggerJob(jobId:number, date?:string) {
     }else{
       if(!row('SELECT 1 FROM projects WHERE id=?',job.project_id))return {error:'Project not found',status:409};
       const ticketId=Number(run("INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,agent_assignments,status,approved_revision,approved_at) VALUES (?,?,?,?,?,?,?,?,?,1,CURRENT_TIMESTAMP)",job.project_id,`${job.title} (${date||'manual'})`,job.instructions,job.instructions,'Unintended changes to unrelated behavior or dependencies.',job.instructions,job.instructions,json(job.agent_id?{implement:job.agent_id}:{}),'ready_check').lastInsertRowid);
+      syncAssignee(ticketId);
       id=Number(run(`INSERT INTO runs(ticket_id,role,provider,status,snapshot)
         VALUES (?,'clarify','','queued',?)`,ticketId,json(job)).lastInsertRowid);
     }

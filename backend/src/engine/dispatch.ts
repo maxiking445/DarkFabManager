@@ -2,13 +2,14 @@ import { row, rows, run, json, parse, transaction } from '../db.ts';
 import type { Role } from '../agents.ts';
 import { effective, missingCapabilities, project, roleSettings } from './context.ts';
 import { pauseReason } from './cooldown.ts';
-import { setting, update } from './events.ts';
+import { publish, setting, update } from './events.ts';
+import { activeTicketRun, syncAssignee } from './assignees.ts';
 import { perform } from './runner.ts';
 
 function reserve(ticket:any,role:Role): number | undefined {
   return transaction(() => {
     const current=row('SELECT * FROM tickets WHERE id=?',ticket.id);
-    if(!current||current.status!==ticket.status||row("SELECT 1 FROM runs WHERE ticket_id=? AND status='running'",ticket.id)) return;
+    if(!current||current.status!==ticket.status||activeTicketRun(ticket.id)) return;
     const config=roleSettings(current,role); const snapshot=effective(current,role);
     if(role==='implement'&&current.flag==='repair') run('UPDATE tickets SET repair_count=repair_count+1 WHERE id=?',ticket.id);
     const origin=row('SELECT id,status,job_id,job_title,trigger_source FROM runs WHERE ticket_id=? AND job_id IS NOT NULL ORDER BY id LIMIT 1',ticket.id);
@@ -21,7 +22,8 @@ function reserve(ticket:any,role:Role): number | undefined {
       id=Number(run(`INSERT INTO runs(role,provider,model,snapshot,ticket_id,job_id,job_title,trigger_source,status,started_at)
         VALUES (?,?,?,?,?,?,?,?,'running',CURRENT_TIMESTAMP)`,...values,ticket.id,origin?.job_id??null,origin?.job_title??null,origin?.trigger_source??null).lastInsertRowid);
     }
-    if(role==='implement') update(ticket.id,'progress');
+    if(role==='implement') run("UPDATE tickets SET status='progress',flag='',wait_reason='',updated_at=CURRENT_TIMESTAMP WHERE id=?",ticket.id);
+    syncAssignee(ticket.id,{ role, agentId: snapshot.agent?.id });
     return id;
   });
 }
@@ -35,11 +37,15 @@ export function dispatchWorkers() {
       const candidates=rows('SELECT * FROM tickets WHERE status=? ORDER BY priority ASC, approved_at ASC, id ASC',status);
       for(const ticket of candidates) {
         if(!available) break;
+        if(activeTicketRun(ticket.id)) continue;
         if(ticket.flag&&!['dependency','repair','review_pending'].includes(ticket.flag)) continue;
         const role:Role=baseRole==='test'&&ticket.flag==='review_pending'?'review':baseRole;
         const missing=missingCapabilities(ticket,role);
         if(missing.length){update(ticket.id,status,'capability',`Assign an agent with: ${missing.join(', ')}`);continue;}
-        if(role==='implement'&&!requiredDone(ticket.id)) { update(ticket.id,status,'dependency','Waiting for dependencies'); continue; }
+        if(role==='implement'&&!requiredDone(ticket.id)) {
+          if(ticket.flag!=='dependency') update(ticket.id,status,'dependency','Waiting for dependencies');
+          continue;
+        }
         const projectLimit=Number(parse<any>(project(ticket).definition,{}).workerLimit||2);
         if(role==='implement'&&Number(row("SELECT COUNT(*) AS n FROM runs r JOIN tickets t ON t.id=r.ticket_id WHERE r.status='running' AND r.role='implement' AND t.project_id=?",ticket.project_id)?.n||0)>=projectLimit) continue;
         const { provider, model }=roleSettings(ticket,role);
@@ -47,7 +53,8 @@ export function dispatchWorkers() {
         const providerLimits=parse<any>(setting('providerLimits'),{});
         if(providerLimits[provider]&&Number(row("SELECT COUNT(*) AS n FROM runs WHERE status='running' AND provider=?",provider)?.n||0)>=Number(providerLimits[provider])) continue;
         if(role==='implement'&&ticket.flag==='dependency') update(ticket.id,status);
-        const id=reserve(ticket,role); if(id) { available--; void perform(id); }
+        const id=reserve(ticket,role);
+        if(id) { available--; publish('ticket',{ticketId:ticket.id}); void perform(id); }
       }
     }
 }

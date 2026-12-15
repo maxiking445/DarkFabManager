@@ -22,7 +22,7 @@ function ticketCount(count: number) {
 }
 
 export function TicketBoard<T extends BoardTicket>({ tickets, onOpenTicket, renderCard, moveTicket, moveSelected, refresh }: Props<T>) {
-  const [selected, setSelected] = useState<number[]>([]);
+  const [selection, setSelected] = useState<number[]>([]);
   const [drag, setDrag] = useState<Move | null>(null);
   const dragMove = useRef<Move | null>(null);
   const [target, setTarget] = useState<string | null>(null);
@@ -33,9 +33,10 @@ export function TicketBoard<T extends BoardTicket>({ tickets, onOpenTicket, rend
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const statuses = new Map(tickets.map(ticket => [ticket.id, ticket.status]));
+  const selected = selection.filter(id => statuses.has(id));
   const selectedIds = new Set(selected);
   const draggedIds = new Set(drag?.ids);
-  const statuses = new Map(tickets.map(ticket => [ticket.id, ticket.status]));
   const dragCount = drag ? drag.ids.length - countAtDestination(drag, target) : 0;
 
   useLayoutEffect(() => {

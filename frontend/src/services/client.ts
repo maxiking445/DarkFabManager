@@ -25,6 +25,7 @@ type Body<K extends keyof Schemas> = Schemas[K];
 export const api = {
   // system
   state: () => unwrap(client.GET('/api/state')),
+  saveProfile: (body: Body<'UserProfileInput'>) => unwrap(client.PUT('/api/profile', { body })),
   providers: () => unwrap(client.GET('/api/providers')),
 
   // projects
@@ -38,6 +39,8 @@ export const api = {
 
   // tickets
   ticket: (id: number) => unwrap(client.GET('/api/tickets/{id}', { params: { path: { id } } })),
+  setAssignee: (id: number, body: Body<'AssigneeInput'>) =>
+    unwrap(client.PUT('/api/tickets/{id}/assignee', { params: { path: { id } }, body })),
   createTicket: (body: Body<'TicketInput'>) => unwrap(client.POST('/api/tickets', { body })),
   updateTicket: (id: number, body: Body<'TicketInput'>) => unwrap(client.PUT('/api/tickets/{id}', { params: { path: { id } }, body })),
   deleteTicket: (id: number) => unwrap(client.DELETE('/api/tickets/{id}', { params: { path: { id } } })),

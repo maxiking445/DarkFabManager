@@ -12,7 +12,7 @@ test('ticket details preserve the board and attention list', async t => {
   const page = await browser.newPage({viewport:{width:375,height:660}});
   page.setDefaultTimeout(4000);
   const tickets = Array.from({length:20},(_,i)=>({
-    id:i+1, project_id:1, title:'Example '+i, status:'done', flag:'blocked',
+    id:i+1, project_id:1, title:'Example '+i, status:'draft', flag:'blocked', needs_attention:true,
     description:'Long text '.repeat(400), priority:2, ticket_type:'feature'
   }));
   tickets.splice(13,0,{...tickets[0],id:21,project_id:2,title:'Ticket from another project'});

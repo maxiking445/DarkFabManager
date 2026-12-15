@@ -23,11 +23,8 @@ export const PROVIDERS = ['codex', 'claude', 'ollama'];
 /** Ticket flags the user can clear with "Retry / resume". */
 export const RESUMABLE_FLAGS = [
   'interrupted', 'cancelled', 'blocked', 'auth', 'quota', 'environment', 'model',
-  'approval_needed', 'capability', 'checks_failed', 'merge_wait', 'stale'
+  'approval_needed', 'capability', 'checks_failed', 'merge_wait', 'stale', 'pr_closed', 'prerequisite', 'failure'
 ];
-
-/** Flags that need a human decision (shown on "Needs attention"). Dependency and pending-check waits do not. */
-export const AUTOMATIC_FLAGS = ['dependency', 'checks_pending'];
 
 export const BOARD_COLUMNS: [status: string, title: string][] = [
   ['draft', 'Draft'], ['ready_check', 'Ready Check'], ['todo', 'Todo'],

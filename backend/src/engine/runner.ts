@@ -4,8 +4,9 @@ import { row, rows, run, json, parse } from '../db.ts';
 import { command, classify } from '../process.ts';
 import { refreshManagedBase } from '../repositories.ts';
 import { executeAgent, type Role, type AgentOutput } from '../agents.ts';
-import { assignedAgent, project, prompt } from './context.ts';
-import { comment, event, setting, update } from './events.ts';
+import { project, prompt } from './context.ts';
+import { comment, event, publish, setting, update } from './events.ts';
+import { finishAgentAssignment } from './assignees.ts';
 import { git, workspace } from './git.ts';
 import { createPr, merge, routeConflict } from './pull-requests.ts';
 import { clearCooldown, requeueAfterQuota } from './cooldown.ts';
@@ -79,7 +80,14 @@ export async function perform(id:number) {
       const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
       const checks=await structuredChecks(ticket,p,cwd,id,head,base);
       output.evidence.push(...checks.evidence);
-      if(checks.outcome!=='pass') { output.outcome=checks.outcome; output.summary=checks.outcome==='fail'?'Structured verification failed':'Structured verification is blocked'; }
+      if(checks.outcome!=='pass') {
+        output.outcome=checks.outcome;
+        output.summary=checks.outcome==='fail'?'Structured verification failed':'Structured verification is blocked';
+        if(checks.blocked) {
+          output.errorType=checks.blocked.category;
+          output.summary=checks.blocked.reason;
+        }
+      }
     }
     event(id,'result',output.summary);
     if(output.errorType!=='quota'&&classify(output.summary)!=='quota') { run("UPDATE tickets SET retry_count=0,retry_at='' WHERE id=?",ticket.id); clearCooldown(record.provider,record.model); }
@@ -91,19 +99,29 @@ export async function perform(id:number) {
     event(id,'error',message);
     if(category==='quota') { requeueAfterQuota(id,ticket,role,message); return; }
     update(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
-  } finally { controllers.delete(id); void tick(); }
+  } finally { controllers.delete(id); publish('ticket',{ticketId:ticket.id}); void tick(); }
 }
 export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,cwd:string) {
   const latest=row('SELECT * FROM tickets WHERE id=?',ticket.id)!;
-  if(out.conflicts.length) { comment(ticket.id,'Agent',`Conflict: ${out.conflicts.join('\n')}`); update(ticket.id,'draft','conflict','Decision required'); return; }
+  const { agent }=parse<any>(row('SELECT snapshot FROM runs WHERE id=?',id)?.snapshot||'{}',{});
+  const labels: Record<string,string> = { clarify: 'Clarification', implement: 'Implementation', test: 'Test', review: 'Review' };
+  const author=agent?.name ? `${agent.name} (${role})` : `${labels[role] ?? role} agent`;
+  if(out.conflicts.length) { comment(ticket.id,author,`Conflict: ${out.conflicts.join('\n')}`); update(ticket.id,'draft','conflict','Decision required'); return; }
+  if(out.questions.length || (role==='clarify' && out.outcome==='fail')) {
+    comment(ticket.id,author,[out.summary,...out.questions.map(question=>`- ${question}`)].join('\n'));
+    if(role==='clarify') update(ticket.id,'draft','question','Answer questions and run Ready Check again');
+    else update(ticket.id,role==='implement'?'progress':'test','question','Answer questions, then resume the ticket');
+    return;
+  }
   if(role==='clarify') {
-    if(out.outcome==='pass'&&!out.questions.length) { update(ticket.id,'todo'); return; }
-    if(out.questions.length||out.outcome==='fail') { comment(ticket.id,'Clarification agent',`${out.summary}\n${out.questions.map(q=>`- ${q}`).join('\n')}`); update(ticket.id,'draft','question','Answer questions and run Ready Check again'); return; }
-    update(ticket.id,'ready_check',out.errorType||'blocked',out.summary); return;
+    if(out.outcome==='pass') { finishAgentAssignment(ticket.id,role); update(ticket.id,'todo'); return; }
+    const reason=out.errorType||classify(out.summary);
+    if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; }
+    update(ticket.id,'ready_check',reason==='failure'?'blocked':reason,out.summary); return;
   }
   if(out.outcome==='blocked') { const reason=out.errorType||classify(out.summary); if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; } update(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
   if(role==='implement') {
-    if(out.outcome==='fail') { comment(ticket.id,'Implementation agent',out.summary); update(ticket.id,'draft','needs_human','Implementation could not complete'); return; }
+    if(out.outcome==='fail') { comment(ticket.id,author,out.summary); update(ticket.id,'draft','needs_human','Implementation could not complete'); return; }
     const ticketPath=`.darkfab/tickets/DF-${ticket.id}.json`;
     const currentChanges=(await git(['status','--porcelain','--untracked-files=all'],cwd)).split('\n').filter(Boolean).map(line=>line.slice(3));
     const branchChanges=(await git(['diff','--name-only',`${p.target_branch}...HEAD`],cwd)).split('\n').filter(Boolean);
@@ -118,22 +136,24 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
     const staged=await command('git',['diff','--cached','--quiet'],cwd);
     if(staged.code>1)throw Error(`git diff: ${staged.stderr||staged.stdout}`);
     if(staged.code===1) {
-      const agent=assignedAgent(latest,'implement');
       const author='DarkFab Agent';
       const title=String(ticket.title).replace(/[\r\n]/g,' ');
       await git(['-c',`user.name=${author}`,'-c','user.email=agent@darkfab.local','commit','-m',`${ticket.ticket_type==='bugfix'?'fix':'feat'}: DF-${ticket.id} ${title} (${author})`],cwd);
     }
     if(!latest.pr_number) await createPr(latest,p,cwd); else await git(['push','origin',latest.branch],cwd);
+    finishAgentAssignment(ticket.id,role);
     update(ticket.id,'test'); return;
   }
   const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
   run('UPDATE runs SET head_sha=?,base_sha=? WHERE id=?',head,base,id);
   run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,id,role==='review'?'review':'agent',out.outcome,out.evidence.join('\n')||out.summary,head,base);
   if(out.outcome==='fail') {
+    finishAgentAssignment(ticket.id,role);
     if(role==='review') run("DELETE FROM checks WHERE ticket_id=? AND kind='review'",ticket.id);
-    comment(ticket.id,role==='review'?'Review agent':'Test agent',`${out.summary}\n${out.evidence.join('\n')}`);
+    comment(ticket.id,author,`${out.summary}\n${out.evidence.join('\n')}`);
     update(ticket.id,latest.repair_count>=3?'draft':'todo',latest.repair_count>=3?'needs_human':'repair',latest.repair_count>=3?'Three repair rounds failed':'Repair requested'); return;
   }
+  finishAgentAssignment(ticket.id,role);
   if(latest.revision!==latest.approved_revision) { update(ticket.id,'draft','stale','Requirements changed during work'); return; }
   const reviewers=parse<number[]>(latest.review_agents||'[]',[]);
   if(role==='test'&&(parse<any>(p.definition,{}).codeReview||reviewers.length)) { update(ticket.id,'test','review_pending',reviewers.length?'Waiting for review agents':'Waiting for code review'); return; }
@@ -149,6 +169,8 @@ export function recover() {
   for(const item of orphaned) {
     run("UPDATE runs SET status='interrupted',ended_at=CURRENT_TIMESTAMP WHERE id=?",item.id);
     const ticket=row('SELECT * FROM tickets WHERE id=?',item.ticket_id);
-    if(ticket) update(ticket.id,ticket.status==='progress'?'todo':ticket.status);
+    if(ticket?.status==='progress' && !ticket.flag && item.role==='implement') {
+      update(ticket.id,'todo');
+    }
   }
 }

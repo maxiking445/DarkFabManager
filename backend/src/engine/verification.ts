@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { rows, run, parse } from '../db.ts';
-import { command } from '../process.ts';
+import { classify, command } from '../process.ts';
 import { project } from './context.ts';
 import { update } from './events.ts';
 import { git, gh } from './git.ts';
@@ -22,12 +22,18 @@ export async function checks(ticket:any,p:any,cwd:string,head:string,base:string
 export async function structuredChecks(ticket:any,p:any,cwd:string,runId:number,head:string,base:string) {
   const definition=parse<any>(p.definition,{}), config=parse<any>(ticket.check_config,{});
   const evidence:string[]=[]; let outcome:'pass'|'fail'|'blocked'='pass';
+  let blocked: { category: ReturnType<typeof classify>; reason: string } | undefined;
+  const recordBlocked = (reason: string, category = classify(reason)) => {
+    if (!blocked || category === 'prerequisite') blocked = { category, reason };
+  };
   const testCommand=config.testCommand||definition.testCommand;
   if(testCommand) {
-    try { const result=await command('sh',['-lc',String(testCommand)],cwd,10*60*1000); const status=result.code===0?'pass':'fail';
+    try { const result=await command('sh',['-lc',String(testCommand)],cwd,10*60*1000);
+      const status=result.code===0?'pass':result.code===127?'blocked':'fail';
       const report=`Command: ${testCommand}\nExit: ${result.code}\n${(result.stdout+'\n'+result.stderr).slice(-6000)}`;
       run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,runId,'command',status,report,head,base); evidence.push(report); if(status==='fail') outcome='fail';
-    } catch(e) { const report=String(e); run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,runId,'command','blocked',report,head,base); evidence.push(report); outcome='blocked'; }
+      if(status==='blocked') recordBlocked(result.stderr.trim() || 'The configured test command needs a missing executable', 'prerequisite');
+    } catch(e) { const report=String(e); run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,runId,'command','blocked',report,head,base); evidence.push(report); recordBlocked(report); }
   }
   for(const item of Array.isArray(config.http)?config.http:[]) {
     let status:'pass'|'fail'|'blocked'='blocked',report='';
@@ -36,10 +42,16 @@ export async function structuredChecks(ticket:any,p:any,cwd:string,runId:number,
       if(item.credentialEnv&&!token) throw Error(`Missing credential environment variable ${item.credentialEnv}`);
       const response=await fetch(item.url,{method:item.method||'GET',headers:token?{Authorization:`Bearer ${token}`}:{},signal:AbortSignal.timeout(15000)});
       status=response.status===Number(item.expectedStatus||200)?'pass':'fail'; report=`${item.method||'GET'} ${item.url}: HTTP ${response.status}; expected ${item.expectedStatus||200}`;
-    } catch(e) { report=`${item.method||'GET'} ${item.url}: ${String(e)}`; }
+    } catch(e) {
+      const reason=String(e);
+      const category=classify(reason);
+      report=`${item.method||'GET'} ${item.url}: ${reason}`;
+      recordBlocked(report, /fetch failed/i.test(reason) ? 'environment' : category);
+    }
     run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,runId,'http',status,report,head,base); evidence.push(report);
-    if(status==='fail') outcome='fail'; else if(status==='blocked'&&outcome==='pass') outcome='blocked';
+    if(status==='fail') outcome='fail';
   }
+  if (blocked && (outcome === 'pass' || blocked.category === 'prerequisite')) return { outcome: 'blocked' as const, evidence, blocked };
   return {outcome,evidence};
 }
 export async function pollChecks() {
@@ -51,6 +63,11 @@ export async function pollChecks() {
         else update(ticket.id,'test','merge_wait','Review passed. Manual merge required by project policy.');
       }
       if(state==='fail') update(ticket.id,'test','checks_failed','Required GitHub checks failed or are missing');
-    } catch(e) { update(ticket.id,'test','environment',String(e)); }
+    } catch(e) {
+      const error = String(e);
+      const category = classify(error);
+      if (category === 'environment' || category === 'quota') continue;
+      update(ticket.id,'test',category === 'failure' ? 'blocked' : category,error);
+    }
   }
 }

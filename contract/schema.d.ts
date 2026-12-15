@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create or update the shared human profile */
+        put: operations["saveProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -457,6 +474,25 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["unlinkTicket"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/assignee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the assignee and select an agent for the next run of the chosen role */
+        put: operations["setAssignee"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -914,6 +950,40 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        UserProfile: {
+            name: string;
+            /** @description Raster image data URL or an empty string */
+            avatar: string;
+        };
+        UserProfileInput: {
+            name: string;
+            /** @description Raster image data URL or an empty string to remove the image. Omit to keep the current image. */
+            avatar?: string;
+        };
+        Assignee: {
+            /** @enum {string} */
+            kind: "unassigned" | "human" | "agent";
+            agent_id: number | null;
+            /** @description Role of the agent or the role used for fallback execution */
+            role: string | null;
+        };
+        AssigneeInput: {
+            /** @constant */
+            kind: "unassigned";
+        } | {
+            /** @constant */
+            kind: "human";
+        } | {
+            /** @constant */
+            kind: "agent";
+            agent_id: number;
+            role?: string;
+        };
+        AssignmentActivity: {
+            id: number;
+            description: string;
+            created_at: string;
+        };
         Error: {
             error: string;
         };
@@ -1016,6 +1086,9 @@ export interface components {
             agent_assignments: {
                 [key: string]: number;
             };
+            assignee: components["schemas"]["Assignee"];
+            needs_attention: boolean;
+            assignment_locked: boolean;
             review_agents: number[];
             required_capabilities: {
                 [key: string]: string[];
@@ -1050,6 +1123,7 @@ export interface components {
             dependencies: number[];
             links: components["schemas"]["TicketLink"][];
             comments: components["schemas"]["Comment"][];
+            assignment_activity: components["schemas"]["AssignmentActivity"][];
             runs: components["schemas"]["Run"][];
             checks: components["schemas"]["Check"][];
         };
@@ -1312,6 +1386,7 @@ export interface components {
             "role:ux"?: components["schemas"]["ModelChoice"];
         };
         State: {
+            profile: components["schemas"]["UserProfile"] | null;
             projects: components["schemas"]["Project"][];
             tickets: components["schemas"]["Ticket"][];
             settings: components["schemas"]["Settings"];
@@ -1493,6 +1568,31 @@ export interface operations {
                     "application/json": components["schemas"]["Providers"];
                 };
             };
+        };
+    };
+    saveProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserProfileInput"];
+            };
+        };
+        responses: {
+            /** @description Saved profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserProfile"];
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
     streamEvents: {
@@ -1950,7 +2050,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Ticket with its comments, runs and checks */
+            /** @description Ticket with its comments, assignment history, runs and checks */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1980,6 +2080,7 @@ export interface operations {
             200: components["responses"]["Ok"];
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     deleteTicket: {
@@ -2079,6 +2180,27 @@ export interface operations {
         responses: {
             200: components["responses"]["Ok"];
             404: components["responses"]["Error"];
+        };
+    };
+    setAssignee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssigneeInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     addTicketComment: {

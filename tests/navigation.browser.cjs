@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
 const origin = 'http://localhost';
 const workspace = origin + '/';
 const project = { id: 2, name: 'Example Workspace' };
-const ticket = { id: 9, project_id: project.id, title: 'Linked ticket', status: 'draft', flag: 'paused', priority: 2, revision: 1 };
+const ticket = { id: 9, project_id: project.id, title: 'Linked ticket', status: 'draft', flag: 'paused', needs_attention: true, priority: 2, revision: 1 };
 const run = { id: 13, ticket_id: ticket.id, status: 'done', role: 'implement', provider: 'codex', model: 'example' };
 const state = {
   projects: [{ id: 1, name: 'Default Workspace' }, project],
