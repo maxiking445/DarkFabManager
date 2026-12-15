@@ -1,0 +1,28 @@
+import type { AgentDraft } from '../../services/types.ts';
+import { roleNames } from '../agents/RoleSelector.tsx';
+
+type Profile = Pick<AgentDraft, 'name' | 'roles' | 'provider' | 'model' | 'capabilities'>;
+
+/** One worker profile; a profile with missing required fields is flagged as broken. */
+export function AgentTile({ agent, catalog, glyph, onEdit }: {
+  agent: Profile;
+  catalog: Parameters<typeof roleNames>[0];
+  glyph: string;
+  onEdit: () => void;
+}) {
+  const missing = [
+    !agent.name?.trim() && 'name',
+    !agent.roles.length && 'role',
+    !agent.provider?.trim() && 'provider',
+    !agent.model?.trim() && 'model',
+  ].filter(Boolean);
+  const warning = missing.length ? 'Broken agent. Missing ' + missing.join(', ') : '';
+  return <button className={'provider agent-tile' + (warning ? ' invalid' : '')}
+    title={warning || undefined} onClick={onEdit}>
+    <span className="profile-glyph">{glyph}</span>
+    <strong>{agent.name || 'Unnamed agent'}</strong>
+    {warning && <span className="agent-warning"><span aria-hidden="true">⚠︎</span> {warning}</span>}
+    <small>{roleNames(catalog, agent.roles)} · {agent.provider || 'Provider missing'} {agent.model || 'Model missing'}</small>
+    <small>{agent.capabilities || 'General worker'}</small>
+  </button>;
+}

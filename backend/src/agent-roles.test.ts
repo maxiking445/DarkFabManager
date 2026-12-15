@@ -20,6 +20,18 @@ test('agent roles follow the catalog and survive edits including clearing all ro
   assert.equal(created.statusCode, 201);
   const { id } = created.json();
   const state = async () => (await app.inject('/api/state')).json();
+  const draft = { name: 'Unassigned', provider: 'codex', model: 'GPT-6 Astra', roles: [], permissions: {}, enabled: true };
+  const result = await app.inject({ method: 'POST', url: '/api/agents', payload: draft });
+  assert.equal(result.statusCode, 201);
+  const unassigned = (await state()).agents.find((agent: any) => agent.id === result.json().id);
+  assert.deepEqual(unassigned.roles, []);
+  assert.equal(unassigned.role, '');
+  const assigned = await app.inject({
+    method: 'PUT', url: '/api/agents/' + unassigned.id, payload: { ...draft, roles: ['test'] }
+  });
+  assert.equal(assigned.statusCode, 200);
+  const updated = (await state()).agents.find((agent: any) => agent.id === unassigned.id);
+  assert.deepEqual(updated.roles, ['test']);
   const reload = async () => (await state()).agents.find((agent: any) => agent.id === id);
   assert.deepEqual((await reload()).roles, ['implement', 'test']);
 

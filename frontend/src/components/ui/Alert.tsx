@@ -8,5 +8,5 @@ type Props = {
 };
 
 export function Alert({ kind, children, onDismiss }: Props) {
-  return <div className={'alert ' + kind} onClick={onDismiss}>{children}{onDismiss && <> <span>×</span></>}</div>;
+  return <div className={'alert ' + kind} role={kind === 'error' ? 'alert' : kind === 'success' ? 'status' : undefined} onClick={onDismiss}>{children}{onDismiss && <> <span>×</span></>}</div>;
 }

@@ -10,3 +10,5 @@
 .agent-tile{position:relative;align-items:flex-start;text-align:left;transition:.15s}
 .agent-tile.invalid{border-color:#b94f60;background:#321f28}
 .agent-tile.invalid:before{content:'Needs setup';position:absolute;right:12px;bottom:12px;color:#ff9da8;font-size:10px;font-weight:700}
+.agent-tile.invalid:hover,.agent-tile.invalid:focus-visible{border-color:#ff6578;background:#48242e}
+.agent-warning{color:#ff7889;font-weight:700}
