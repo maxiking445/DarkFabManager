@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { existsSync, readFileSync, mkdirSync, writeFileSync, appendFileSync, readdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
-import { row, rows, run, json, parse, transaction, defaults, importProjectTickets } from './db.ts';
+import { row, rows, run, json, parse, transaction, defaults, importProjectTickets, moveTicket } from './db.ts';
 import { availability } from './agents.ts';
 import { triggerJob, tick, recover, cancel, listeners, preview } from './engine.ts';
 import { command } from './process.ts';
@@ -10,6 +10,7 @@ import { ensureManagedClone, managedRepoPath } from './repositories.ts';
 import { setupMcp } from './mcp-setup.ts';
 import { startLogin, loginStatus } from './auth.ts';
 import { z } from 'zod';
+import { manualMoveError, type BulkMoveResult } from '../shared/ticket-status.ts';
 
 const app=Fastify({logger:process.env.NODE_ENV!=='test',bodyLimit:1024*1024});
 await app.register(cors,{origin:false});
@@ -138,7 +139,63 @@ app.post('/api/tickets/:id/comments',async(req:any,reply)=>{
   const id=params(req),b=body(req); if(!ticket(id)||!b.body?.trim()) return bad(reply,'Ticket and comment required');
   run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)',id,'User',b.body.trim()); return reply.code(201).send({ok:true});
 });
-app.post('/api/tickets/:id/move',async(req:any,reply)=>{const id=params(req),t=ticket(id),status=String(body(req).status||'');if(!t||!['draft','ready_check','todo','progress','test','done'].includes(status))return bad(reply,'Invalid ticket move');if(status==='done')return bad(reply,'Done is controlled by verification and merge');const commentText=String(body(req).comment||'').trim();if(status==='ready_check')run("UPDATE tickets SET status='ready_check',flag='',wait_reason='',approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?",id);else run('UPDATE tickets SET status=?,flag=?,wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',status,'',status==='todo'&&t.status==='done'?'Returned to Todo':'',id);if(commentText)run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)',id,'User',commentText);void tick();return {ok:true};});
+app.post('/api/tickets/:id/move', async (req, reply) => {
+  const t = ticket(params(req));
+  const status = String(body(req).status || '');
+  if (!t) return bad(reply, 'Invalid ticket move');
+  const reason = manualMoveError(status);
+  if (reason) return bad(reply, reason);
+  moveTicket({ id: t.id, status: t.status }, status, String(body(req).comment || '').trim());
+  void tick();
+  return { ok: true };
+});
+
+const bulkMoveSchema = z.object({
+  ids: z.array(z.number().int().positive()).nonempty(),
+  status: z.string(),
+  comment: z.string().optional(),
+});
+app.post('/api/projects/:id/tickets/move', async (req, reply) => {
+  const projectId = params(req);
+  if (!row('SELECT 1 FROM projects WHERE id=?', projectId)) return bad(reply, 'Project not found', 404);
+  const parsed = bulkMoveSchema.safeParse(req.body);
+  if (!parsed.success) return bad(reply, 'Invalid ticket move');
+  const { ids, status, comment } = parsed.data;
+  const result: BulkMoveResult = { moved: [], unchanged: [], failed: [] };
+  const destinationError = manualMoveError(status);
+  const candidates: { id: number; status: string }[] = [];
+  for (const id of new Set(ids)) {
+    const t = ticket(id);
+    if (t?.project_id !== projectId) {
+      result.failed.push({ id, reason: 'Ticket is unavailable on this board' });
+    } else if (destinationError) {
+      result.failed.push({ id, reason: destinationError });
+    } else {
+      candidates.push({ id, status: t.status });
+    }
+  }
+  if (result.failed.length) return result;
+
+  const commentText = comment?.trim() ?? '';
+  for (const candidate of candidates) {
+    const { id } = candidate;
+    if (candidate.status === status) {
+      result.unchanged.push(id);
+      continue;
+    }
+    try {
+      moveTicket(candidate, status, commentText);
+      result.moved.push(id);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const reason = code ? `Could not save the move (${code})` : 'Could not save the move';
+      req.log.error({ err: error, ticketId: id }, 'Ticket move failed');
+      result.failed.push({ id, reason });
+    }
+  }
+  if (result.moved.length) void tick();
+  return result;
+});
 app.delete('/api/tickets/:id',async(req:any,reply)=>{const id=params(req),t=ticket(id);if(!t)return bad(reply,'Ticket not found',404);if(row("SELECT 1 FROM runs WHERE ticket_id=? AND status='running'",id))return bad(reply,'Cannot delete a running ticket');transaction(()=>{run('DELETE FROM comments WHERE ticket_id=?',id);run('DELETE FROM dependencies WHERE ticket_id=? OR depends_on=?',id,id);run('DELETE FROM checks WHERE ticket_id=?',id);run('DELETE FROM runs WHERE ticket_id=?',id);run('DELETE FROM tickets WHERE id=?',id)});return {ok:true};
 });
 app.post('/api/tickets/:id/approve',async(req:any,reply)=>{
