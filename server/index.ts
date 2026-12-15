@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { existsSync, readFileSync, mkdirSync, writeFileSync, appendFileSync, readdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
-import { row, rows, run, json, parse, transaction, defaults, importProjectTickets } from './db.ts';
+import { row, rows, run, json, parse, transaction, importProjectTickets } from './db.ts';
 import { availability } from './agents.ts';
 import { triggerJob, tick, recover, cancel, listeners, preview } from './engine.ts';
 import { command } from './process.ts';
@@ -10,6 +10,11 @@ import { ensureManagedClone, managedRepoPath } from './repositories.ts';
 import { setupMcp } from './mcp-setup.ts';
 import { startLogin, loginStatus } from './auth.ts';
 import { z } from 'zod';
+import {
+  createAgent, createRole, deleteAgent, deleteRole, listAgents, parseProfile, profileId, ProfileError,
+  resetRoleInstructions, roleKey, updateAgent, updateRole, updateRoleInstructions,
+} from './profiles.ts';
+import { profileToolDefinitions, profileTools } from './profile-tools.ts';
 
 const app=Fastify({logger:process.env.NODE_ENV!=='test',bodyLimit:1024*1024});
 await app.register(cors,{origin:false});
@@ -23,7 +28,7 @@ function isManagedProject(path:string,repo:string) { return !!repo&&resolve(path
 const projectSchema=z.object({name:z.string().trim().min(1),repo_path:z.string().optional(),github_repo:z.string().optional(),target_branch:z.string().optional(),definition:z.record(z.string(),z.unknown()).optional()});
 const ticketSchema=z.object({project_id:z.number().int().positive().optional(),title:z.string().trim().min(1),description:z.string().optional(),acceptance:z.string().optional(),instructions:z.string().optional(),test_instructions:z.string().optional(),ticket_type:z.enum(['story','bugfix','feature']).optional(),desired_behavior:z.string().trim().min(1),unacceptable_behavior:z.string().trim().min(1),agent_assignments:z.record(z.string(),z.number().int().nonnegative()).optional(),review_agents:z.array(z.number().int().positive()).optional(),required_capabilities:z.record(z.string(),z.array(z.string().trim().min(1))).optional(),priority:z.number().int().min(1).max(4).optional(),role_models:z.record(z.string(),z.unknown()).optional(),check_config:z.record(z.string(),z.unknown()).optional()});
 app.get('/api/health',async()=>({ok:true}));
-app.get('/api/state',async(req:any)=>({projects:rows('SELECT * FROM projects ORDER BY id DESC').map(p=>({...p,definition:parse(p.definition,{})})),tickets:rows('SELECT * FROM tickets ORDER BY priority,id').map(t=>({...t,role_models:parse(t.role_models,{}),agent_assignments:parse(t.agent_assignments,{}),review_agents:parse(t.review_agents,'[]'),required_capabilities:parse(t.required_capabilities,{})})),settings:settings(),roles:rows('SELECT * FROM role_profiles'),roleCatalog:rows('SELECT * FROM role_catalog ORDER BY key'),agents:rows('SELECT * FROM agent_profiles ORDER BY id').map(a=>normalizedAgent({...a,roles:parse(a.roles||'[]',[]),enabled:Boolean(a.enabled),permissions:parse(a.permissions,{})})),jobs:rows('SELECT * FROM scheduled_jobs ORDER BY id'),runs:rows('SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE id=? ORDER BY id DESC',Number(req.query.run)||0).map(r=>({...r,snapshot:parse(r.snapshot,{}),result:parse(r.result,{})}))}));
+app.get('/api/state',async(req:any)=>({projects:rows('SELECT * FROM projects ORDER BY id DESC').map(p=>({...p,definition:parse(p.definition,{})})),tickets:rows('SELECT * FROM tickets ORDER BY priority,id').map(t=>({...t,role_models:parse(t.role_models,{}),agent_assignments:parse(t.agent_assignments,{}),review_agents:parse(t.review_agents,'[]'),required_capabilities:parse(t.required_capabilities,{})})),settings:settings(),roles:rows('SELECT * FROM role_profiles'),roleCatalog:rows('SELECT * FROM role_catalog ORDER BY key'),agents:listAgents(),jobs:rows('SELECT * FROM scheduled_jobs ORDER BY id'),runs:rows('SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE id=? ORDER BY id DESC',Number(req.query.run)||0).map(r=>({...r,snapshot:parse(r.snapshot,{}),result:parse(r.result,{})}))}));
 app.get('/api/providers',async()=>availability());
 app.get('/api/github/repos',async(_req:any,reply)=>{try{const result=await command('gh',['repo','list','--limit','200','--json','nameWithOwner,isPrivate,description'],process.cwd(),30000);if(result.code)return bad(reply,result.stderr||'GitHub login required',401);return JSON.parse(result.stdout).map((x:any)=>({...x,localPath:managedRepoPath(x.nameWithOwner)}));}catch(e){return bad(reply,String(e),401)}});
 app.post('/api/github/clone',async(req:any,reply)=>{try{const repo=String(body(req).repo||'');return {path:await ensureManagedClone(repo),repo}}catch(e){return bad(reply,String(e),502)}});
@@ -157,10 +162,20 @@ app.get('/api/runs/:id',async(req:any,reply)=>
   row('SELECT id,ticket_id,role,provider,model,status FROM runs WHERE id=?',params(req)) ?? bad(reply,'Run unavailable',404));
 app.get('/api/runs/:id/events',async(req:any)=>rows('SELECT * FROM events WHERE run_id=? ORDER BY id',params(req)));
 app.post('/api/runs/:id/cancel',async(req:any,reply)=>cancel(params(req))?{ok:true}:bad(reply,'Run is not active',404));
-const agentSchema=z.object({name:z.string().trim().min(1).max(80),role:z.string().trim().max(40).optional(),roles:z.array(z.string().trim().min(1).max(40)).default([]),provider:z.enum(['','codex','claude','ollama']),model:z.string().max(100).default(''),avatar:z.enum(['fox','owl','wolf','cat','bear','rabbit','otter','raven']).default('fox'),instructions:z.string().default(''),capabilities:z.string().default(''),permissions:z.record(z.string(),z.unknown()).optional(),enabled:z.union([z.boolean(),z.number()]).default(true),thinking_level:z.enum(['low','medium','high','xhigh']).default('medium')});
-function normalizedAgent(value:any){const roles=[...new Set([...(value.roles||[]),...(value.role?[value.role]:[])])];return {...value,role:roles[0]||'',roles};}
-app.post('/api/agents',async(req:any,reply)=>{const parsed=agentSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid agent profile');const a=normalizedAgent(parsed.data);const id=run('INSERT INTO agent_profiles(name,role,provider,model,avatar,instructions,capabilities,permissions,roles,enabled,thinking_level) VALUES (?,?,?,?,?,?,?,?,?,?,?)',a.name,a.role,a.provider,a.model,a.avatar,a.instructions,a.capabilities,json(a.permissions||{}),json(a.roles),a.enabled===false||a.enabled===0?0:1,a.thinking_level).lastInsertRowid;return reply.code(201).send({id:Number(id)});});
-app.put('/api/agents/:id',async(req:any,reply)=>{const parsed=agentSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid agent profile');if(!row('SELECT 1 FROM agent_profiles WHERE id=?',params(req)))return bad(reply,'Agent not found',404);const a=normalizedAgent(parsed.data);run('UPDATE agent_profiles SET name=?,role=?,provider=?,model=?,avatar=?,instructions=?,capabilities=?,permissions=?,roles=?,enabled=?,thinking_level=? WHERE id=?',a.name,a.role,a.provider,a.model,a.avatar,a.instructions,a.capabilities,json(a.permissions||{}),json(a.roles),a.enabled===false||a.enabled===0?0:1,a.thinking_level,params(req));return {ok:true};});
+function profileResponse<T>(reply: any, operation: () => T, status = 200) {
+  try {
+    return reply.code(status).send(operation());
+  } catch (error) {
+    if (error instanceof ProfileError) return bad(reply, error.message, error.status);
+    throw error;
+  }
+}
+app.post('/api/agents', async (req, reply) => profileResponse(reply, () => createAgent(body(req)), 201));
+app.put('/api/agents/:id', async (req, reply) => profileResponse(reply, () => {
+  updateAgent(parseProfile(profileId, params(req)), body(req));
+  return { ok: true };
+}));
+app.delete('/api/agents/:id', async (req, reply) => profileResponse(reply, () => deleteAgent(parseProfile(profileId, params(req)))));
 app.post('/api/mcp/setup',async(req:any,reply)=>{const provider=body(req).provider;if(!['codex','claude'].includes(provider))return bad(reply,'Unsupported provider');return setupMcp(provider);});
 const jobSchema=z.object({project_id:z.number().int().positive().nullable().optional(),agent_id:z.number().int().positive().nullable().optional(),scope:z.enum(['project','global']).default('project'),title:z.string().trim().min(1),instructions:z.string().trim().min(1),utc_time:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),timezone:z.string().default('UTC').refine(value=>{try{new Intl.DateTimeFormat('en-US',{timeZone:value});return true}catch{return false}}),enabled:z.union([z.boolean(),z.number()]).optional()});
 app.post('/api/jobs/:id/run',async(req:any,reply)=>{
@@ -171,10 +186,74 @@ app.post('/api/jobs/:id/run',async(req:any,reply)=>{
 app.post('/api/jobs',async(req:any,reply)=>{const parsed=jobSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid schedule');const j=parsed.data;if(j.scope==='project'&&!j.project_id)return bad(reply,'Project required for project scope');if(j.project_id&&!row('SELECT 1 FROM projects WHERE id=?',j.project_id)||j.agent_id&&!row('SELECT 1 FROM agent_profiles WHERE id=?',j.agent_id))return bad(reply,'Project or agent not found');const id=run('INSERT INTO scheduled_jobs(project_id,agent_id,title,instructions,utc_time,timezone,enabled,scope) VALUES (?,?,?,?,?,?,?,?)',j.project_id??null,j.agent_id??null,j.title,j.instructions,j.utc_time,j.timezone,j.enabled===false||j.enabled===0?0:1,j.scope);return reply.code(201).send({id:Number(id.lastInsertRowid)});});
 app.put('/api/jobs/:id',async(req:any,reply)=>{const parsed=jobSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid schedule');const j=parsed.data;if(!row('SELECT 1 FROM scheduled_jobs WHERE id=?',params(req)))return bad(reply,'Schedule not found',404);run('UPDATE scheduled_jobs SET project_id=?,agent_id=?,title=?,instructions=?,utc_time=?,timezone=?,enabled=?,scope=? WHERE id=?',j.project_id??null,j.agent_id??null,j.title,j.instructions,j.utc_time,j.timezone,j.enabled===false||j.enabled===0?0:1,j.scope,params(req));return {ok:true};});
 app.get('/mcp',async()=>({name:'DarkFab Manager',version:'1.0',transport:'streamable-http',message:'Use POST /mcp for JSON-RPC tools'}));
-app.post('/mcp',async(req:any,reply)=>{const message=body(req),id=message.id??null;const result=(value:any)=>reply.send({jsonrpc:'2.0',id,result:value});try{if(message.method==='initialize')return result({protocolVersion:'2025-03-26',serverInfo:{name:'DarkFab Manager',version:'1.0'},capabilities:{tools:{}}});if(message.method==='notifications/initialized')return reply.code(204).send();if(message.method==='tools/list')return result({tools:[{name:'list_projects',description:'List DarkFab projects',inputSchema:{type:'object',properties:{}}},{name:'list_tickets',description:'List tickets, optionally by project',inputSchema:{type:'object',properties:{project_id:{type:'number'}}}},{name:'create_ticket',description:'Create a draft ticket for an existing project',inputSchema:{type:'object',required:['project_id','title','desired_behavior','unacceptable_behavior'],properties:{project_id:{type:'number'},title:{type:'string'},description:{type:'string'},desired_behavior:{type:'string'},unacceptable_behavior:{type:'string'},acceptance:{type:'string'}}}},{name:'create_schedule',description:'Create a project or global scheduled runner job',inputSchema:{type:'object',required:['title','instructions','utc_time'],properties:{project_id:{type:'number'},scope:{type:'string',enum:['project','global']},title:{type:'string'},instructions:{type:'string'},utc_time:{type:'string'},timezone:{type:'string'}}}}]});if(message.method==='tools/call'){const name=message.params?.name,args=message.params?.arguments||{};if(name==='list_projects')return result({content:[{type:'text',text:JSON.stringify(rows('SELECT id,name,repo_path,github_repo,target_branch FROM projects'))}]});if(name==='list_tickets')return result({content:[{type:'text',text:JSON.stringify(args.project_id?rows('SELECT id,project_id,title,status,flag FROM tickets WHERE project_id=?',Number(args.project_id)):rows('SELECT id,project_id,title,status,flag FROM tickets'))}]});if(name==='create_ticket'){const parsed=ticketSchema.safeParse({...args,project_id:Number(args.project_id)});if(!parsed.success)throw Error('Invalid ticket fields');const t=parsed.data,id2=run('INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance) VALUES (?,?,?,?,?,?)',Number(t.project_id),t.title,t.description||'',t.desired_behavior,t.unacceptable_behavior,t.acceptance||'').lastInsertRowid;return result({content:[{type:'text',text:JSON.stringify({id:Number(id2),status:'draft'})}]});}if(name==='create_schedule'){const j=jobSchema.parse({...args,scope:args.scope||'global',project_id:args.project_id||null});const id2=run('INSERT INTO scheduled_jobs(project_id,title,instructions,utc_time,timezone,enabled,scope) VALUES (?,?,?,?,?,?,?)',j.project_id??null,j.title,j.instructions,j.utc_time,j.timezone,1,j.scope).lastInsertRowid;return result({content:[{type:'text',text:JSON.stringify({id:Number(id2)})}]});}throw Error('Unknown MCP tool');}throw Error('Unsupported MCP method');}catch(e){return reply.send({jsonrpc:'2.0',id,error:{code:-32603,message:String(e)}})}});
-app.post('/api/roles/catalog',async(req:any,reply)=>{const key=String(body(req).key||'').trim().toLowerCase().replace(/[^a-z0-9_-]+/g,'-');const name=String(body(req).name||'').trim();if(!key||!name)return bad(reply,'Role name required');run('INSERT OR REPLACE INTO role_catalog(key,name,icon) VALUES (?,?,?)',key,name,String(body(req).icon||'✦'));run('INSERT OR IGNORE INTO role_profiles(role,project_id,instructions) VALUES (?,0,?)',key,'Define the responsibilities and quality bar for this role.');return {key,name};});
-app.put('/api/roles/:role/:project',async(req:any,reply)=>{const {role,project}=req.params; if(!/^[a-z0-9_-]+$/.test(role)||typeof body(req).instructions!=='string')return bad(reply,'Invalid role');run('INSERT OR IGNORE INTO role_catalog(key,name,icon) VALUES (?,?,?)',role,role,'✦');run('INSERT INTO role_profiles(role,project_id,instructions) VALUES (?,?,?) ON CONFLICT(role,project_id) DO UPDATE SET instructions=excluded.instructions',role,Number(project),body(req).instructions);return {ok:true};});
-app.post('/api/roles/:role/:project/reset',async(req:any,reply)=>{const {role,project}=req.params;if(!row('SELECT 1 FROM role_catalog WHERE key=?',role))return bad(reply,'Invalid role');if(Number(project)===0)run('UPDATE role_profiles SET instructions=? WHERE role=? AND project_id=0',defaults[role]||'Define the responsibilities and quality bar for this role.',role);else run('DELETE FROM role_profiles WHERE role=? AND project_id=?',role,Number(project));return {ok:true};});
+const toolDefinitions = [
+  {name:'list_projects',description:'List DarkFab projects',inputSchema:{type:'object',properties:{}}},
+  {name:'list_tickets',description:'List tickets, optionally by project',inputSchema:{type:'object',properties:{project_id:{type:'number'}}}},
+  {name:'create_ticket',description:'Create a draft ticket for an existing project',inputSchema:{type:'object',required:['project_id','title','desired_behavior','unacceptable_behavior'],properties:{project_id:{type:'number'},title:{type:'string'},description:{type:'string'},desired_behavior:{type:'string'},unacceptable_behavior:{type:'string'},acceptance:{type:'string'}}}},
+  {name:'create_schedule',description:'Create a project or global scheduled runner job',inputSchema:{type:'object',required:['title','instructions','utc_time'],properties:{project_id:{type:'number'},scope:{type:'string',enum:['project','global']},title:{type:'string'},instructions:{type:'string'},utc_time:{type:'string'},timezone:{type:'string'}}}},
+  ...profileToolDefinitions,
+];
+app.post('/mcp', async (req, reply) => {
+  const message = body(req), id = message.id ?? null;
+  const result = (value: unknown) => reply.send({ jsonrpc: '2.0', id, result: value });
+  const rpcError = (code: number, message: string) => reply.send({ jsonrpc: '2.0', id, error: { code, message } });
+  const content = (text: string) => [{ type: 'text', text }];
+  const output = (value: unknown) => result({ content: content(JSON.stringify(value)) });
+
+  try {
+    if (message.method === 'initialize') {
+      return result({ protocolVersion: '2025-03-26', serverInfo: { name: 'DarkFab Manager', version: '1.0' }, capabilities: { tools: {} } });
+    }
+    if (message.method === 'notifications/initialized') return reply.code(204).send();
+    if (message.method === 'tools/list') return result({ tools: toolDefinitions });
+    if (message.method !== 'tools/call') throw Error('Unsupported MCP method');
+
+    const name = message.params?.name, args = message.params?.arguments;
+    const profileTool = profileTools.get(name);
+    if (profileTool) return output(profileTool.call(args === undefined ? {} : args));
+
+    const legacyArgs = args || {};
+    if (name === 'list_projects') return output(rows('SELECT id,name,repo_path,github_repo,target_branch FROM projects'));
+    if (name === 'list_tickets') {
+      return output(legacyArgs.project_id
+        ? rows('SELECT id,project_id,title,status,flag FROM tickets WHERE project_id=?', Number(legacyArgs.project_id))
+        : rows('SELECT id,project_id,title,status,flag FROM tickets'));
+    }
+    if (name === 'create_ticket') {
+      const parsed = ticketSchema.safeParse({ ...legacyArgs, project_id: Number(legacyArgs.project_id) });
+      if (!parsed.success) throw Error('Invalid ticket fields');
+      const t = parsed.data;
+      const inserted = run('INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance) VALUES (?,?,?,?,?,?)',
+        Number(t.project_id), t.title, t.description || '', t.desired_behavior, t.unacceptable_behavior, t.acceptance || '');
+      return output({ id: Number(inserted.lastInsertRowid), status: 'draft' });
+    }
+    if (name === 'create_schedule') {
+      const j = jobSchema.parse({ ...legacyArgs, scope: legacyArgs.scope || 'global', project_id: legacyArgs.project_id || null });
+      const inserted = run('INSERT INTO scheduled_jobs(project_id,title,instructions,utc_time,timezone,enabled,scope) VALUES (?,?,?,?,?,?,?)',
+        j.project_id ?? null, j.title, j.instructions, j.utc_time, j.timezone, 1, j.scope);
+      return output({ id: Number(inserted.lastInsertRowid) });
+    }
+    throw Error('Unknown MCP tool');
+  } catch (error) {
+    if (error instanceof ProfileError) {
+      if (error.status === 400) return rpcError(-32602, error.message);
+      return result({ isError: true, content: content(error.message) });
+    }
+    return rpcError(-32603, String(error));
+  }
+});
+type RoleRequest = { Params: { role: string; project: string } };
+app.post('/api/roles/catalog', async (req, reply) => profileResponse(reply, () => createRole(body(req))));
+app.put<{ Params: { role: string } }>('/api/roles/catalog/:role', async (req, reply) =>
+  profileResponse(reply, () => updateRole(parseProfile(roleKey, req.params.role), body(req))));
+app.delete<{ Params: { role: string } }>('/api/roles/catalog/:role', async (req, reply) =>
+  profileResponse(reply, () => deleteRole(parseProfile(roleKey, req.params.role))));
+app.put<RoleRequest>('/api/roles/:role/:project', async (req, reply) => profileResponse(reply, () => {
+  updateRoleInstructions(parseProfile(roleKey, req.params.role), Number(req.params.project), body(req));
+  return { ok: true };
+}));
+app.post<RoleRequest>('/api/roles/:role/:project/reset', async (req, reply) => profileResponse(reply, () =>
+  resetRoleInstructions(parseProfile(roleKey, req.params.role), parseProfile(z.int().nonnegative(), Number(req.params.project)))));
 app.put('/api/settings',async(req:any,reply)=>{const b=body(req);for(const [key,value] of Object.entries(b)){if(!['paused','limits','providerLimits','autoRetryQuota','retryMinutes','agentPermissions','role:clarify','role:implement','role:test','role:review','role:ux'].includes(key))return bad(reply,'Invalid setting');run('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',key,json(value));}void tick();return {ok:true};});
 app.get('/api/events',async(_req,reply)=>{
   reply.hijack(); reply.raw.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','Connection':'keep-alive'});

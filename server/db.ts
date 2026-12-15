@@ -119,16 +119,43 @@ export function importProjectTickets(projectId:number) {
   return imported;
 }
 for(const project of db.prepare('SELECT * FROM projects').all() as any[])importProjectTickets(project.id);
-db.exec(`CREATE TABLE IF NOT EXISTS agent_profiles (
-  id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, provider TEXT NOT NULL,
+const agentTable = (name: string) => `CREATE TABLE ${name} (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, role TEXT NOT NULL, provider TEXT NOT NULL,
   model TEXT NOT NULL DEFAULT '', avatar TEXT NOT NULL DEFAULT 'fox', instructions TEXT NOT NULL DEFAULT '',
   capabilities TEXT NOT NULL DEFAULT '', permissions TEXT NOT NULL DEFAULT '{}', roles TEXT NOT NULL DEFAULT '[]',
   enabled INTEGER NOT NULL DEFAULT 1, thinking_level TEXT NOT NULL DEFAULT 'medium', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);`);
-if(!(db.prepare('PRAGMA table_info(agent_profiles)').all() as any[]).some(x=>x.name==='permissions'))db.exec("ALTER TABLE agent_profiles ADD COLUMN permissions TEXT NOT NULL DEFAULT '{}'");
-if(!(db.prepare('PRAGMA table_info(agent_profiles)').all() as any[]).some(x=>x.name==='roles'))db.exec("ALTER TABLE agent_profiles ADD COLUMN roles TEXT NOT NULL DEFAULT '[]'");
-if(!(db.prepare('PRAGMA table_info(agent_profiles)').all() as any[]).some(x=>x.name==='enabled'))db.exec("ALTER TABLE agent_profiles ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1");
-if(!(db.prepare('PRAGMA table_info(agent_profiles)').all() as any[]).some(x=>x.name==='thinking_level'))db.exec("ALTER TABLE agent_profiles ADD COLUMN thinking_level TEXT NOT NULL DEFAULT 'medium'");
+);`;
+
+// Preserve existing IDs. AUTOINCREMENT ensures a deleted ID cannot identify a later profile.
+if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=4').get()) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='agent_profiles' AND type='table'").get()) {
+      const columns = new Set((db.prepare('PRAGMA table_info(agent_profiles)').all() as { name: string }[]).map(column => column.name));
+      const copied = ['id','name','role','provider','model','avatar','instructions','capabilities','permissions','roles','enabled','thinking_level','created_at']
+        .filter(column => columns.has(column)).join(',');
+      db.exec(agentTable('agent_profiles_new'));
+      db.exec(`INSERT INTO agent_profiles_new(${copied}) SELECT ${copied} FROM agent_profiles;
+        DROP TABLE agent_profiles;
+        ALTER TABLE agent_profiles_new RENAME TO agent_profiles;`);
+    } else {
+      db.exec(agentTable('agent_profiles'));
+      const starters = [
+        ['Number Six','clarify','owl','gpt-6.2-sol'],
+        ['Number Eight','implement','raven','gpt-6.2-sol'],
+        ['Number Three','test','wolf','gpt-6.1-terra'],
+        ['Number One','review','otter','gpt-6.3-astra'],
+        ['Number Five','ux','cat','gpt-5.6-luna'],
+      ];
+      const insert = db.prepare("INSERT INTO agent_profiles(name,role,provider,model,avatar,roles) VALUES (?,?,'codex',?,?,?)");
+      for (const [name, role, avatar, model] of starters) insert.run(name, role, model, avatar, JSON.stringify([role]));
+    }
+    db.exec('INSERT INTO schema_migrations(version) VALUES (4); COMMIT;');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 db.exec(`CREATE TABLE IF NOT EXISTS role_catalog (key TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '✦')`);
 for(const role of [['clarify','Clarify','⌕'],['implement','Implement','⚒'],['test','Tester','✓'],['review','Code review','◉'],['ux','UX designer','✦']] as const) db.prepare('INSERT OR IGNORE INTO role_catalog(key,name,icon) VALUES (?,?,?)').run(...role);
 db.exec(`CREATE TABLE IF NOT EXISTS scheduled_jobs (
@@ -178,9 +205,6 @@ export const defaults: Record<string, string> = {
   ux: 'Check usability, information hierarchy, accessibility and interaction quality. Report concrete improvements.'
 };
 for (const [role, instructions] of Object.entries(defaults)) db.prepare('INSERT OR IGNORE INTO role_profiles(role,project_id,instructions) VALUES (?,0,?)').run(role, instructions);
-const starterAgents=[['Number Six','clarify','owl','gpt-6.2-sol'],['Number Eight','implement','raven','gpt-6.2-sol'],['Number Three','test','wolf','gpt-6.1-terra'],['Number One','review','otter','gpt-6.3-astra'],['Number Five','ux','cat','gpt-5.6-luna']];
-for(const [name,role,avatar,model] of starterAgents) { db.prepare('UPDATE agent_profiles SET name=?,model=?,roles=? WHERE role=? AND name IN (?,?,?,?,?,?,?)').run(name,model,JSON.stringify([role]),role,'The Oracle','Ripley','Deckard','The Watcher','Astra','Claudius',''); if(!db.prepare('SELECT 1 FROM agent_profiles WHERE role=?').get(role)) db.prepare('INSERT INTO agent_profiles(name,role,provider,model,avatar,instructions,capabilities,permissions,roles,enabled,thinking_level) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(name,role,'codex',model,avatar,'', '', '{}',JSON.stringify([role]),1,'medium'); }
-for(const [name,,avatar,model] of starterAgents) db.prepare('UPDATE agent_profiles SET model=?,avatar=? WHERE name=?').run(model,avatar,name);
 for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringify({clarify:1, implement:2, test:1}),autoRetryQuota:'false',retryMinutes:'30',agentPermissions:JSON.stringify({codexApproval:'never',claudeMode:'acceptEdits',claudeAllowedTools:'Read,Glob,Grep,Edit,Write'})})) db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)').run(key,value);
 
 export function rows(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).all(...args) as Record<string, any>[]; }
