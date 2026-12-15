@@ -8,6 +8,7 @@ export type Project = Schemas['Project'];
 export type ProjectDefinition = Schemas['ProjectDefinition'];
 export type Ticket = Schemas['Ticket'];
 export type TicketDetail = Schemas['TicketDetail'];
+export type TicketLink = Schemas['TicketLink'];
 export type TicketStatus = Schemas['TicketStatus'];
 export type TicketType = Schemas['TicketType'];
 export type CheckConfig = Schemas['CheckConfig'];

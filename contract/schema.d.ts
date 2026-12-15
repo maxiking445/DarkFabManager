@@ -404,6 +404,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search tickets of all projects by id, title or project name
+         * @description Tickets of `current_project_id` are listed first. Links never change workflow dependencies.
+         */
+        get: operations["searchTickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link another ticket (any project); the link is symmetric */
+        post: operations["linkTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/links/{otherId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                otherId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["unlinkTicket"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets/{id}/comments": {
         parameters: {
             query?: never;
@@ -952,9 +1010,17 @@ export interface components {
         TicketDetail: components["schemas"]["TicketBase"] & {
             check_config: components["schemas"]["CheckConfig"];
             dependencies: number[];
+            links: components["schemas"]["TicketLink"][];
             comments: components["schemas"]["Comment"][];
             runs: components["schemas"]["Run"][];
             checks: components["schemas"]["Check"][];
+        };
+        TicketLink: {
+            id: number;
+            project_id: number;
+            title: string;
+            status: string;
+            project_name: string;
         };
         TicketInput: {
             /** @description Required when creating */
@@ -1901,6 +1967,68 @@ export interface operations {
         responses: {
             200: components["responses"]["Ok"];
             400: components["responses"]["Error"];
+        };
+    };
+    searchTickets: {
+        parameters: {
+            query: {
+                q: string;
+                project_id?: number;
+                current_project_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching tickets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketLink"][];
+                };
+            };
+        };
+    };
+    linkTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ticket_id: number;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    unlinkTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                otherId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Ok"];
+            404: components["responses"]["Error"];
         };
     };
     addTicketComment: {

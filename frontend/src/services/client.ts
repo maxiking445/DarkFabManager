@@ -50,6 +50,12 @@ export const api = {
   pauseTicket: (id: number) => unwrap(client.POST('/api/tickets/{id}/pause', { params: { path: { id } } })),
   addComment: (id: number, body: string) => unwrap(client.POST('/api/tickets/{id}/comments', { params: { path: { id } }, body: { body } })),
   setDependencies: (id: number, ids: number[]) => unwrap(client.PUT('/api/tickets/{id}/dependencies', { params: { path: { id } }, body: { ids } })),
+  searchTickets: (q: string, currentProjectId: number, projectId?: number) =>
+    unwrap(client.GET('/api/tickets/search', { params: { query: { q, current_project_id: currentProjectId, ...(projectId ? { project_id: projectId } : {}) } } })),
+  linkTicket: (id: number, ticketId: number) =>
+    unwrap(client.POST('/api/tickets/{id}/links', { params: { path: { id } }, body: { ticket_id: ticketId } })),
+  unlinkTicket: (id: number, otherId: number) =>
+    unwrap(client.DELETE('/api/tickets/{id}/links/{otherId}', { params: { path: { id, otherId } } })),
   previewInstructions: (id: number, role: string) =>
     unwrap(client.GET('/api/tickets/{id}/instructions/{role}', { params: { path: { id, role } } })),
 
