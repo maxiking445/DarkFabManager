@@ -45,3 +45,25 @@ test('queue lists only tickets that wait for a worker, restarts resume work, con
   // A second run continues in the same unfinished merge instead of starting over.
   assert.match(await syncTargetBranch({ id: waiting }, { target_branch: 'main' }, work), /a\.txt/);
 });
+
+test('merge conflicts are routed to the implementer at most three times, then to a human', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'darkfab-conflict-'));
+  Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
+  const { app } = await import('./index.ts');
+  const { run, row, rows } = await import('./db.ts');
+  const { routeConflict } = await import('./engine/pull-requests.ts');
+  t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+  run("INSERT INTO projects(name,repo_path) VALUES ('Example',?)", dir);
+  const id = Number(run("INSERT INTO tickets(project_id,title,status,priority) VALUES (1,'T','test',2)").lastInsertRowid);
+  for (const n of [0, 1, 2]) {
+    run('UPDATE tickets SET repair_count=? WHERE id=?', n, id);
+    assert.equal(routeConflict(id, 'conflict in a.txt.'), false);
+    const r = row('SELECT status,flag FROM tickets WHERE id=?', id)!;
+    assert.deepEqual({ status: r.status, flag: r.flag }, { status: 'todo', flag: 'repair' });
+  }
+  run('UPDATE tickets SET repair_count=3 WHERE id=?', id);
+  assert.equal(routeConflict(id, 'conflict in a.txt.'), true);
+  const r = row('SELECT status,flag FROM tickets WHERE id=?', id)!;
+  assert.deepEqual({ status: r.status, flag: r.flag }, { status: 'draft', flag: 'needs_human' });
+  assert.match(String(rows('SELECT body FROM comments WHERE ticket_id=? ORDER BY id DESC', id)[0].body), /gave up after 3 attempts/);
+});

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 18,
+  "project_id": 1,
+  "title": "Automatic PR Merge Conflict Resolution and Retesting",
+  "description": "When a pull request encounters merge conflicts with its target branch, the workflow should automatically initiate a conflict resolution process instead of leaving the ticket or pull request blocked",
+  "acceptance": "Merge conflicts are automatically detected.\n\nThe ticket is reassigned to the Implementation Agent for conflict resolution.\n\nThe agent receives the necessary context and explicit conflict resolution instructions.\n\nThe existing pull request is updated with the resolved changes.\n\nThe ticket automatically returns to the testing stage.\n\nThe merge is retried after successful testing and fulfillment of existing merge requirements.\n\nFailed conflict resolution attempts are logged and visible to the user.\n\nA retry limit prevents infinite resolution loops.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "The system should detect merge conflicts and automatically route the ticket back to the Implementation Agent. The agent should receive explicit instructions and sufficient context to resolve the merge conflicts, synchronize the feature branch with the target branch, and update the existing pull request.\n\nOnce the conflicts have been resolved, the ticket should automatically transition back to the testing stage. After successful testing and fulfillment of all existing merge requirements, the system should retry the merge.",
+  "unacceptable_behavior": "Leaving tickets permanently blocked due to merge conflicts.\n\nRequiring manual intervention for every merge conflict.\n\nMerging changes without retesting after conflict resolution.\n\nSilently overwriting or discarding existing changes.\n\nCreating duplicate pull requests unnecessarily.\n\nEntering an infinite conflict resolution loop.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
