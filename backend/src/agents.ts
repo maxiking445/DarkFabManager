@@ -1,3 +1,4 @@
+import { redact, stderrTail } from './redact.ts';
 import { command, classify } from './process.ts';
 import { codexModels, claudeModels, claudeFallbackModels } from './models.ts';
 import { readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
@@ -5,7 +6,7 @@ import { resolve, relative, isAbsolute, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
 
 export type Role = 'clarify'|'implement'|'test'|'review';
-export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string };
+export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string; diagnostics?: string };
 export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string;thinkingLevel?:string} };
 export function codexExecArgs(input:Pick<AgentInput,'role'|'cwd'|'model'|'permissions'>,externalSandbox:boolean) {
   const approval=input.permissions?.codexApproval||'never';
@@ -62,7 +63,7 @@ async function ollama(input:AgentInput): Promise<AgentOutput> {
   ];
   for(let turn=0;turn<20;turn++) {
     const response=await fetch(`${url}/api/chat`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:input.model,messages,tools,stream:false}),signal:input.signal});
-    if(!response.ok) throw Error(`Ollama HTTP ${response.status}: ${await response.text()}`);
+    if(!response.ok) throw Error(`Ollama HTTP ${response.status} POST ${new URL(`${url}/api/chat`).origin}/api/chat: ${await response.text()}`);
     const data=await response.json() as any; const msg=data.message; messages.push(msg); if(msg.content) input.log(msg.content);
     if(!msg.tool_calls?.length) { const result=parseOutput(msg.content||''); if(result) return result; messages.push({role:'user',content:'Return the required JSON object now.'}); continue; }
     for(const call of msg.tool_calls) {
@@ -99,6 +100,7 @@ export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
     result=await command('claude',args,input.cwd,input.timeout,prompt,undefined,input.signal);
     try { const response=JSON.parse(result.stdout); const parsed=response.structured_output&&valid(response.structured_output)?response.structured_output:parseOutput(response.result||''); if(parsed) return parsed; } catch { /* classified below */ }
   } else throw Error(`Unknown provider: ${input.provider}`);
-  const message=(result.stderr||result.stdout).slice(-2000);
-  return {outcome:'blocked',summary:result.code===0?'Agent returned an invalid result':message||'Agent failed',evidence:[],questions:[],conflicts:[],errorType:classify(message)};
+  const message=redact((result.stderr||result.stdout).slice(-2000));
+  const diagnostics=`exit code: ${result.code}\nstderr (last lines):\n${stderrTail(result.stderr)||'(empty)'}`;
+  return {outcome:'blocked',summary:result.code===0?'Agent returned an invalid result':message||'Agent failed',evidence:[],questions:[],conflicts:[],errorType:classify(message),diagnostics};
 }
