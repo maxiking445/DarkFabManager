@@ -726,6 +726,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/{id}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Enable or disable the automatic schedule of a job without changing anything else */
+        patch: operations["setJobEnabled"];
+        trace?: never;
+    };
     "/api/jobs/{id}/run": {
         parameters: {
             query?: never;
@@ -2339,6 +2358,28 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["JobInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    setJobEnabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
             };
         };
         responses: {

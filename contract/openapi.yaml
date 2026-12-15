@@ -437,6 +437,17 @@ paths:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/jobs/{id}/enabled:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [runs]
+      operationId: setJobEnabled
+      summary: Enable or disable the automatic schedule of a job without changing anything else
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /api/jobs/{id}/run:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
