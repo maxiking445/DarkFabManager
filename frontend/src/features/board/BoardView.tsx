@@ -2,6 +2,7 @@ import { useState, type Dispatch, type MouseEvent, type SetStateAction } from 'r
 import { api } from '../../services/client.ts';
 import type { Ticket, TicketDraft, TicketStatus } from '../../services/types.ts';
 import { Button, Page, PageTitle } from '../../components/ui/index.ts';
+import { githubRepoUrl } from '../../lib/github.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { TicketEditorDialog } from '../tickets/TicketEditorDialog.tsx';
 import { TicketBoard } from './TicketBoard.tsx';
@@ -30,11 +31,14 @@ export function BoardView({ ticketOpen, draft, setDraft, saving, ticketError, on
     if (filter === 'mine') return ticket.assignee?.kind === 'human';
     return ticket.assignee?.agent_id === Number(filter);
   });
+  const repoUrl = githubRepoUrl(project?.github_repo);
   return <Page narrow={false}>
     <PageTitle
       eyebrow="PROJECT BOARD"
       title={project?.name || 'Your workspace'}
-      description={project ? `${tickets.length} tickets · ${project.github_repo || 'GitHub repository not set'}` : 'Create a project to start managing work.'}
+      description={project ? <>{tickets.length} tickets · {repoUrl
+        ? <a href={repoUrl} target="_blank" rel="noopener noreferrer">{project.github_repo} on GitHub</a>
+        : (project.github_repo || 'GitHub repository not set')}</> : 'Create a project to start managing work.'}
       actions={<div className="button-group board-actions">
         {project && <select aria-label="Filter by assignee" value={filter} onChange={event => setFilter(event.target.value)}>
           <option value="">All assignees</option>
