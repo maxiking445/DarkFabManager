@@ -63,7 +63,8 @@ export function App() {
         <Notices pinned={view === 'settings'} error={error} notice={notice} onDismissError={() => setError('')} onDismissNotice={() => setNotice('')} />
         {view === 'board' && <BoardView
           ticketOpen={!!selected} draft={session.draft} setDraft={session.setDraft}
-          onNewTicket={() => { session.setDraft(emptyTicket(projectId)); goTo('board'); }}
+          saving={session.saving} ticketError={session.dialogError}
+          onNewTicket={() => { session.setDialogError(''); session.setDraft(emptyTicket(projectId)); goTo('board'); }}
           onNewProject={() => { setProjectDraft(emptyProject()); goTo('projects'); }}
           onOpenTicket={session.showTicket} onSaveTicket={session.saveTicket} />}
         {view === 'projects' && <ProjectsView draft={projectDraft} setDraft={setProjectDraft} />}

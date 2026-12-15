@@ -1,9 +1,22 @@
-import { rows, run, parse } from '../db.ts';
+import { row, rows, run, parse } from '../db.ts';
 import { join } from 'node:path';
 import { assignedAgent, project } from './context.ts';
 import { comment, update } from './events.ts';
 import { git, gh, shellSafeBranch } from './git.ts';
 
+export const CONFLICT_LIMIT = 3;
+/** Sends a conflicted ticket back to the implementer (counts as a repair round) or, once the shared limit is used up, to a human. Returns true when escalated. */
+export function routeConflict(ticketId:number,detail:string) {
+  const count=Number(row('SELECT repair_count FROM tickets WHERE id=?',ticketId)?.repair_count||0);
+  if(count>=CONFLICT_LIMIT) {
+    comment(ticketId,'Manager',`Automatic merge conflict resolution gave up after ${CONFLICT_LIMIT} attempts. ${detail} A human must resolve the conflict or reset the ticket before further attempts.`);
+    update(ticketId,'draft','needs_human',`Merge conflict not resolved after ${CONFLICT_LIMIT} attempts`);
+    return true;
+  }
+  comment(ticketId,'Manager',`${detail} Conflict resolution attempt ${count+1} of ${CONFLICT_LIMIT} goes to the implementation agent; the existing pull request is updated and the ticket is re-tested afterwards.`);
+  update(ticketId,'todo','repair','Resolve the target branch merge conflict');
+  return false;
+}
 const mergeQueues = new Map<string,Promise<void>>();
 export async function createPr(ticket:any,p:any,cwd:string) {
   await git(['push','-u','origin',ticket.branch||shellSafeBranch(ticket.id)],cwd);
@@ -52,7 +65,7 @@ async function mergeUnlocked(ticket:any,p:any,cwd:string,head:string,base:string
   const method=parse<any>(p.definition,{}).mergeMethod==='merge'?'--merge':'--squash';
   try { await gh(['pr','merge',String(ticket.pr_number),'--repo',p.github_repo,method],cwd); }
   catch(error) {
-    if(/conflict|not mergeable/i.test(String(error))) { comment(ticket.id,'Manager','GitHub reports merge conflicts; the ticket is re-tested against the new base and conflicts go to the implementer.'); update(ticket.id,'test'); return; }
+    if(/conflict|not mergeable/i.test(String(error))) { routeConflict(ticket.id,'GitHub reports merge conflicts for the pull request.'); return; }
     update(ticket.id,'test','merge_wait',String(error)); return;
   }
   const after=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state'],cwd));

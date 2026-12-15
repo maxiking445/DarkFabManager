@@ -2,7 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { rows } from '../db.ts';
 import { listAgents } from '../profiles.ts';
 import { availability } from '../agents.ts';
-import { listeners } from '../engine/index.ts';
+import { listeners, tick } from '../engine/index.ts';
+import { clearCooldown, cooldowns } from '../engine/cooldown.ts';
+import { body } from '../http.ts';
 import { projectView, runView, settings, ticketListView } from '../serializers.ts';
 
 export async function systemRoutes(app: FastifyInstance) {
@@ -20,7 +22,19 @@ export async function systemRoutes(app: FastifyInstance) {
     runs: rows('SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE id=? ORDER BY id DESC', Number(req.query.run) || 0).map(runView)
   }));
 
-  app.get('/api/providers', async () => availability());
+  app.get('/api/providers', async () => {
+    const result = await availability();
+    for (const { provider, ...pause } of cooldowns()) {
+      if (result[provider]) (result[provider].paused ??= []).push(pause);
+    }
+    return result;
+  });
+
+  app.post('/api/providers/:provider/resume', async (req: any) => {
+    clearCooldown(String(req.params.provider), String(body(req).model ?? ''));
+    void tick();
+    return { ok: true };
+  });
 
   // Server-sent events: live run output and "something changed" pings.
   app.get('/api/events', async (_req, reply) => {
