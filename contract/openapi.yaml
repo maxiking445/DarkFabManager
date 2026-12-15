@@ -931,12 +931,13 @@ components:
         acceptsCode: { type: boolean, description: True while the login waits for a pasted authorization code }
     McpSetupResult:
       type: object
-      required: [provider, url, command, configured, output, message]
+      required: [provider, url, command, configured, hostVisible, output, message]
       properties:
         provider: { type: string }
         url: { type: string }
         command: { type: string }
         configured: { type: boolean }
+        hostVisible: { type: boolean, description: False when the registration only exists inside the container and the command has to be run on the host too }
         output: { type: string }
         message: { type: string }
     GithubRepo:

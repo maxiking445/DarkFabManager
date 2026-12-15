@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../../services/client.ts';
 import type { McpSetupResult, Settings } from '../../services/types.ts';
-import { Badge, Button, Panel, SelectField } from '../../components/ui/index.ts';
+import { Alert, Badge, Button, Panel, SelectField } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { LoginPanel } from './LoginPanel.tsx';
 import type { SettingsSession } from '../../hooks/useSettingsSession.ts';
@@ -27,7 +27,7 @@ export function ProvidersTab({ session }: { session: SettingsSession }) {
     const result = await api.setupMcp(name);
     setMcpSetup(result);
     if (!result.configured) throw new Error(result.message);
-  }, 'MCP registration verified');
+  }, 'MCP setup finished');
 
   return <>
     <Panel>
@@ -73,8 +73,13 @@ export function ProvidersTab({ session }: { session: SettingsSession }) {
     </Panel>
     {mcpSetup && <div className="summary">
       <strong>{mcpSetup.provider} MCP configuration</strong>
+      {mcpSetup.configured && !mcpSetup.hostVisible && <Alert kind="warning">
+        Registered inside the container only, so <code>/mcp</code> in your own {mcpSetup.provider} will not list it yet. Run this on your computer once:
+      </Alert>}
       <p>{mcpSetup.message}</p>
-      <pre className="snapshot">{mcpSetup.output}{`\n\nCommand:\n${mcpSetup.command}`}</pre>
+      <pre className="snapshot">{mcpSetup.command}</pre>
+      <Button onClick={() => void navigator.clipboard?.writeText(mcpSetup.command)}>Copy command</Button>
+      <pre className="snapshot">{mcpSetup.output}</pre>
     </div>}
   </>;
 }

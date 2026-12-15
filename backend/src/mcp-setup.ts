@@ -26,10 +26,12 @@ export async function setupMcp(provider: 'codex'|'claude', execute = command, en
       const saved=JSON.parse(checked.stdout);
       if(saved.enabled===false||saved.transport?.url!==url)throw Error('Saved MCP configuration does not match the application URL.');
     }
-    return {...base,configured:true,output:checked.stdout.trim(),message:provider==='claude'&&existsSync('/.dockerenv')
-      ? 'Registered for Claude inside the container. Run the command below on your computer to register desktop Claude too.'
+    // Claude's user config lives in the container's home, not on the host. Only Codex has the host config mounted.
+    const hostVisible=!(provider==='claude'&&existsSync('/.dockerenv'));
+    return {...base,configured:true,hostVisible,output:checked.stdout.trim(),message:provider==='claude'&&existsSync('/.dockerenv')
+      ? 'Registered for the Claude CLI inside the container only. Your own Claude on this computer does not see it yet: run the command below in your terminal once.'
       : 'MCP registration verified. Restart Codex or Claude to load the server and its tools in existing sessions.'};
   } catch(error) {
-    return {...base,configured:false,output:String(error),message:`MCP setup failed: ${String(error)}. Run the command below on your computer if needed.`};
+    return {...base,configured:false,hostVisible:false,output:String(error),message:`MCP setup failed: ${String(error)}. Run the command below on your computer if needed.`};
   }
 }

@@ -1205,6 +1205,8 @@ export interface components {
             url: string;
             command: string;
             configured: boolean;
+            /** @description False when the registration only exists inside the container and the command has to be run on the host too */
+            hostVisible: boolean;
             output: string;
             message: string;
         };
