@@ -1,0 +1,6 @@
+.linked-search-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #303342; color: #d9dce7; font-size: 12px; }
+.linked-search-row > span, .linked-ticket-open { min-width: 0; flex: 1; }
+.linked-search-row small, .linked-ticket-open small { display: block; color: #8f95a8; font-size: 10px; margin-top: 5px; }
+.linked-ticket-list { margin-top: 12px; }
+.linked-ticket-open { padding: 0; text-align: left; background: none; border: 0; color: #d9dce7; text-decoration: none; }
+.linked-ticket-open:hover { color: #c1a8ff; }

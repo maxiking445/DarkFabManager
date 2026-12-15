@@ -1,0 +1,2 @@
+@media(max-width:1000px){.sidebar{width:68px;padding:25px 8px}.brand{padding:0 8px 25px}.brand>div:last-child,.sidebar a span,.side-label,.side-bottom{display:none}.sidebar a{justify-content:center;padding:12px}.content{padding:25px 18px}.board{grid-template-columns:repeat(6,230px)}header{padding:0 18px}.detail-grid{grid-template-columns:1fr}}
+@media(max-width:600px){.page-title{flex-direction:column}.form-grid,.provider-grid{grid-template-columns:1fr}.sidebar{width:52px}.brandmark{width:30px;height:30px}.board{grid-template-columns:repeat(6,210px)}}

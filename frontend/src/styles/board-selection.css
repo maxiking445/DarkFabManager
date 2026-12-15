@@ -1,0 +1,72 @@
+.board-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.board-selection [role="status"] { color: #d7caff; font-size: 13px; font-weight: 700; margin-right: 4px; }
+.board-selection button { min-height: 44px; }
+.board-selection button:disabled, .board-move-menu button:disabled { opacity: .5; cursor: default; }
+.board-feedback.alert { margin: 0 0 12px; cursor: auto; overflow-wrap: anywhere; }
+.board-card { position: relative; }
+.board-card .ticket-card { display: block; }
+.board-card .card-top { padding-right: 27px; }
+.board-card.is-selected .ticket-card { border-color: #b49aff; background: #2b2541; }
+.board-card.is-dragging .ticket-card { border-color: #c4b1ff; outline: 1px dashed #c4b1ff; outline-offset: -4px; }
+.ticket-selection {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+}
+.ticket-selection input { width: 17px; height: 17px; margin: 0; accent-color: #aa8aff; cursor: inherit; }
+.ticket-selection input:focus-visible { outline: 2px solid #e8ddff; outline-offset: 3px; }
+.board-card:hover .ticket-selection, .board-card:focus-within .ticket-selection, .board-card.is-selected .ticket-selection {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (any-pointer: coarse), (hover: none) {
+  .board-card .ticket-selection { opacity: 1; pointer-events: auto; }
+}
+.column.drop-target { border-color: #aa8aff; background: #211b32; }
+.column.drop-forbidden { border-color: #f18e9f; background: #30202a; }
+.drop-reason { color: #ffc2c6; font-size: 12px; margin: 0 0 12px; }
+.board-move-menu {
+  position: fixed;
+  inset: auto;
+  top: clamp(8px, var(--menu-y), calc(100dvh - 322px));
+  left: clamp(8px, var(--menu-x), calc(100dvw - 228px));
+  margin: 0;
+  width: 220px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  padding: 8px;
+  border: 1px solid #60507e;
+  border-radius: 10px;
+  color: #e8eaf2;
+  background: #1d202c;
+  box-shadow: 0 10px 24px #0008;
+}
+.board-move-menu strong, .board-move-menu small { display: block; padding: 6px 8px; font-size: 12px; }
+.board-move-menu small { color: #c5bfd5; }
+.board-move-menu button {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.board-move-menu button:enabled:hover, .board-move-menu button:focus-visible { background: #352a51; }
+.move-ticket-ids { color: #c5bfd5; font-size: 13px; overflow-wrap: anywhere; }
+.board-selection-idle { position: absolute; width: 1px; height: 1px; overflow: hidden; outline: none; }

@@ -1,0 +1,30 @@
+/* Keep the scrolling area above the creation controls, even on short screens. */
+.app:has(.creation-actions) {
+  --creation-action-size: 44px;
+  --creation-action-bottom: max(12px, env(safe-area-inset-bottom));
+  height: 100dvh;
+  min-height: 0;
+}
+.app:has(.creation-actions) .sidebar { overflow-y: auto; }
+main:has(.creation-actions) {
+  margin-bottom: calc(var(--creation-action-size) + var(--creation-action-bottom) + 12px);
+  overflow: auto;
+}
+.creation-actions {
+  position: fixed;
+  z-index: 9;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: var(--creation-action-bottom);
+}
+.creation-actions button { min-height: var(--creation-action-size); min-width: 7rem; }
+.creation-actions button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.content:has(.creation-actions) .tabs { flex-wrap: wrap; }
+.content:has(.creation-actions) :is(.agent-tile, .role-tile) { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .content:has(.creation-actions) .tile-grid,
+  .content:has(.creation-actions) .provider-grid { grid-template-columns: minmax(0, 1fr); }
+  main:has(.creation-actions) .crumb { display: none; }
+  main:has(.creation-actions) header { padding: 0 18px; }
+  main:has(.creation-actions) .head-actions,
+  main:has(.creation-actions) select { min-width: 0; }
+}

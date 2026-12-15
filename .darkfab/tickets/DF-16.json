@@ -7,7 +7,6 @@
   "acceptance": "1. The built image contains a working headless browser and required libraries. 2. An agent can launch it from its normal container worktree and load the DarkFab UI through the container-appropriate URL. 3. A smoke check captures a screenshot or DOM output without host display access. 4. Agent instructions document the browser path, example command and URL addressing. 5. Container image build and browser smoke check pass in CI or an equivalent repeatable check.",
   "instructions": "",
   "test_instructions": "",
-  "priority": 2,
   "role_models": {},
   "check_config": {},
   "ticket_type": "feature",

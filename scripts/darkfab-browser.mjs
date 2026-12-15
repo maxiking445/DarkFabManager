@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { chromium } from 'playwright-core';
+import { chromium } from 'playwright';
 
 const port = process.env.PORT || '3000';
 const [screenshot] = process.argv.slice(2);

@@ -1,0 +1,26 @@
+.app{display:flex;min-height:100vh}
+.sidebar{width:242px;flex:none;background:#11131d;border-right:1px solid #252735;padding:28px 16px;display:flex;flex-direction:column;gap:4px}
+.brand{display:flex;align-items:center;gap:11px;padding:2px 12px 38px;font-family:'Space Grotesk',sans-serif;font-size:19px;line-height:1}
+.brand small{display:block;color:#a8a7b5;font-size:13px;font-weight:500;letter-spacing:.08em;margin-top:5px}
+.brandmark{width:35px;height:35px;border-radius:10px;background:linear-gradient(135deg,#9d70ff,#6d48f3);display:grid;place-items:center;color:#fff;box-shadow:0 6px 20px #6545dd55}
+.side-label{color:#71768a;font-size:10px;font-weight:700;letter-spacing:.16em;margin:15px 12px 8px}
+.sidebar a{background:none;border:0;color:#a6aaba;text-align:left;padding:11px 14px;border-radius:9px;display:flex;gap:13px;align-items:center;font-size:16px}
+.sidebar a span{font-size:13px}
+.sidebar a:hover,.sidebar a.active{background:#242032;color:#f1eaff}
+.sidebar a.active{box-shadow:inset 3px 0 #9c78ff}
+.side-bottom{margin-top:auto;padding:16px 13px;color:#818698;font-size:12px;display:flex;align-items:center;gap:8px}
+.online-dot{width:8px;height:8px;border-radius:50%;background:#48c89c;box-shadow:0 0 0 4px #48c89c22}
+main{min-width:0;flex:1}
+header{height:68px;border-bottom:1px solid #252735;display:flex;justify-content:space-between;align-items:center;padding:0 34px;background:#0f1119}
+.crumb{color:#9ba0b0;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.crumb span{color:#5d6377;margin:0 10px}
+.head-actions{display:flex;align-items:center;gap:10px}
+.content{padding:38px 34px;max-width:1800px;margin:auto}
+.content.narrow{max-width:1180px}
+.page-title{display:flex;justify-content:space-between;align-items:flex-start;gap:25px;margin-bottom:32px}
+.eyebrow{color:#a683ff;font-size:11px;font-weight:700;letter-spacing:.17em;margin-bottom:10px}
+h1,h2,h3{font-family:'Space Grotesk',sans-serif;margin:0}
+h1{font-size:30px;letter-spacing:-.04em}
+h2{font-size:18px;margin-bottom:18px}
+h3{font-size:15px;color:#d4d7e4;margin:28px 0 16px}
+.page-title p{color:#8e94a6;margin:8px 0 0;font-size:13px}

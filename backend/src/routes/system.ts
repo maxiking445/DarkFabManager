@@ -1,0 +1,60 @@
+import type { FastifyInstance } from 'fastify';
+import { rows } from '../db.ts';
+import { listAgents } from '../profiles.ts';
+import { availability } from '../agents.ts';
+import { listeners, tick } from '../engine/index.ts';
+import { clearCooldown, cooldowns } from '../engine/cooldown.ts';
+import { bad, body } from '../http.ts';
+import { projectView, runView, settings, ticketListView } from '../serializers.ts';
+import { saveUserProfile, userProfile, userProfileSchema } from '../user-profile.ts';
+import { publish } from '../engine/events.ts';
+
+export async function systemRoutes(app: FastifyInstance) {
+  app.get('/api/health', async () => ({ ok: true }));
+
+  app.get('/api/state', async (req: any) => ({
+    profile: userProfile(),
+    projects: rows('SELECT * FROM projects ORDER BY id DESC').map(projectView),
+    tickets: rows('SELECT * FROM tickets ORDER BY id').map(ticketListView),
+    settings: settings(),
+    roles: rows('SELECT * FROM role_profiles'),
+    roleCatalog: rows('SELECT * FROM role_catalog ORDER BY key'),
+    agents: listAgents(),
+    jobs: rows('SELECT * FROM scheduled_jobs ORDER BY id'),
+    // The latest 100 runs plus the run named by ?run=, so a link to an older run can show it.
+    runs: rows('SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE id=? ORDER BY id DESC', Number(req.query.run) || 0).map(runView)
+  }));
+
+  app.put('/api/profile', async (req, reply) => {
+    const parsed = userProfileSchema.safeParse(body(req));
+    if (!parsed.success) return bad(reply, 'Enter a name and choose a supported profile picture up to 256 KB');
+    const profile = { name: parsed.data.name, avatar: parsed.data.avatar ?? userProfile()?.avatar ?? '' };
+    saveUserProfile(profile);
+    publish('profile', {});
+    return profile;
+  });
+
+  app.get('/api/providers', async () => {
+    const result = await availability();
+    for (const { provider, ...pause } of cooldowns()) {
+      if (result[provider]) (result[provider].paused ??= []).push(pause);
+    }
+    return result;
+  });
+
+  app.post('/api/providers/:provider/resume', async (req: any) => {
+    clearCooldown(String(req.params.provider), String(body(req).model ?? ''));
+    void tick();
+    return { ok: true };
+  });
+
+  // Server-sent events: live run output and "something changed" pings.
+  app.get('/api/events', async (_req, reply) => {
+    reply.hijack();
+    reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    const listener = (data: any) => reply.raw.write(`data: ${JSON.stringify(data)}\n\n`);
+    listeners.add(listener);
+    const heartbeat = setInterval(() => reply.raw.write(': keepalive\n\n'), 20000);
+    reply.raw.on('close', () => { clearInterval(heartbeat); listeners.delete(listener); });
+  });
+}

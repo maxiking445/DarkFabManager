@@ -1,0 +1,20 @@
+{
+  "name": "@darkfab/contract",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenAPI contract between the DarkFabManager backend and frontend.",
+  "exports": {
+    "./schema": {
+      "types": "./schema.d.ts"
+    },
+    "./ticket-status": "./ticket-status.ts"
+  },
+  "scripts": {
+    "generate": "openapi-typescript openapi.yaml -o schema.d.ts",
+    "check": "openapi-typescript openapi.yaml -o .schema.check.d.ts && diff -q schema.d.ts .schema.check.d.ts && rm .schema.check.d.ts || (rm -f .schema.check.d.ts; echo 'contract/schema.d.ts is out of date: run npm run contract:generate' >&2; exit 1)"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0"
+  }
+}
