@@ -48,3 +48,11 @@ test('display text is never altered', () => {
   const text = 'Line\n  DF-10\tand\nOT-11 `x`\n';
   assert.equal(joined(text), text);
 });
+
+test('tilde fences and reference-style links stay untouched', () => {
+  for (const text of ['~~~\nDF-10\n~~~', 'a\n~~~js\nDF-10\n~~~\nb', '[DF-10][issue]', '[DF-10][]', '[issue]: https://x.test/DF-10']) {
+    assert.deepEqual(refs(text), [], text);
+    assert.equal(joined(text), text);
+  }
+  assert.deepEqual(refs('~~~\nx\n~~~\nDF-10'), ['DF-10']);
+});

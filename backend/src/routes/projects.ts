@@ -113,8 +113,8 @@ export async function projectRoutes(app: FastifyInstance) {
     if (!path) return;
     const previous = row('SELECT repo_path FROM projects WHERE id=?', id)!;
     if (path !== previous.repo_path && row('SELECT 1 FROM tickets WHERE project_id=?', id)) return bad(reply, 'Move ticket files before changing the repository path');
-    run('UPDATE projects SET name=?,definition=?,repo_path=?,github_repo=?,target_branch=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', b.name.trim(), json(b.definition || {}), path, b.github_repo || '', b.target_branch || 'main', id);
     if (b.key?.trim()) { try { renameProjectKey(id, b.key); } catch (e) { return bad(reply, (e as Error).message, e instanceof KeyError ? 409 : 500); } }
+    run('UPDATE projects SET name=?,definition=?,repo_path=?,github_repo=?,target_branch=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', b.name.trim(), json(b.definition || {}), path, b.github_repo || '', b.target_branch || 'main', id);
     if (!isManagedProject(path, b.github_repo || '') && existsSync(join(path, '.darkfab', 'project.json'))) writeProjectDefinition(path, b.name, b.definition || {});
     return { ok: true };
   });

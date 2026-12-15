@@ -8,7 +8,7 @@ export type Resolver = (key: string, id: number) => ResolvedReference | undefine
 // Regions that must stay untouched come first so they win over a reference inside them:
 // fenced code, inline code, Markdown links and images, autolinks and bare URLs.
 const PATTERN = new RegExp([
-  '(```[\\s\\S]*?(?:```|$)|`[^`\\n]*`|!?\\[[^\\]\\n]*\\]\\([^)\\n]*\\)|<[A-Za-z][A-Za-z0-9+.-]*:[^>\\s]*>|(?:https?:\\/\\/|www\\.)\\S+)',
+  '((?:^|\\n)[ ]{0,3}```[\\s\\S]*?(?:\\n[ ]{0,3}```[^\\n]*(?=\\n|$)|$)|(?:^|\\n)[ ]{0,3}~~~[\\s\\S]*?(?:\\n[ ]{0,3}~~~[^\\n]*(?=\\n|$)|$)|```[\\s\\S]*?(?:```|$)|`[^`\\n]*`|(?:^|\\n)[ ]{0,3}\\[[^\\]\\n]+\\]:[^\\n]*|!?\\[[^\\]\\n]*\\](?:\\([^)\\n]*\\)|\\[[^\\]\\n]*\\])|<[A-Za-z][A-Za-z0-9+.-]*:[^>\\s]*>|(?:https?:\\/\\/|www\\.)\\S+)',
   '(?<![A-Za-z0-9_\\-/.#@])([A-Za-z]{2,5})-([1-9]\\d{0,14})(?![A-Za-z0-9_]|-\\d|\\.\\d)'
 ].join('|'), 'g');
 

@@ -47,6 +47,8 @@ test('project keys are derived, unique, renamable and keep old keys as aliases',
 
   const update = (id: number, payload: object) => app.inject({ method: 'PUT', url: `/api/projects/${id}`, payload: { repo_path: repo, ...payload } });
   assert.equal((await update(1, { name: 'DarkFab', key: 'OT' })).statusCode, 409);
+  assert.equal((await update(1, { name: 'Renamed', key: 'OT' })).statusCode, 409);
+  assert.equal((await state()).projects.find((p: any) => p.id === 1).name, 'DarkFab', 'rejected key change saves nothing');
   assert.equal((await update(1, { name: 'DarkFab', key: 'a1' })).statusCode, 400);
   assert.equal((await update(1, { name: 'DarkFab', key: 'dfm' })).statusCode, 200);
   let project = (await state()).projects.find((p: any) => p.id === 1);
