@@ -66,7 +66,7 @@
 .profile-picker button.selected { color: white; }
 ::placeholder { color: var(--muted); opacity: 1; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-.list-row:focus-visible { outline-offset: -3px; }
+.list-row:focus-visible, .run-row a:focus-visible { outline-offset: -3px; }
 .content, .modal { overflow-wrap: anywhere; }
 .form-actions, .button-group, .tabs, .list-row, .run-row { flex-wrap: wrap; }
 @media (max-width: 700px) {
@@ -77,11 +77,11 @@
   .modal-backdrop { padding: 10px; grid-template-columns: minmax(0, 1fr); }
   .panel { padding: 14px; }
   .content { padding: 20px 12px; }
-  .panel-head, .run-row button:first-child { flex-wrap: wrap; }
+  .panel-head, .run-row a:first-child { flex-wrap: wrap; }
 }
 @media (max-width: 1000px) {
-  .sidebar button { padding: 12px 0; }
-  .sidebar button span {
+  .sidebar a { padding: 12px 0; }
+  .sidebar a span {
     display: block;
     position: absolute;
     width: 1px;

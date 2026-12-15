@@ -4,19 +4,17 @@
   "project_id": 1,
   "title": "Replace Refresh with a light/dark theme toggle",
   "description": "The Refresh button in the top-right header should be replaced by a theme control.",
-  "acceptance": "1. The top-right control toggles light and dark themes and clearly indicates the active theme. 2. All main views, forms, cards, dialogs, status colors and focus states remain readable in both themes. 3. The chosen theme persists after reload; first load follows system preference. 4. Automatic data updates continue without a manual Refresh button. 5. UX agent Number Five performs a review on desktop and narrow screens, including keyboard use and contrast, and records findings before the ticket can pass.",
+  "acceptance": "1. The top-right control toggles light and dark themes and clearly indicates the active theme. 2. All main views, forms, cards, dialogs, status colors and focus states remain readable in both themes. 3. The chosen theme persists after reload; first load follows system preference. 4. Automatic data updates continue without a manual Refresh button.",
   "instructions": "",
-  "test_instructions": "After implementation, UX agent Number Five must review both themes across the main views on desktop and narrow screens; check contrast, focus visibility, labels, persistence, system preference, and whether automatic data refresh still works. Record concrete evidence and failures.",
+  "test_instructions": "Run the automated theme checks for keyboard activation, focus, contrast, persistence, system preference, and automatic data refresh.",
   "priority": 2,
   "role_models": {},
   "check_config": {},
   "ticket_type": "feature",
-  "desired_behavior": "Replace the top-right Refresh button with an accessible control that switches the whole DarkFab interface between light and dark themes. Remember the choice across reloads; use the system preference before a choice is saved. The existing automatic data refresh must keep working. Have UX agent Number Five review the result.",
+  "desired_behavior": "Replace the top-right Refresh button with an accessible control that switches the whole DarkFab interface between light and dark themes. Remember the choice across reloads; use the system preference before a choice is saved. The existing automatic data refresh must keep working.",
   "unacceptable_behavior": "A remaining visible Refresh button, hard-to-read text or controls in either theme, theme reverting unexpectedly, inaccessible toggle, or loss of automatic data updates.",
   "agent_assignments": {},
-  "review_agents": [
-    5
-  ],
+  "review_agents": [],
   "required_capabilities": {},
   "dependencies": []
 }

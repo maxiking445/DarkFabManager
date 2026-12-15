@@ -42,6 +42,11 @@ test('project and ticket API preserves Draft approval and revision gates',async(
     assert.equal(response.json().flag,'stale');
     response=await app.inject({method:'POST',url:'/api/tickets',payload:{project_id:projectId,title:'Dependent task',desired_behavior:'Complete the task',unacceptable_behavior:'No regression'}});
     const secondId=response.json().id;
+    response=await app.inject({method:'POST',url:`/api/tickets/${secondId}/move`,payload:{status:'ready_check'}});
+    assert.equal(response.statusCode,200);
+    response=await app.inject({method:'GET',url:`/api/tickets/${secondId}`});
+    assert.equal(response.json().status,'ready_check');
+    assert.equal(response.json().approved_revision,1);
     response=await app.inject({method:'PUT',url:`/api/tickets/${ticketId}/dependencies`,payload:{ids:[secondId]}});
     assert.equal(response.statusCode,200);
     response=await app.inject({method:'PUT',url:`/api/tickets/${secondId}/dependencies`,payload:{ids:[ticketId]}});

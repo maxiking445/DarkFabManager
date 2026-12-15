@@ -1,1 +1,46 @@
-.tabs{display:flex;gap:8px;border-bottom:1px solid var(--line);margin-bottom:20px}.tabs button{border:0;background:none;color:var(--muted);padding:12px 16px;font-weight:700;border-bottom:2px solid transparent}.tabs button.active{color:var(--text);border-color:var(--focus)}.tile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.role-tile{position:relative;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:20px;text-align:left;color:var(--text);cursor:pointer}.role-tile:hover,.agent-tile:hover{border-color:var(--focus);transform:translateY(-1px)}.role-tile:hover:after,.agent-tile:hover:after{content:'✎';position:absolute;top:12px;right:14px;color:var(--accent);font-size:18px}.role-tile strong,.role-tile small,.role-tile p{display:block}.role-tile small{color:var(--accent);margin-top:5px}.role-tile p{color:var(--muted);font-size:12px;line-height:1.45;max-height:58px;overflow:hidden}.role-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--highlight);color:var(--accent);font-size:23px;margin-bottom:10px}.profile-glyph{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#9d70ff,#4934a5);color:white;font-size:22px;margin-bottom:10px}.agent-tile{position:relative;align-items:flex-start;text-align:left;transition:.15s}.agent-tile.invalid{border-color:#b94f60;background:var(--error-bg)}.agent-tile.invalid:before{content:'Needs setup';position:absolute;right:12px;bottom:12px;color:var(--error);font-size:10px;font-weight:700}.profile-picker{display:flex;gap:10px;flex-wrap:wrap}.profile-picker button{width:44px;height:44px;border-radius:50%;border:1px solid var(--control);background:var(--subtle);color:var(--accent);font-size:20px}.profile-picker button.selected{border-color:var(--focus);background:#4934a5;box-shadow:0 0 0 3px #9574eb33}.modal-backdrop{position:fixed;inset:0;background:#05060acc;display:grid;place-items:center;padding:24px;z-index:10}.modal{width:min(720px,100%);max-height:90vh;overflow:auto;box-shadow:0 25px 80px #0008}.modal .panel-head{position:sticky;top:0;background:var(--surface);z-index:1}\n.ticket-layout{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:24px}.ticket-sidebar{border-left:1px solid var(--line);padding-left:22px}.ticket-sidebar h3{margin-top:0}.ticket-card[draggable]{cursor:grab}.ticket-card[draggable]:active{cursor:grabbing}.role-selector summary{cursor:pointer;padding:10px;border:1px solid var(--control);border-radius:8px}.role-checks{display:grid;gap:8px;padding:10px;max-height:180px;overflow:auto}.role-checks label{font-size:11px;color:var(--secondary);font-weight:500}.role-checks input{width:auto}@media(max-width:700px){.ticket-layout{grid-template-columns:1fr}.ticket-sidebar{border-left:0;border-top:1px solid var(--line);padding:18px 0 0}}
+/* Keep the scrolling area above the creation controls, even on short screens. */
+.app:has(.creation-actions) {
+  --creation-action-size: 44px;
+  --creation-action-bottom: max(12px, env(safe-area-inset-bottom));
+  height: 100dvh;
+  min-height: 0;
+}
+.app:has(.creation-actions) .sidebar { overflow-y: auto; }
+main:has(.creation-actions) {
+  margin-bottom: calc(var(--creation-action-size) + var(--creation-action-bottom) + 12px);
+  overflow: auto;
+}
+.creation-actions {
+  position: fixed;
+  z-index: 9;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: var(--creation-action-bottom);
+}
+.creation-actions button { min-height: var(--creation-action-size); min-width: 7rem; }
+.creation-actions button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.content:has(.creation-actions) .tabs { flex-wrap: wrap; }
+.content:has(.creation-actions) :is(.agent-tile, .role-tile) { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .content:has(.creation-actions) .tile-grid,
+  .content:has(.creation-actions) .provider-grid { grid-template-columns: minmax(0, 1fr); }
+  main:has(.creation-actions) .crumb { display: none; }
+  main:has(.creation-actions) header { padding: 0 18px; }
+  main:has(.creation-actions) .head-actions,
+  main:has(.creation-actions) select { min-width: 0; }
+}
+.tabs{display:flex;gap:8px;border-bottom:1px solid var(--line);margin-bottom:20px}.tabs a{border:0;background:none;color:var(--muted);padding:12px 16px;font-weight:700;border-bottom:2px solid transparent}.tabs a.active{color:var(--text);border-color:var(--focus)}.tile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.role-tile{position:relative;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:20px;text-align:left;color:var(--text);cursor:pointer}.role-tile:hover,.agent-tile:hover{border-color:var(--focus);transform:translateY(-1px)}.role-tile:hover:after,.agent-tile:hover:after{content:'✎';position:absolute;top:12px;right:14px;color:var(--accent);font-size:18px}.role-tile strong,.role-tile small,.role-tile p{display:block}.role-tile small{color:var(--accent);margin-top:5px}.role-tile p{color:var(--muted);font-size:12px;line-height:1.45;max-height:58px;overflow:hidden}.role-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--highlight);color:var(--accent);font-size:23px;margin-bottom:10px}.profile-glyph{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#9d70ff,#4934a5);color:white;font-size:22px;margin-bottom:10px}.agent-tile{position:relative;align-items:flex-start;text-align:left;transition:.15s}.agent-tile.invalid{border-color:#b94f60;background:var(--error-bg)}.agent-tile.invalid:before{content:'Needs setup';position:absolute;right:12px;bottom:12px;color:var(--error);font-size:10px;font-weight:700}.profile-picker{display:flex;gap:10px;flex-wrap:wrap}.profile-picker button{width:44px;height:44px;border-radius:50%;border:1px solid var(--control);background:var(--subtle);color:var(--accent);font-size:20px}.profile-picker button.selected{border-color:var(--focus);background:#4934a5;box-shadow:0 0 0 3px #9574eb33}.modal-backdrop{position:fixed;inset:0;background:#05060acc;display:grid;place-items:center;padding:24px;z-index:10}.modal{width:min(720px,100%);max-height:90vh;overflow:auto;box-shadow:0 25px 80px #0008}.modal .panel-head{position:sticky;top:0;background:var(--surface);z-index:1}
+.ticket-layout{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:24px}.ticket-sidebar{border-left:1px solid var(--line);padding-left:22px}.ticket-sidebar h3{margin-top:0}.ticket-card[draggable]{cursor:grab}.ticket-card[draggable]:active{cursor:grabbing}.role-selector{display:block;text-transform:none;overflow-wrap:anywhere}
+.role-selector summary{cursor:pointer;padding:10px;border:1px solid var(--control);border-radius:8px}.role-checks{display:grid;gap:8px;padding:10px;max-height:180px;overflow:auto}.role-checks label{font-size:11px;color:var(--secondary);font-weight:500}.role-checks input{width:auto}@media(max-width:700px){.ticket-layout{grid-template-columns:1fr}.ticket-sidebar{border-left:0;border-top:1px solid var(--line);padding:18px 0 0}}
+
+/* Keep the job under the pointer as requests start and feedback changes. */
+.settings-feedback {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 5;
+  max-width: min(460px, 100vw);
+  overflow-wrap: anywhere;
+}
+.run-job {
+  width: 8.5em;
+}
