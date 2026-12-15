@@ -341,6 +341,13 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Ok' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/queue:
+    get:
+      tags: [runs]
+      operationId: getQueue
+      summary: Tickets that wait for a free worker, in dispatch order
+      responses:
+        '200': { description: 'Waiting tickets', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/QueueEntry' } } } } }
   /api/jobs:
     post:
       tags: [runs]
@@ -796,6 +803,19 @@ components:
         role: { type: string }
         project_id: { type: integer, description: 0 is the global prompt }
         instructions: { type: string }
+    QueueEntry:
+      type: object
+      required: [ticket_id, project_id, title, status, role, priority, agent, position, reason]
+      properties:
+        ticket_id: { type: integer }
+        project_id: { type: integer }
+        title: { type: string }
+        status: { type: string }
+        role: { type: string, description: The role that will work on it next }
+        priority: { type: integer }
+        agent: { type: [string, 'null'], description: Name of the assigned agent, if any }
+        position: { type: integer, description: Place in the queue of its status column, starting at 1 }
+        reason: { type: string, description: Why it is not running yet }
     ScheduledJob:
       type: object
       required: [id, scope, title, instructions, utc_time, timezone, enabled]

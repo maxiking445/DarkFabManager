@@ -52,3 +52,4 @@ export type RoleDraft = {
   scope: number;
   instructions: string;
 };
+export type QueueEntry = Schemas['QueueEntry'];

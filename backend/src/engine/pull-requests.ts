@@ -1,7 +1,7 @@
 import { rows, run, parse } from '../db.ts';
 import { join } from 'node:path';
 import { assignedAgent, project } from './context.ts';
-import { update } from './events.ts';
+import { comment, update } from './events.ts';
 import { git, gh, shellSafeBranch } from './git.ts';
 
 const mergeQueues = new Map<string,Promise<void>>();
@@ -45,13 +45,16 @@ async function mergeUnlocked(ticket:any,p:any,cwd:string,head:string,base:string
   const currentHead=await git(['rev-parse','HEAD'],cwd);
   if(currentHead!==head) { update(ticket.id,'test','stale','PR head changed; re-test required'); return; }
   const remoteBase=await git(['ls-remote','origin',`refs/heads/${p.target_branch}`],cwd); const remoteSha=remoteBase.split(/\s/)[0];
-  if(remoteSha&&remoteSha!==base) { update(ticket.id,'test','stale','Target branch changed; re-test required'); return; }
+  if(remoteSha&&remoteSha!==base) { comment(ticket.id,'Manager',`${p.target_branch} advanced while this ticket was waiting to merge; it is re-tested against the new base.`); update(ticket.id,'test'); return; }
   const data=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state,headRefOid'],cwd));
   if(data.state==='MERGED') { update(ticket.id,'done'); return; }
   if(data.state!=='OPEN'||data.headRefOid!==head) { update(ticket.id,'test','stale','PR changed or closed'); return; }
   const method=parse<any>(p.definition,{}).mergeMethod==='merge'?'--merge':'--squash';
   try { await gh(['pr','merge',String(ticket.pr_number),'--repo',p.github_repo,method],cwd); }
-  catch(error) { update(ticket.id,'test','merge_wait',String(error)); return; }
+  catch(error) {
+    if(/conflict|not mergeable/i.test(String(error))) { comment(ticket.id,'Manager','GitHub reports merge conflicts; the ticket is re-tested against the new base and conflicts go to the implementer.'); update(ticket.id,'test'); return; }
+    update(ticket.id,'test','merge_wait',String(error)); return;
+  }
   const after=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state'],cwd));
   if(after.state==='MERGED') update(ticket.id,'done'); else update(ticket.id,'test','merge_wait','Merge awaits GitHub requirements');
 }

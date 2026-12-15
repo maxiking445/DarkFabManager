@@ -24,7 +24,7 @@ function reserve(ticket:any,role:Role): number | undefined {
     return id;
   });
 }
-function requiredDone(ticketId:number) { return !row("SELECT 1 FROM dependencies d JOIN tickets t ON t.id=d.depends_on WHERE d.ticket_id=? AND t.status!='done'",ticketId); }
+export function requiredDone(ticketId:number) { return !row("SELECT 1 FROM dependencies d JOIN tickets t ON t.id=d.depends_on WHERE d.ticket_id=? AND t.status!='done'",ticketId); }
 export function active(role:Role) { return Number(row("SELECT COUNT(*) AS n FROM runs WHERE status='running' AND role=?",role)?.n||0); }
 export function dispatchWorkers() {
     const limits=parse<any>(setting('limits'),{clarify:1,implement:2,test:1});

@@ -12,6 +12,29 @@ import { controllers } from './run-control.ts';
 import { tick } from './scheduler.ts';
 import { checks, structuredChecks } from './verification.ts';
 
+async function conflictedFiles(cwd:string) {
+  return (await command('git',['diff','--name-only','--diff-filter=U'],cwd)).stdout.split('\n').filter(Boolean);
+}
+async function unresolvedConflicts(cwd:string) {
+  const unmerged=await conflictedFiles(cwd);
+  const markers=(await command('git',['grep','-lE','^(<<<<<<< |>>>>>>> )','--','.'],cwd)).stdout.split('\n').filter(Boolean);
+  return [...new Set([...unmerged.filter(file=>markers.includes(file)),...markers])];
+}
+/** Brings the target branch into the ticket branch before the implementer starts. Conflicts stay in the worktree for the agent to resolve. */
+export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
+  await git(['fetch','origin',p.target_branch],cwd);
+  const pending=(await command('git',['rev-parse','-q','--verify','MERGE_HEAD'],cwd)).code===0;
+  if(!pending) {
+    const base=await git(['rev-parse','FETCH_HEAD'],cwd);
+    if(base===await git(['merge-base','HEAD','FETCH_HEAD'],cwd)) return '';
+    const merged=await command('git',['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local','merge','--no-edit','FETCH_HEAD'],cwd);
+    if(merged.code===0) return '';
+  }
+  const files=await conflictedFiles(cwd);
+  if(!files.length) return '';
+  comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}`);
+  return `\n\nMERGE CONFLICT TASK: The latest ${p.target_branch} was merged into this branch and left conflicts in: ${files.join(', ')}. First resolve every conflict so that both the ticket's changes and the changes already on ${p.target_branch} keep working, and remove all conflict markers (<<<<<<<, =======, >>>>>>>). Then run the build and tests. Do not run git commit or git push; the manager commits.`;
+}
 export function scheduleQuotaRetry(ticketId:number) {
   if(!parse(setting('autoRetryQuota'),false))return;
   const count=Number(row('SELECT retry_count FROM tickets WHERE id=?',ticketId)?.retry_count||0)+1;
@@ -39,20 +62,24 @@ export async function perform(id:number) {
       if(currentBase!==mergeBase) {
         try { await git(['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local','merge','--no-edit','FETCH_HEAD'],cwd); }
         catch(error) {
-          const message=`Target branch merge conflict: ${String(error)}`;
+          const files=await conflictedFiles(cwd);
+          await command('git',['merge','--abort'],cwd);
+          const message=`Target branch merge conflict in ${files.join(', ')||'unknown files'}. The implementation agent resolves it next.`;
           comment(ticket.id,'Manager',message);
-          run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:message}),id);
+          run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:message,files}),id);
           update(ticket.id,'todo','repair','Resolve the target branch merge conflict');
           return;
         }
         await git(['push','origin',ticket.branch],cwd);
       }
     }
+    let extraPrompt='';
+    if(role==='implement') extraPrompt=await syncTargetBranch(ticket,p,cwd);
     run('UPDATE runs SET worktree=? WHERE id=?',cwd,id);
     event(id,'start',`${role} via ${record.provider}${record.model?` (${record.model})`:''}`);
     const snapshot=parse<any>(record.snapshot,{});
     const overrides=Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null));
-    const output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot),cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
+    const output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
     if(controller.signal.aborted) throw Error('Run cancelled by user');
     if(role==='test'&&output.outcome==='pass') {
       const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
@@ -90,6 +117,8 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
       comment(ticket.id,'Manager','Agent reported completion without implementation changes. The ticket file was not committed.');
       update(ticket.id,'draft','needs_human','No implementation changes to commit');return;
     }
+    const unresolved=await unresolvedConflicts(cwd);
+    if(unresolved.length) { comment(ticket.id,'Manager',`Merge conflict markers remain in: ${unresolved.join(', ')}`); update(ticket.id,'progress','blocked',`Unresolved merge conflicts: ${unresolved.join(', ')}`); return; }
     await git(['add','-A'],cwd);
     await git(['add','-f',ticketPath],cwd);
     const staged=await command('git',['diff','--cached','--quiet'],cwd);
@@ -121,6 +150,11 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   else update(ticket.id,'test','checks_failed','Required GitHub checks failed or are missing');
 }
 export function recover() {
+  // Work that a restart cut off goes straight back into the queue; no manual resume needed.
   const orphaned=rows("SELECT * FROM runs WHERE status='running'");
-  for(const item of orphaned) { run("UPDATE runs SET status='interrupted',ended_at=CURRENT_TIMESTAMP WHERE id=?",item.id); const ticket=row('SELECT * FROM tickets WHERE id=?',item.ticket_id); if(ticket) update(ticket.id,ticket.status,'interrupted','Run interrupted by manager restart; resume explicitly'); }
+  for(const item of orphaned) {
+    run("UPDATE runs SET status='interrupted',ended_at=CURRENT_TIMESTAMP WHERE id=?",item.id);
+    const ticket=row('SELECT * FROM tickets WHERE id=?',item.ticket_id);
+    if(ticket) update(ticket.id,ticket.status==='progress'?'todo':ticket.status);
+  }
 }

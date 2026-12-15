@@ -13,11 +13,13 @@ export function parseRoute(hash: string) {
   const projectId = Number(match?.[3] || 0);
   if (!view || !Number.isSafeInteger(id) || !Number.isSafeInteger(projectId)
       || (view === 'ticket' ? !id : view !== 'runs' && view !== 'settings' && id)
+      || (view === 'runs' && item && !id && item !== 'queue')
       || (view === 'settings' && item && !settingsTabs.includes(item as typeof settingsTabs[number]))) {
     return {view: 'board' as const, projectId: 0, selected: 0, selectedRun: 0, invalid: !!hash};
   }
   return {view, projectId, selected: view === 'ticket' ? id : 0,
     selectedRun: view === 'runs' ? id : 0,
+    ...(view === 'runs' && item === 'queue' ? {queue: true} : {}),
     ...(view === 'settings' ? {tab: (item || 'providers') as typeof settingsTabs[number]} : {}), invalid: false};
 }
 

@@ -7,3 +7,4 @@ export { cancel } from './run-control.ts';
 export { recover } from './runner.ts';
 
 
+export { queue } from './queue.ts';

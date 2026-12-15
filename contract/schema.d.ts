@@ -541,6 +541,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tickets that wait for a free worker, in dispatch order */
+        get: operations["getQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs": {
         parameters: {
             query?: never;
@@ -1026,6 +1043,21 @@ export interface components {
             /** @description 0 is the global prompt */
             project_id: number;
             instructions: string;
+        };
+        QueueEntry: {
+            ticket_id: number;
+            project_id: number;
+            title: string;
+            status: string;
+            /** @description The role that will work on it next */
+            role: string;
+            priority: number;
+            /** @description Name of the assigned agent */
+            agent: string | null;
+            /** @description Place in the queue of its status column */
+            position: number;
+            /** @description Why it is not running yet */
+            reason: string;
         };
         ScheduledJob: {
             id: number;
@@ -1915,6 +1947,26 @@ export interface operations {
         responses: {
             200: components["responses"]["Ok"];
             404: components["responses"]["Error"];
+        };
+    };
+    getQueue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Waiting tickets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueEntry"][];
+                };
+            };
         };
     };
     createJob: {
