@@ -26,9 +26,34 @@ npm run build
 npm start
 ```
 
-The app listens on `127.0.0.1:3000` by default. `npm run dev` starts the API and Vite development server; open the Vite URL. Set `DATA_DIR` for persistent data and `PROJECT_ROOT` to restrict project paths. The Docker configuration uses `/data/repos` as that root. `HOST` and `PORT` control the bind address.
+The app listens on `127.0.0.1:3000` by default. `npm run dev` starts the API and the Vite development server (`frontend`); open the Vite URL. Set `DATA_DIR` for persistent data and `PROJECT_ROOT` to restrict project paths. The Docker configuration uses `/data/repos` as that root. `HOST` and `PORT` control the bind address.
 
 Run `npm test` for API, persistence and a complete simulated workflow using local Git and fake provider/GitHub CLIs. Run `npm run build` for TypeScript and frontend checks.
+
+## Project layout
+
+The repository is an npm workspace with three packages that only meet at the API contract.
+
+```
+contract/   openapi.yaml (the contract), schema.d.ts (generated types), ticket-status.ts (code both sides share)
+backend/    Fastify API, SQLite, ticket engine and agent runners   (backend/src)
+frontend/   React + Vite single page app                            (frontend/src)
+tests/      Playwright browser tests (need Chromium: npx playwright install chromium)
+```
+
+**Backend** (`backend/src`): `routes/` has one file per API area, `schemas.ts` validates requests, `serializers.ts` shapes responses, `services/` holds logic that is not HTTP (repository files, MCP server), and `engine/` is the ticket workflow split by concern (dispatch, runner, git, pull requests, verification, scheduler).
+
+**Frontend** (`frontend/src`): `App.tsx` wires the URL, workspace data and the ticket dialog to the views. `features/<area>/` holds one folder per screen (board, tickets, projects, runs, decisions, settings, agents), `components/ui` has the shared building blocks (Button, Modal, TextField, Badge, ...), `components/layout` the shell, `hooks/` the data hooks, `services/` the typed API client and `styles/` the CSS in small files imported in order by `styles/index.css`.
+
+### Changing the API
+
+1. Edit `contract/openapi.yaml`.
+2. Run `npm run contract:generate` to update `contract/schema.d.ts`.
+3. Change backend and frontend; both are type-checked against the generated types.
+
+`backend/src/contract.test.ts` fails when a route exists only in the contract or only in the server, and when real responses no longer match their schemas. `npm run build` fails when `schema.d.ts` is out of date.
+
+Tests: `npm test` runs backend and frontend unit tests. Browser tests: `node --import tsx --test tests/<file>` after `npm run build` (see the header of each file).
 
 ## Workflow
 

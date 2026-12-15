@@ -22,7 +22,7 @@ function assertContrast(foreground, background, minimum, description) {
 
 // Install Chromium with npx playwright install chromium or set CHROMIUM_PATH.
 test('theme follows the system until a keyboard choice and survives automatic updates', async t => {
-  const server = await createServer({ server: { host: '127.0.0.1', port: 0 } });
+  const server = await createServer({ root: 'frontend', server: { host: '127.0.0.1', port: 0 } });
   t.after(() => server.close());
   await server.listen();
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
@@ -92,7 +92,7 @@ test('theme follows the system until a keyboard choice and survives automatic up
   await check('light');
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: /Settings$/ }).click();
   await page.getByRole('heading', { name: 'Providers', exact: true }).waitFor();
   for (const theme of ['light', 'dark']) {
     await check(theme);
@@ -116,7 +116,7 @@ test('theme follows the system until a keyboard choice and survives automatic up
     await page.setViewportSize({ width, height });
     for (const theme of ['dark', 'light']) {
       await check(theme);
-      await page.getByRole('link', { name: 'Board', exact: true }).click();
+      await page.getByRole('link', { name: /Board$/ }).click();
       const card = page.getByRole('link', { name: /Theme test ticket/ });
       await card.waitFor();
       const badge = card.getByText('blocked', { exact: true });
@@ -173,15 +173,15 @@ test('theme follows the system until a keyboard choice and survives automatic up
       const detailsBackground = await details.evaluate(el => getComputedStyle(el).backgroundColor);
       assertContrast(titleColor, detailsBackground, 4.5, `${theme} ticket details at ${width}px`);
       await details.getByRole('button', { name: 'Close ticket' }).click();
-      await page.getByRole('link', { name: 'Runs', exact: true }).click();
+      await page.getByRole('link', { name: /Runs$/ }).click();
       await page.getByRole('heading', { name: 'Runs', exact: true }).waitFor();
-      await page.getByRole('link', { name: 'Needs attention', exact: true }).click();
+      await page.getByRole('link', { name: /Needs attention$/ }).click();
       await page.getByRole('heading', { name: 'Needs attention', exact: true }).waitFor();
-      await page.getByRole('link', { name: 'Projects', exact: true }).click();
+      await page.getByRole('link', { name: /Projects$/ }).click();
       await page.getByRole('button', { name: /new project/i }).click();
       await page.getByRole('textbox', { name: 'Project name' }).waitFor();
       await page.getByRole('button', { name: 'Close', exact: true }).click();
-      await page.getByRole('link', { name: 'Settings', exact: true }).click();
+      await page.getByRole('link', { name: /Settings$/ }).click();
       await page.getByRole('heading', { name: 'Providers', exact: true }).waitFor();
       await check(theme);
       await toggle.click();

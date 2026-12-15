@@ -1,0 +1,5 @@
+\n.ticket-layout{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:24px}
+.ticket-sidebar{border-left:1px solid #303342;padding-left:22px}
+.ticket-sidebar h3{margin-top:0}
+.ticket-card[draggable]{cursor:grab}
+.ticket-card[draggable]:active{cursor:grabbing}

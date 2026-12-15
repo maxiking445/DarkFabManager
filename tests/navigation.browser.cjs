@@ -32,7 +32,7 @@ async function openWorkspace(t, hash) {
     if (url.pathname.startsWith('/api/')) {
       return url.pathname in fixtures ? route.fulfill({ json: fixtures[url.pathname] }) : route.fulfill({ status: 404, json: {} });
     }
-    return route.fulfill({ path: path.join('dist', url.pathname === '/' ? 'index.html' : url.pathname) });
+    return route.fulfill({ path: path.join('frontend/dist', url.pathname === '/' ? 'index.html' : url.pathname) });
   });
   const page = await context.newPage();
   await page.goto(workspace + hash);
