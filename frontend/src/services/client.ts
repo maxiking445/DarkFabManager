@@ -1,0 +1,78 @@
+import createClient from 'openapi-fetch';
+import type { components, paths } from '@darkfab/contract/schema';
+
+const client = createClient<paths>({ baseUrl: '' });
+
+type Result<T> = { data?: T; error?: unknown; response: Response };
+
+/** Returns the response body, or throws `Error(message)` for any non-2xx answer. */
+async function unwrap<T>(request: Promise<Result<T>>): Promise<T> {
+  const { data, error, response } = await request;
+  if (!response.ok) {
+    const message = typeof error === 'object' && error !== null ? (error as { error?: string }).error : undefined;
+    throw Error(message || `HTTP ${response.status}`);
+  }
+  return data as T;
+}
+
+type Schemas = components['schemas'];
+type Body<K extends keyof Schemas> = Schemas[K];
+
+/**
+ * One function per contract operation. Request and response types come from the OpenAPI
+ * document, so a change of the contract surfaces here as a compile error.
+ */
+export const api = {
+  // system
+  state: () => unwrap(client.GET('/api/state')),
+  providers: () => unwrap(client.GET('/api/providers')),
+
+  // projects
+  createProject: (body: Body<'ProjectInput'>) => unwrap(client.POST('/api/projects', { body })),
+  updateProject: (id: number, body: Body<'ProjectInput'>) => unwrap(client.PUT('/api/projects/{id}', { params: { path: { id } }, body })),
+  initializeProject: (id: number) => unwrap(client.POST('/api/projects/{id}/initialize', { params: { path: { id } } })),
+  analyzeProject: (id: number) => unwrap(client.POST('/api/projects/{id}/analyze', { params: { path: { id } } })),
+  importIssues: (id: number) => unwrap(client.POST('/api/projects/{id}/import-issues', { params: { path: { id } } })),
+  inspectPath: (path: string) => unwrap(client.GET('/api/inspect', { params: { query: { path } } })),
+  githubRepos: () => unwrap(client.GET('/api/github/repos')),
+
+  // tickets
+  ticket: (id: number) => unwrap(client.GET('/api/tickets/{id}', { params: { path: { id } } })),
+  createTicket: (body: Body<'TicketInput'>) => unwrap(client.POST('/api/tickets', { body })),
+  updateTicket: (id: number, body: Body<'TicketInput'>) => unwrap(client.PUT('/api/tickets/{id}', { params: { path: { id } }, body })),
+  deleteTicket: (id: number) => unwrap(client.DELETE('/api/tickets/{id}', { params: { path: { id } } })),
+  moveTicket: (id: number, status: Body<'TicketStatus'>, comment: string) =>
+    unwrap(client.POST('/api/tickets/{id}/move', { params: { path: { id } }, body: { status, comment } })),
+  moveTickets: (projectId: number, ids: number[], status: string, comment: string) =>
+    unwrap(client.POST('/api/projects/{id}/tickets/move', { params: { path: { id: projectId } }, body: { ids, status, comment } })),
+  approveTicket: (id: number) => unwrap(client.POST('/api/tickets/{id}/approve', { params: { path: { id } } })),
+  resumeTicket: (id: number) => unwrap(client.POST('/api/tickets/{id}/resume', { params: { path: { id } } })),
+  pauseTicket: (id: number) => unwrap(client.POST('/api/tickets/{id}/pause', { params: { path: { id } } })),
+  addComment: (id: number, body: string) => unwrap(client.POST('/api/tickets/{id}/comments', { params: { path: { id } }, body: { body } })),
+  setDependencies: (id: number, ids: number[]) => unwrap(client.PUT('/api/tickets/{id}/dependencies', { params: { path: { id } }, body: { ids } })),
+  previewInstructions: (id: number, role: string) =>
+    unwrap(client.GET('/api/tickets/{id}/instructions/{role}', { params: { path: { id, role } } })),
+
+  // runs and jobs
+  run: (id: number) => unwrap(client.GET('/api/runs/{id}', { params: { path: { id } } })),
+  runEvents: (id: number) => unwrap(client.GET('/api/runs/{id}/events', { params: { path: { id } } })),
+  cancelRun: (id: number) => unwrap(client.POST('/api/runs/{id}/cancel', { params: { path: { id } } })),
+  createJob: (body: Body<'JobInput'>) => unwrap(client.POST('/api/jobs', { body })),
+  updateJob: (id: number, body: Body<'JobInput'>) => unwrap(client.PUT('/api/jobs/{id}', { params: { path: { id } }, body })),
+  runJob: (id: number) => unwrap(client.POST('/api/jobs/{id}/run', { params: { path: { id } } })),
+
+  // agents, roles, settings
+  createAgent: (body: Body<'AgentInput'>) => unwrap(client.POST('/api/agents', { body })),
+  updateAgent: (id: number, body: Body<'AgentInput'>) => unwrap(client.PUT('/api/agents/{id}', { params: { path: { id } }, body })),
+  createRole: (body: { key: string; name: string; icon?: string }) => unwrap(client.POST('/api/roles/catalog', { body })),
+  saveRolePrompt: (role: string, project: number, instructions: string) =>
+    unwrap(client.PUT('/api/roles/{role}/{project}', { params: { path: { role, project } }, body: { instructions } })),
+  resetRolePrompt: (role: string, project: number) =>
+    unwrap(client.POST('/api/roles/{role}/{project}/reset', { params: { path: { role, project } } })),
+  saveSettings: (body: Body<'SettingsPatch'>) => unwrap(client.PUT('/api/settings', { body })),
+
+  // integrations
+  startLogin: (provider: string) => unwrap(client.POST('/api/login/{session}', { params: { path: { session: provider } } })),
+  loginStatus: (id: string) => unwrap(client.GET('/api/login/{session}', { params: { path: { session: id } } })),
+  setupMcp: (provider: 'codex' | 'claude') => unwrap(client.POST('/api/mcp/setup', { body: { provider } }))
+};

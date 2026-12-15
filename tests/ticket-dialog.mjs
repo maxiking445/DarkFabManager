@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
 test('ticket details preserve the board and attention list', async t => {
-  const server = await createServer({server:{host:'127.0.0.1',port:0}});
+  const server = await createServer({root:'frontend',server:{host:'127.0.0.1',port:0}});
   await server.listen();
   t.after(() => server.close());
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});

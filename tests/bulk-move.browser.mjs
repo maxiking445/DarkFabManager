@@ -12,8 +12,8 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 test('board selection, group drag, keyboard and touch moves share the same workflow', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'bulk-move-browser-'));
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
-  const { app } = await import('../server/index.ts');
-  const { run } = await import('../server/db.ts');
+  const { app } = await import('../backend/src/index.ts');
+  const { run } = await import('../backend/src/db.ts');
   run("INSERT INTO projects(id,name,repo_path) VALUES (1,'Example',?)", dir);
   run("UPDATE settings SET value='true' WHERE key='paused'");
   run("INSERT INTO tickets(id,project_id,title,status) VALUES (1,1,'Alpha','draft'), (2,1,'Beta','ready_check'), (3,1,'Gamma','draft')");
@@ -31,7 +31,7 @@ test('board selection, group drag, keyboard and touch moves share the same workf
       const { hostname, pathname } = new URL(request.url());
       if (hostname !== 'localhost' || pathname === '/api/events') return route.abort();
       if (!pathname.startsWith('/api/')) {
-        return route.fulfill({ path: 'dist' + (pathname === '/' ? '/index.html' : pathname) });
+        return route.fulfill({ path: 'frontend/dist' + (pathname === '/' ? '/index.html' : pathname) });
       }
       if (request.method() === 'POST' && pathname.endsWith('/move')) {
         requests.push({ pathname, body: request.postDataJSON() });

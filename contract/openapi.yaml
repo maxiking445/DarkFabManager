@@ -1,0 +1,913 @@
+openapi: 3.1.0
+info:
+  title: DarkFabManager API
+  version: 0.1.0
+  description: |
+    Contract between the DarkFabManager backend and frontend.
+
+    This file is the single source of truth:
+    - `npm run contract:generate` writes the TypeScript types in `schema.d.ts`, which the
+      frontend API client and the backend serializers are checked against.
+    - `backend/src/contract.test.ts` fails when a route exists in only one of the spec and the
+      server, or when a response no longer matches its schema.
+
+    Change the contract first, regenerate the types, then change both sides.
+servers:
+  - url: /
+tags:
+  - { name: system, description: 'Health, aggregated state, live events' }
+  - { name: projects, description: Repositories the manager works on }
+  - { name: tickets, description: Tickets and their lifecycle }
+  - { name: runs, description: Agent runs and scheduled jobs }
+  - { name: agents, description: Worker profiles }
+  - { name: configuration, description: Roles and manager settings }
+  - { name: integrations, description: 'Providers, GitHub, MCP' }
+paths:
+  /api/health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Liveness probe
+      responses:
+        '200': { description: 'Server is running', content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean } } } } } }
+  /api/state:
+    get:
+      tags: [system]
+      operationId: getState
+      summary: Everything the UI needs to render the workspace
+      parameters:
+        - name: run
+          in: query
+          required: false
+          description: 'Run id that is always included in `runs`, even when it is older than the latest 100.'
+          schema: { type: integer }
+      responses:
+        '200': { description: 'Workspace state', content: { application/json: { schema: { $ref: '#/components/schemas/State' } } } }
+  /api/providers:
+    get:
+      tags: [integrations]
+      operationId: getProviders
+      summary: Availability, login state and models of every provider
+      responses:
+        '200': { description: 'Providers by name (codex, claude, ollama, github)', content: { application/json: { schema: { $ref: '#/components/schemas/Providers' } } } }
+  /api/events:
+    get:
+      tags: [system]
+      operationId: streamEvents
+      summary: Server-sent event stream
+      description: 'Each message is `data: <JSON LiveEvent>`. A keep-alive comment is sent every 20 seconds.'
+      responses:
+        '200': { description: 'Event stream', content: { text/event-stream: { schema: { type: string } } } }
+  /api/github/repos:
+    get:
+      tags: [integrations]
+      operationId: listGithubRepos
+      summary: Repositories visible to the authenticated GitHub CLI
+      responses:
+        '200': { description: 'Repositories', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/GithubRepo' } } } } }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/github/clone:
+    post:
+      tags: [integrations]
+      operationId: cloneGithubRepo
+      summary: Clone a repository into the managed data directory
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [repo], properties: { repo: { type: string, examples: [owner/name] } } } } } }
+      responses:
+        '200': { description: 'Clone location', content: { application/json: { schema: { type: object, required: [path, repo], properties: { path: { type: string }, repo: { type: string } } } } } }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/login/{session}:
+    parameters:
+      - name: session
+        in: path
+        required: true
+        description: Provider name for POST (codex, claude, github); login session id for GET.
+        schema: { type: string }
+    post:
+      tags: [integrations]
+      operationId: startLogin
+      summary: Start an interactive provider login
+      responses:
+        '200': { description: 'Login session started', content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+    get:
+      tags: [integrations]
+      operationId: getLoginStatus
+      summary: Progress of a login session
+      responses:
+        '200': { description: 'Login output', content: { application/json: { schema: { $ref: '#/components/schemas/LoginStatus' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/mcp/setup:
+    post:
+      tags: [integrations]
+      operationId: setupMcp
+      summary: Register this manager as an MCP server with a provider CLI
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [provider], properties: { provider: { type: string, enum: [codex, claude] } } } } } }
+      responses:
+        '200': { description: 'Setup result', content: { application/json: { schema: { $ref: '#/components/schemas/McpSetupResult' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/inspect:
+    get:
+      tags: [projects]
+      operationId: inspectPath
+      summary: Suggest project settings from a repository folder
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 'Inspection result', content: { application/json: { schema: { $ref: '#/components/schemas/Inspection' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/projects:
+    post:
+      tags: [projects]
+      operationId: createProject
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ProjectInput' } } } }
+      responses:
+        '201': { description: 'Created', content: { application/json: { schema: { type: object, required: [id, imported], properties: { id: { type: integer }, imported: { type: integer, description: Tickets imported from the repository } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/projects/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      tags: [projects]
+      operationId: updateProject
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ProjectInput' } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/projects/{id}/inspect:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [projects]
+      operationId: inspectProject
+      summary: Build files found in the project repository
+      responses:
+        '200': { description: 'Map of file name to parsed content or `{present:true}`', content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/projects/{id}/initialize:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [projects]
+      operationId: initializeProject
+      summary: Create the .darkfab folder and import existing ticket files
+      responses:
+        '200': { description: 'Initialized', content: { application/json: { schema: { type: object, required: [ok, path, imported], properties: { ok: { type: boolean }, path: { type: string }, imported: { type: integer } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/projects/{id}/analyze:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [projects]
+      operationId: analyzeProject
+      summary: Create a baseline definition and draft tickets from the repository layout
+      responses:
+        '200': { description: 'Analysis result', content: { application/json: { schema: { type: object, required: [ok, modules, created, definition], properties: { ok: { type: boolean }, modules: { type: array, items: { type: string } }, created: { type: array, items: { type: integer } }, definition: { $ref: '#/components/schemas/ProjectDefinition' } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/projects/{id}/issues:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [projects]
+      operationId: listProjectIssues
+      summary: Open GitHub issues of the project repository
+      responses:
+        '200': { description: 'Issues as returned by `gh issue list`', content: { application/json: { schema: { type: array, items: { type: object, additionalProperties: true } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/projects/{id}/import-issues:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [projects]
+      operationId: importProjectIssues
+      summary: Turn open GitHub issues into draft tickets
+      responses:
+        '200': { description: 'Import result', content: { application/json: { schema: { type: object, required: [created, found, role], properties: { created: { type: array, items: { type: integer } }, found: { type: integer }, role: { type: string, enum: [writer, default] } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/tickets:
+    post:
+      tags: [tickets]
+      operationId: createTicket
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TicketInput' } } } }
+      responses:
+        '201': { $ref: '#/components/responses/Created' }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [tickets]
+      operationId: getTicket
+      responses:
+        '200': { description: 'Ticket with its comments, runs and checks', content: { application/json: { schema: { $ref: '#/components/schemas/TicketDetail' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [tickets]
+      operationId: updateTicket
+      description: Raises the revision. A ticket that is already in progress becomes `stale`.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TicketInput' } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [tickets]
+      operationId: deleteTicket
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/dependencies:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      tags: [tickets]
+      operationId: setTicketDependencies
+      summary: Replace the tickets this ticket depends on
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [ids], properties: { ids: { type: array, items: { type: integer } } } } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/comments:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: addTicketComment
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string } } } } } }
+      responses:
+        '201': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/move:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: moveTicket
+      summary: Move a ticket to another board column
+      description: '`done` cannot be requested; it is set by verification and merge.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { $ref: '#/components/schemas/TicketStatus' }
+                comment: { type: string, description: Optional explanation stored as a ticket comment }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/projects/{id}/tickets/move:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: moveTickets
+      summary: Move several tickets of one project to the same column
+      description: Nothing is moved when any ticket or the destination is invalid; execution failures are reported per ticket.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids, status]
+              properties:
+                ids: { type: array, minItems: 1, items: { type: integer, minimum: 1 } }
+                status: { type: string }
+                comment: { type: string, description: Optional explanation stored as a comment on each moved ticket }
+      responses:
+        '200': { description: Outcome per ticket, content: { application/json: { schema: { $ref: '#/components/schemas/BulkMoveResult' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/approve:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: approveTicket
+      summary: Send a draft ticket into Ready Check
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/resume:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: resumeTicket
+      summary: Clear a resumable flag so work continues
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/pause:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: pauseTicket
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/instructions/{role}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - { name: role, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [tickets]
+      operationId: previewInstructions
+      summary: The effective instructions an agent would receive for a role
+      responses:
+        '200': { description: 'Instruction snapshot', content: { application/json: { schema: { $ref: '#/components/schemas/InstructionSnapshot' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/runs/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [runs]
+      operationId: getRun
+      summary: A single run, also when it is older than the runs listed in the state
+      responses:
+        '200': { description: 'Run summary', content: { application/json: { schema: { $ref: '#/components/schemas/RunSummary' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/runs/{id}/events:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [runs]
+      operationId: listRunEvents
+      summary: Saved console output of a run
+      responses:
+        '200': { description: 'Events in order', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/RunEvent' } } } } }
+  /api/runs/{id}/cancel:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [runs]
+      operationId: cancelRun
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/jobs:
+    post:
+      tags: [runs]
+      operationId: createJob
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/JobInput' } } } }
+      responses:
+        '201': { $ref: '#/components/responses/Created' }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/jobs/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      tags: [runs]
+      operationId: updateJob
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/JobInput' } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/jobs/{id}/run:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [runs]
+      operationId: runJobNow
+      summary: Start a scheduled job immediately without changing its schedule
+      responses:
+        '202': { description: 'Run accepted', content: { application/json: { schema: { type: object, required: [runId], properties: { runId: { type: integer } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/agents:
+    post:
+      tags: [agents]
+      operationId: createAgent
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentInput' } } } }
+      responses:
+        '201': { $ref: '#/components/responses/Created' }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/agents/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      tags: [agents]
+      operationId: updateAgent
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentInput' } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/roles/catalog:
+    post:
+      tags: [configuration]
+      operationId: createRole
+      summary: Add (or replace) a role in the catalog
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string }, icon: { type: string } } } } } }
+      responses:
+        '200': { description: 'Stored role', content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/roles/{role}/{project}:
+    parameters:
+      - { name: role, in: path, required: true, schema: { type: string } }
+      - { name: project, in: path, required: true, description: 'Project id, or 0 for the global prompt', schema: { type: integer } }
+    put:
+      tags: [configuration]
+      operationId: saveRolePrompt
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [instructions], properties: { instructions: { type: string } } } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/roles/{role}/{project}/reset:
+    parameters:
+      - { name: role, in: path, required: true, schema: { type: string } }
+      - { name: project, in: path, required: true, description: 'Project id, or 0 for the global prompt', schema: { type: integer } }
+    post:
+      tags: [configuration]
+      operationId: resetRolePrompt
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/settings:
+    put:
+      tags: [configuration]
+      operationId: saveSettings
+      summary: Update one or more manager settings
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SettingsPatch' } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+  /mcp:
+    get:
+      tags: [integrations]
+      operationId: describeMcp
+      summary: MCP server description
+      responses:
+        '200': { description: 'Server info', content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+    post:
+      tags: [integrations]
+      operationId: callMcp
+      summary: MCP JSON-RPC endpoint used by agents
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+      responses:
+        '200': { description: 'JSON-RPC response', content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '204': { description: 'Notification accepted' }
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+  responses:
+    Ok:
+      description: Success
+      content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean } } } } }
+    Created:
+      description: Created
+      content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: integer } } } } }
+    Error:
+      description: Request failed
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    TicketStatus:
+      type: string
+      enum: [draft, ready_check, todo, progress, test, done]
+    BulkMoveResult:
+      type: object
+      required: [moved, unchanged, failed]
+      properties:
+        moved: { type: array, items: { type: integer } }
+        unchanged: { type: array, description: Tickets that were already in the destination, items: { type: integer } }
+        failed:
+          type: array
+          items:
+            type: object
+            required: [id, reason]
+            properties:
+              id: { type: integer }
+              reason: { type: string }
+    TicketType:
+      type: string
+      enum: [story, bugfix, feature]
+    Provider:
+      type: string
+      enum: [codex, claude, ollama]
+    Role:
+      type: string
+      description: Role key from the role catalog (clarify, implement, test, review, ux, or a custom role)
+    ModelChoice:
+      type: object
+      properties:
+        provider: { type: string, description: Empty means "use the default" }
+        model: { type: string }
+    ProjectDefinition:
+      type: object
+      description: Free-form project description. Known keys are listed; others are preserved.
+      additionalProperties: true
+      properties:
+        purpose: { type: string }
+        audience: { type: string }
+        behavior: { type: string }
+        scope: { type: string }
+        boundaries: { type: string }
+        languages: { type: string }
+        frameworks: { type: string }
+        runtime: { type: string }
+        packageManager: { type: string }
+        database: { type: string }
+        architecture: { type: string }
+        conventions: { type: string }
+        installCommand: { type: string }
+        startCommand: { type: string }
+        buildCommand: { type: string }
+        testCommand: { type: string }
+        testEnvironment: { type: string }
+        qualityRules: { type: string }
+        requiredChecks: { type: array, items: { type: string } }
+        workerLimit: { type: integer }
+        mergeMethod: { type: string, enum: [squash, merge] }
+        mergeAfterReview: { type: boolean }
+        codeReview: { type: boolean }
+        notes: { type: string }
+        roleModels:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/ModelChoice' }
+    Project:
+      type: object
+      required: [id, name, repo_path, github_repo, target_branch, definition]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        repo_path: { type: string }
+        github_repo: { type: string }
+        target_branch: { type: string }
+        definition: { $ref: '#/components/schemas/ProjectDefinition' }
+        created_at: { type: string }
+        updated_at: { type: string }
+    ProjectInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1 }
+        repo_path: { type: string }
+        github_repo: { type: string }
+        target_branch: { type: string }
+        definition: { $ref: '#/components/schemas/ProjectDefinition' }
+    HttpCheck:
+      type: object
+      properties:
+        url: { type: string }
+        method: { type: string }
+        expectedStatus: { type: integer }
+        credentialEnv: { type: string }
+    CheckConfig:
+      type: object
+      additionalProperties: true
+      properties:
+        testCommand: { type: string }
+        http: { type: array, items: { $ref: '#/components/schemas/HttpCheck' } }
+    TicketBase:
+      type: object
+      required:
+        - id
+        - project_id
+        - title
+        - description
+        - acceptance
+        - instructions
+        - test_instructions
+        - ticket_type
+        - desired_behavior
+        - unacceptable_behavior
+        - agent_assignments
+        - review_agents
+        - required_capabilities
+        - priority
+        - status
+        - flag
+        - wait_reason
+        - role_models
+        - revision
+        - pr_url
+        - repair_count
+      properties:
+        id: { type: integer }
+        project_id: { type: integer }
+        title: { type: string }
+        description: { type: string }
+        acceptance: { type: string }
+        instructions: { type: string }
+        test_instructions: { type: string }
+        ticket_type: { $ref: '#/components/schemas/TicketType' }
+        desired_behavior: { type: string }
+        unacceptable_behavior: { type: string }
+        agent_assignments:
+          type: object
+          description: Agent id per role (0 = default agent)
+          additionalProperties: { type: integer }
+        review_agents: { type: array, items: { type: integer } }
+        required_capabilities:
+          type: object
+          additionalProperties: { type: array, items: { type: string } }
+        priority: { type: integer, minimum: 1, maximum: 4 }
+        status: { $ref: '#/components/schemas/TicketStatus' }
+        flag:
+          type: string
+          description: Why the ticket is waiting (empty when it is not). See the UI for the known flags.
+        wait_reason: { type: string }
+        role_models:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/ModelChoice' }
+        revision: { type: integer }
+        approved_revision: { type: [integer, 'null'] }
+        branch: { type: string }
+        pr_number: { type: [integer, 'null'] }
+        pr_url: { type: string }
+        repair_count: { type: integer }
+        approved_at: { type: [string, 'null'] }
+        retry_at: { type: string }
+        retry_count: { type: integer }
+        created_at: { type: string }
+        updated_at: { type: string }
+    Ticket:
+      description: Ticket as listed in `State`. `check_config` is still the stored JSON string here.
+      allOf:
+        - $ref: '#/components/schemas/TicketBase'
+        - type: object
+          properties:
+            check_config: { type: string }
+    TicketDetail:
+      description: Ticket as returned by `GET /api/tickets/{id}`.
+      allOf:
+        - $ref: '#/components/schemas/TicketBase'
+        - type: object
+          required: [check_config, dependencies, comments, runs, checks]
+          properties:
+            check_config: { $ref: '#/components/schemas/CheckConfig' }
+            dependencies: { type: array, items: { type: integer } }
+            comments: { type: array, items: { $ref: '#/components/schemas/Comment' } }
+            runs: { type: array, items: { $ref: '#/components/schemas/Run' } }
+            checks: { type: array, items: { $ref: '#/components/schemas/Check' } }
+    TicketInput:
+      type: object
+      required: [title, desired_behavior, unacceptable_behavior]
+      properties:
+        project_id: { type: integer, minimum: 1, description: Required when creating }
+        title: { type: string, minLength: 1 }
+        description: { type: string }
+        acceptance: { type: string }
+        instructions: { type: string }
+        test_instructions: { type: string }
+        ticket_type: { $ref: '#/components/schemas/TicketType' }
+        desired_behavior: { type: string, minLength: 1 }
+        unacceptable_behavior: { type: string, minLength: 1 }
+        agent_assignments: { type: object, additionalProperties: { type: integer, minimum: 0 } }
+        review_agents: { type: array, items: { type: integer, minimum: 1 } }
+        required_capabilities: { type: object, additionalProperties: { type: array, items: { type: string } } }
+        priority: { type: integer, minimum: 1, maximum: 4 }
+        role_models: { type: object, additionalProperties: { $ref: '#/components/schemas/ModelChoice' } }
+        check_config: { $ref: '#/components/schemas/CheckConfig' }
+    Comment:
+      type: object
+      required: [id, ticket_id, author, body, created_at]
+      properties:
+        id: { type: integer }
+        ticket_id: { type: integer }
+        author: { type: string }
+        body: { type: string }
+        created_at: { type: string }
+    Check:
+      type: object
+      required: [id, ticket_id, kind, status, evidence]
+      properties:
+        id: { type: integer }
+        ticket_id: { type: integer }
+        run_id: { type: [integer, 'null'] }
+        kind: { type: string }
+        status: { type: string }
+        evidence: { type: string }
+        head_sha: { type: string }
+        base_sha: { type: string }
+        created_at: { type: string }
+    InstructionSnapshot:
+      type: object
+      description: The context handed to an agent. Also stored on each run as `snapshot`.
+      additionalProperties: true
+      properties:
+        role: { type: string }
+        agent:
+          type: [object, 'null']
+          additionalProperties: true
+          properties:
+            name: { type: string }
+            avatar: { type: string }
+        global: { type: string }
+        local: { type: string }
+        project: { type: object, additionalProperties: true }
+        ticket: { type: object, additionalProperties: true }
+        dependencies: { type: array, items: { type: object, additionalProperties: true } }
+        comments: { type: array, items: { type: object, additionalProperties: true } }
+    RunSummary:
+      type: object
+      required: [id, ticket_id, role, provider, model, status]
+      properties:
+        id: { type: integer }
+        ticket_id: { type: integer, description: 0 for global jobs }
+        role: { type: string }
+        provider: { type: string }
+        model: { type: string }
+        status: { type: string }
+    Run:
+      allOf:
+        - $ref: '#/components/schemas/RunSummary'
+        - type: object
+          properties:
+            job_id: { type: [integer, 'null'] }
+            job_title: { type: [string, 'null'] }
+            trigger_source: { type: [string, 'null'], enum: [manual, scheduled, null] }
+            requested_at: { type: [string, 'null'] }
+            started_at: { type: [string, 'null'] }
+            ended_at: { type: [string, 'null'] }
+            worktree: { type: string }
+            head_sha: { type: string }
+            base_sha: { type: string }
+            snapshot: { $ref: '#/components/schemas/InstructionSnapshot' }
+            result: { type: object, additionalProperties: true }
+    RunEvent:
+      type: object
+      required: [id, kind, message]
+      properties:
+        id: { type: integer }
+        run_id: { type: integer }
+        kind: { type: string }
+        message: { type: string }
+        created_at: { type: string }
+    LiveEvent:
+      type: object
+      description: Message on the event stream. `event` messages carry live run output.
+      required: [type, data]
+      properties:
+        type: { type: string, examples: [event, ticket, scheduler, runner] }
+        data: { type: object, additionalProperties: true }
+    AgentInput:
+      type: object
+      required: [name, provider]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        role: { type: string, maxLength: 40, description: Legacy single role }
+        roles: { type: array, items: { type: string } }
+        provider: { type: string, enum: ['', codex, claude, ollama] }
+        model: { type: string, maxLength: 100 }
+        avatar: { type: string, enum: [fox, owl, wolf, cat, bear, rabbit, otter, raven] }
+        instructions: { type: string }
+        capabilities: { type: string }
+        permissions: { $ref: '#/components/schemas/AgentPermissions' }
+        enabled: { type: boolean }
+        thinking_level: { type: string, enum: [low, medium, high, xhigh] }
+    AgentPermissions:
+      type: object
+      additionalProperties: true
+      properties:
+        codexApproval: { type: string, enum: ['', never, on-request, auto-review] }
+        claudeMode: { type: string, enum: ['', manual, acceptEdits, auto] }
+    AgentProfile:
+      type: object
+      required: [id, name, role, roles, provider, model, avatar, instructions, capabilities, permissions, enabled, thinking_level]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        role: { type: string, description: First entry of `roles` }
+        roles: { type: array, items: { type: string } }
+        provider: { type: string }
+        model: { type: string }
+        avatar: { type: string }
+        instructions: { type: string }
+        capabilities: { type: string }
+        permissions: { $ref: '#/components/schemas/AgentPermissions' }
+        enabled: { type: boolean }
+        thinking_level: { type: string }
+        created_at: { type: string }
+    RoleCatalogEntry:
+      type: object
+      required: [key, name, icon]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        icon: { type: string }
+    RolePrompt:
+      type: object
+      required: [role, project_id, instructions]
+      properties:
+        role: { type: string }
+        project_id: { type: integer, description: 0 is the global prompt }
+        instructions: { type: string }
+    ScheduledJob:
+      type: object
+      required: [id, scope, title, instructions, utc_time, timezone, enabled]
+      properties:
+        id: { type: integer }
+        project_id: { type: [integer, 'null'] }
+        agent_id: { type: [integer, 'null'] }
+        scope: { type: string, enum: [project, global] }
+        title: { type: string }
+        instructions: { type: string }
+        utc_time: { type: string, description: 'HH:mm in the job''s timezone', pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+        timezone: { type: string }
+        enabled: { type: integer, enum: [0, 1] }
+        last_date: { type: string }
+    JobInput:
+      type: object
+      required: [title, instructions, utc_time]
+      properties:
+        project_id: { type: [integer, 'null'], minimum: 1 }
+        agent_id: { type: [integer, 'null'], minimum: 1 }
+        scope: { type: string, enum: [project, global] }
+        title: { type: string, minLength: 1 }
+        instructions: { type: string, minLength: 1 }
+        utc_time: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+        timezone: { type: string }
+        enabled: { type: [boolean, integer] }
+    Settings:
+      type: object
+      additionalProperties: true
+      properties:
+        paused: { type: boolean, description: Scheduler paused }
+        limits: { type: object, additionalProperties: { type: integer }, description: Concurrent runs per role }
+        providerLimits: { type: object, additionalProperties: { type: integer }, description: Concurrent runs per provider }
+        autoRetryQuota: { type: boolean }
+        retryMinutes: { type: integer }
+        agentPermissions:
+          type: object
+          additionalProperties: true
+          properties:
+            codexApproval: { type: string }
+            claudeMode: { type: string }
+            claudeAllowedTools: { type: string }
+    SettingsPatch:
+      type: object
+      description: Any subset of the manager settings. Unknown keys are rejected.
+      properties:
+        paused: { type: boolean }
+        limits: { type: object, additionalProperties: { type: integer } }
+        providerLimits: { type: object, additionalProperties: { type: integer } }
+        autoRetryQuota: { type: boolean }
+        retryMinutes: { type: integer }
+        agentPermissions: { type: object, additionalProperties: true }
+        'role:clarify': { $ref: '#/components/schemas/ModelChoice' }
+        'role:implement': { $ref: '#/components/schemas/ModelChoice' }
+        'role:test': { $ref: '#/components/schemas/ModelChoice' }
+        'role:review': { $ref: '#/components/schemas/ModelChoice' }
+        'role:ux': { $ref: '#/components/schemas/ModelChoice' }
+      additionalProperties: false
+    State:
+      type: object
+      required: [projects, tickets, settings, roles, roleCatalog, agents, jobs, runs]
+      properties:
+        projects: { type: array, items: { $ref: '#/components/schemas/Project' } }
+        tickets: { type: array, items: { $ref: '#/components/schemas/Ticket' } }
+        settings: { $ref: '#/components/schemas/Settings' }
+        roles: { type: array, items: { $ref: '#/components/schemas/RolePrompt' } }
+        roleCatalog: { type: array, items: { $ref: '#/components/schemas/RoleCatalogEntry' } }
+        agents: { type: array, items: { $ref: '#/components/schemas/AgentProfile' } }
+        jobs: { type: array, items: { $ref: '#/components/schemas/ScheduledJob' } }
+        runs: { type: array, description: The latest 100 runs, items: { $ref: '#/components/schemas/Run' } }
+    ProviderStatus:
+      type: object
+      required: [available, detail, models]
+      properties:
+        available: { type: boolean }
+        authenticated: { type: boolean }
+        detail: { type: string }
+        models: { type: array, items: { type: string } }
+    Providers:
+      type: object
+      description: Keyed by provider name (codex, claude, ollama, github)
+      additionalProperties: { $ref: '#/components/schemas/ProviderStatus' }
+    LoginStatus:
+      type: object
+      required: [provider, status, output]
+      properties:
+        provider: { type: string }
+        status: { type: string, enum: [running, complete, failed] }
+        output: { type: string }
+    McpSetupResult:
+      type: object
+      required: [provider, url, command, configured, output, message]
+      properties:
+        provider: { type: string }
+        url: { type: string }
+        command: { type: string }
+        configured: { type: boolean }
+        output: { type: string }
+        message: { type: string }
+    GithubRepo:
+      type: object
+      required: [nameWithOwner, isPrivate, localPath]
+      properties:
+        nameWithOwner: { type: string }
+        name: { type: string }
+        isPrivate: { type: boolean }
+        description: { type: string }
+        localPath: { type: string }
+    Inspection:
+      type: object
+      required: [git, suggestions]
+      properties:
+        git: { type: boolean }
+        warning: { type: string }
+        suggestions: { $ref: '#/components/schemas/ProjectDefinition' }

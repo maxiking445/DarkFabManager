@@ -3,6 +3,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends git gh ca-certi
 RUN npm install -g @openai/codex @anthropic-ai/claude-code
 WORKDIR /app
 COPY package*.json ./
+COPY contract/package.json contract/
+COPY backend/package.json backend/
+COPY frontend/package.json frontend/
 RUN npm ci
 COPY . .
 RUN npm run build

@@ -1,0 +1,16 @@
+.board{display:grid;grid-template-columns:repeat(6,minmax(210px,1fr));gap:13px;overflow-x:auto;min-height:60vh}
+.column{background:#141620;border:1px solid #252836;border-radius:12px;padding:14px;min-width:210px}
+.column-title{font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:space-between;padding:1px 2px 15px;color:#d7d9e3}
+.column-title b{background:#282b3b;border-radius:6px;padding:3px 7px;color:#aeb3c5}
+.cards{display:flex;flex-direction:column;gap:10px}
+.ticket-card{background:#1d202c;border:1px solid #323544;border-radius:10px;text-align:left;padding:15px;color:#e5e6ef;transition:.15s}
+.ticket-card:hover{border-color:#8764da;transform:translateY(-2px)}
+.card-top,.card-foot{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.card-top{font-size:10px;color:#a98dff;font-weight:700;margin-bottom:14px}
+.ticket-card strong{display:block;font-size:13px;line-height:1.35}
+.ticket-card p{color:#8d93a5;font-size:11px;line-height:1.45;margin:8px 0 20px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card-foot{font-size:10px;color:#ac9aff}
+.priority{font-weight:700;border-radius:5px;padding:3px 5px}
+.p1{color:#ffac9d;background:#462b32}
+.p2{color:#ffd397;background:#443b2d}
+.p3,.p4{color:#9dbcf9;background:#28374e}

@@ -1,0 +1,77 @@
+import type { Dispatch, SetStateAction } from 'react';
+import { api } from '../../services/client.ts';
+import type { AgentDraft } from '../../services/types.ts';
+import { Button, CheckboxOption, CloseButton, FormActions, FormGrid, Modal, PanelHead, SelectField, TextField } from '../../components/ui/index.ts';
+import { useWorkspace } from '../../context/WorkspaceContext.tsx';
+import { AVATAR_CHOICES, PROVIDERS, avatarGlyph } from '../../lib/labels.ts';
+import { modelOptions } from '../../lib/models.ts';
+import { RoleSelector } from '../agents/RoleSelector.tsx';
+
+type Props = {
+  draft: AgentDraft;
+  setDraft: Dispatch<SetStateAction<AgentDraft | null>>;
+};
+
+export function AgentDialog({ draft, setDraft }: Props) {
+  const { state, providers, act } = useWorkspace();
+  const update = (patch: Partial<AgentDraft>) => setDraft({ ...draft, ...patch });
+
+  const save = () => act(async () => {
+    const body = draft as Parameters<typeof api.createAgent>[0];
+    if (draft.id) await api.updateAgent(draft.id, body); else await api.createAgent(body);
+    setDraft(null);
+  }, 'Agent saved');
+
+  return <Modal>
+    <div className="panel-head">
+      <div><h2>{draft.id ? 'Edit agent' : 'New agent'}</h2><p className="muted">A worker is a named profile with its own model and prompt.</p></div>
+      <CloseButton onClick={() => setDraft(null)} />
+    </div>
+    <TextField label="Name" value={draft.name} onChange={name => update({ name })} />
+    <FormGrid>
+      <RoleSelector catalog={state.roleCatalog || []} selected={draft.roles} onChange={roles => update({ roles })} />
+      <SelectField label="Provider" value={draft.provider} onChange={e => update({ provider: e.target.value })}>
+        <option value="">Choose a provider</option>
+        {PROVIDERS.map(p => <option key={p}>{p}</option>)}
+      </SelectField>
+      <SelectField label="Model" value={draft.model} onChange={e => update({ model: e.target.value })}>
+        <option value="">Choose a model</option>
+        {modelOptions(draft.provider, providers).map(m => <option key={m}>{m}</option>)}
+      </SelectField>
+      <SelectField label="Thinking level" value={draft.thinking_level || 'medium'} onChange={e => update({ thinking_level: e.target.value })}>
+        <option value="low">Low</option>
+        <option value="medium">Medium</option>
+        <option value="high">High</option>
+        <option value="xhigh">Extra high</option>
+      </SelectField>
+    </FormGrid>
+    <label className="field"><span>Profile picture</span>
+      <div className="profile-picker">{AVATAR_CHOICES.map(choice =>
+        <button type="button" className={draft.avatar === choice ? 'selected' : ''} key={choice} onClick={() => update({ avatar: choice })}>{avatarGlyph(choice, '✦')}</button>)}
+      </div>
+    </label>
+    <TextField label="Capabilities" value={draft.capabilities} onChange={capabilities => update({ capabilities })} />
+    <TextField multiline label="System prompt / instructions" value={draft.instructions} onChange={instructions => update({ instructions })} />
+    <FormGrid>
+      <SelectField label="Codex approval" value={draft.permissions?.codexApproval || ''}
+        onChange={e => update({ permissions: { ...draft.permissions, codexApproval: e.target.value as 'never' } })}>
+        <option value="">Global default</option>
+        <option value="never">Never prompt</option>
+        <option value="on-request" disabled>Manual approval unavailable in background runs</option>
+        <option value="auto-review">Automatic review (requires Codex sandbox)</option>
+      </SelectField>
+      <SelectField label="Claude mode" value={draft.permissions?.claudeMode || ''}
+        onChange={e => update({ permissions: { ...draft.permissions, claudeMode: e.target.value as 'auto' } })}>
+        <option value="">Global default</option>
+        <option value="manual">Manual</option>
+        <option value="acceptEdits">Accept edits</option>
+        <option value="auto">Auto</option>
+      </SelectField>
+    </FormGrid>
+    <CheckboxOption checked={draft.enabled !== false} onChange={enabled => update({ enabled })}>Agent enabled</CheckboxOption>
+    <FormActions>
+      <Button onClick={() => setDraft(null)}>Cancel</Button>
+      <Button variant="primary" onClick={save}>Save agent</Button>
+    </FormActions>
+  </Modal>;
+}
