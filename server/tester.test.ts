@@ -72,3 +72,32 @@ test('tester cannot disable an existing Node test using TestContext.skip', async
   }
   assert.equal(await git(['rev-parse', 'refs/heads/feature'], remote), head);
 });
+
+test('tester cannot bypass a failing assertion with an unconditional early return', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'darkfab-return-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'repo');
+  const remote = join(root, 'origin.git');
+  const git = async (args: string[], dir = cwd) =>
+    execFileSync('git', args, { cwd: dir, stdio: 'pipe' }).toString().trim();
+  await git(['init', '--bare', remote], root);
+  await git(['init', '-b', 'feature', cwd], root);
+  await git(['remote', 'add', 'origin', remote]);
+  const file = join(cwd, 'feature.test.cjs');
+  const original = "require('node:test')('feature', () => {\n  require('node:assert').equal('broken', 'implemented');\n});\n";
+  writeFileSync(file, original);
+  await git(['add', '.']);
+  await git(['-c', 'user.name=Setup', '-c', 'user.email=setup@example.org', 'commit', '-m', 'start']);
+  await git(['push', 'origin', 'feature']);
+  const head = await beginTesting(git, cwd, 'feature', 'main');
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const run = () => execFileSync(process.execPath, ['--test', file], { cwd, env, stdio: 'pipe' });
+  assert.throws(run);
+  writeFileSync(file, original.replace('  require', '  return;\n  require'));
+  assert.doesNotThrow(run);
+  const publication = await publishTests(git, cwd, 'feature', head, 27, 'Test Agent')
+    .catch(error => String(error));
+  assert.match(publication ?? '', /stashed/);
+  assert.equal(await git(['rev-parse', 'refs/heads/feature'], remote), head);
+});
