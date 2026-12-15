@@ -36,6 +36,8 @@ async function openWorkspace(t, hash) {
   });
   const page = await context.newPage();
   await page.goto(workspace + hash);
+  // The sidebar renders before the workspace response supplies the selected project.
+  await page.getByRole('heading', { name: project.name, exact: true }).waitFor();
   return { context, page };
 }
 

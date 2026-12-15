@@ -7,7 +7,6 @@
   "acceptance": "1. Every dialog has one visible X in the top-right of its header at desktop and mobile widths. 2. The New Agent dialog follows the same placement. 3. The button has an accessible Close label and visible focus state. 4. Close behavior and unsaved-change handling are consistent across dialogs.",
   "instructions": "",
   "test_instructions": "",
-  "priority": 2,
   "role_models": {},
   "check_config": {},
   "ticket_type": "feature",
