@@ -23,4 +23,5 @@
 @import '../features/board/theme.css';
 @import './ticket-links.css';
 @import './switch.css';
+@import './identity.css';
 @import '../components/ui/dialog.css';

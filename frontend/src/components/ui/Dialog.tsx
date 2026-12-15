@@ -20,6 +20,7 @@ export function Dialog({
 }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const startedOnBackdrop = useRef(false);
   const titleId = useId();
   const descriptionId = useId();
@@ -42,6 +43,7 @@ export function Dialog({
   }, []);
 
   useLayoutEffect(() => {
+    body.current!.scrollTop = 0;
     if (!dialog.current!.contains(document.activeElement)) close.current!.focus({ preventScroll: true });
   }, [title]);
 
@@ -71,7 +73,7 @@ export function Dialog({
         </div>
         <button ref={close} type="button" className="icon dialog-close" aria-label="Close" onClick={onDismiss}>×</button>
       </div>
-      <div className={bodyClassName ? `dialog-body ${bodyClassName}` : 'dialog-body'}>{children}</div>
+      <div ref={body} className={bodyClassName ? `dialog-body ${bodyClassName}` : 'dialog-body'}>{children}</div>
       {message && <div className="dialog-error" role="alert">{message}</div>}
       <div className="dialog-actions">
         <button type="button" className="ghost" onClick={onDismiss}>Cancel</button>

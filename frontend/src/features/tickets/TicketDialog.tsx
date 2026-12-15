@@ -14,9 +14,14 @@ type Props = {
 
 /** Shared dialog that holds the ticket detail or the ticket form. */
 export function TicketDialog({ id, trigger, editing, close, actions, children }: Props) {
-  const restoreFocus = () => trigger?.isConnected ? trigger
-    : document.querySelector<HTMLElement>(`[data-ticket-id="${id}"]`)
+  const restoreFocus = () => {
+    if (trigger?.isConnected && trigger.getClientRects().length) return trigger;
+    if (trigger?.closest('#notifications-menu')) {
+      return document.querySelector<HTMLElement>('[popovertarget="notifications-menu"]');
+    }
+    return document.querySelector<HTMLElement>(`[data-ticket-id="${id}"]`)
       ?? document.querySelector<HTMLElement>('.sidebar .active');
+  };
   return <Dialog title={editing ? `Edit DF-${id}` : `Ticket DF-${id}`} onDismiss={close} wide
     restoreFocus={restoreFocus} actions={actions}>
     {children}

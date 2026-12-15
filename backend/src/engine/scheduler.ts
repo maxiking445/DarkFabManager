@@ -1,6 +1,7 @@
 import { rows, run, parse } from '../db.ts';
 import { dispatchWorkers } from './dispatch.ts';
-import { comment, setting } from './events.ts';
+import { comment, setting, update } from './events.ts';
+import { resumeFlag } from './assignees.ts';
 import { triggerJob } from './jobs.ts';
 import { pollChecks } from './verification.ts';
 import { reconcilePullRequests } from './pull-requests.ts';
@@ -19,7 +20,8 @@ export async function tick() {
       triggerJob(job.id,date);
     }
     if(parse(setting('autoRetryQuota'),false)) for(const ticket of rows("SELECT * FROM tickets WHERE flag='quota' AND retry_at!='' AND retry_at<=?",new Date().toISOString())) {
-      run("UPDATE tickets SET status=CASE WHEN status='progress' THEN 'todo' ELSE status END,flag='',wait_reason='',retry_at='' WHERE id=?",ticket.id);
+      run("UPDATE tickets SET retry_at='' WHERE id=?",ticket.id);
+      update(ticket.id,ticket.status==='progress'?'todo':ticket.status,resumeFlag(ticket));
       comment(ticket.id,'Manager','Quota retry started automatically');
     }
     dispatchWorkers();

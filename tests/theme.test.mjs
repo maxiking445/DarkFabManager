@@ -40,9 +40,10 @@ test('theme follows the system until a keyboard choice and survives automatic up
     };
   });
   let name = 'Initial';
-  const ticket = { id: 1, project_id: 1, title: 'Theme test ticket', status: 'draft', flag: 'blocked', priority: 2 };
+  const ticket = { id: 1, project_id: 1, title: 'Theme test ticket', status: 'draft', flag: 'blocked' };
   await page.route('**/api/state', route => route.fulfill({ json: {
-    projects: [{ id: 1, name }], tickets: [ticket], agents: [], roles: [], jobs: [], runs: [], settings: {}
+    projects: [{ id: 1, name }], tickets: [ticket], agents: [], roles: [], jobs: [], runs: [], settings: {},
+    profile: { name: 'Taylor Chen', avatar: '' }
   }}));
   await page.route('**/api/providers', route => route.fulfill({ json: {} }));
   await page.route('**/api/tickets/1', route => route.fulfill({ json: ticket }));

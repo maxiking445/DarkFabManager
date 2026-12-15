@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { defaults, json, parse, row, rows, run, transaction } from './db.ts';
+import { refreshQueuedAssignees } from './engine/assignees.ts';
+import { publish } from './engine/events.ts';
 
 export class ProfileError extends Error {
   constructor(message: string, readonly status: 400 | 404 | 409) {
@@ -76,6 +78,8 @@ export function createAgent(input: unknown) {
   const result = run(`INSERT INTO agent_profiles
     (name,role,provider,model,avatar,instructions,capabilities,permissions,roles,enabled,thinking_level)
     VALUES (?,?,?,?,?,?,?,?,?,?,?)`, ...agentValues(agent));
+  refreshQueuedAssignees();
+  publish('agent', {});
   return { id: Number(result.lastInsertRowid) };
 }
 
@@ -84,23 +88,31 @@ export function updateAgent(id: number, input: unknown) {
   const agent = parseProfile(restAgentFields, input);
   run(`UPDATE agent_profiles SET name=?,role=?,provider=?,model=?,avatar=?,instructions=?,
     capabilities=?,permissions=?,roles=?,enabled=?,thinking_level=? WHERE id=?`, ...agentValues(agent, current.roles), id);
+  refreshQueuedAssignees();
+  publish('agent', {});
   return { id };
 }
 
 export function deleteAgent(id: number) {
-  return transaction(() => {
+  const result = transaction(() => {
     getAgent(id);
     const ticket = row(`SELECT id FROM tickets WHERE EXISTS (
       SELECT 1 FROM json_each(tickets.agent_assignments) WHERE CAST(value AS TEXT)=?
     ) OR EXISTS (
       SELECT 1 FROM json_each(tickets.review_agents) WHERE CAST(value AS TEXT)=?
-    ) ORDER BY id LIMIT 1`, String(id), String(id));
+    ) OR EXISTS (
+      SELECT 1 FROM ticket_assignees WHERE ticket_id=tickets.id AND agent_id=?
+    ) OR EXISTS (
+      SELECT 1 FROM ticket_next_agents WHERE ticket_id=tickets.id AND agent_id=?
+    ) ORDER BY id LIMIT 1`, String(id), String(id), id, id);
     if (ticket) throw new ProfileError(`Agent ${id} is referenced by ticket DF-${ticket.id}`, 409);
     const job = row('SELECT id FROM scheduled_jobs WHERE agent_id=? ORDER BY id LIMIT 1', id);
     if (job) throw new ProfileError(`Agent ${id} is referenced by schedule ${job.id}`, 409);
     run('DELETE FROM agent_profiles WHERE id=?', id);
     return { id };
   });
+  publish('agent', {});
+  return result;
 }
 
 const defaultInstructions = 'Define the responsibilities and quality bar for this role.';

@@ -18,11 +18,13 @@ export function command(bin: string, args: string[], cwd: string, timeout = 1200
     child.stdin.end(input);
   });
 }
-export function classify(error: string): 'auth'|'quota'|'environment'|'model'|'approval_needed'|'failure' {
+export function classify(error: string): 'auth'|'quota'|'environment'|'model'|'approval_needed'|'failure'|'prerequisite' {
+  if (/\bspawn\b.*\bENOENT\b|\bmissing (?:required )?(?:credential|environment variable|executable)\b|command not found|not a git repository/i.test(error)) return 'prerequisite';
   if (/login|unauthorized|authentication|credential|401/i.test(error)) return 'auth';
   if (/quota|rate.limit|usage.limit|429/i.test(error)) return 'quota';
   if (/model.*(not found|unavailable|unsupported|unknown)|invalid model/i.test(error)) return 'model';
   if (/approval required|permission prompt|approval denied|requires approval|user approval|permission denied by policy|tool use denied/i.test(error)) return 'approval_needed';
-  if (/ENOENT|not found|ECONN|network|timeout|socket|sandbox|permission denied/i.test(error)) return 'environment';
+  if (/permission denied|repository not found/i.test(error)) return 'prerequisite';
+  if (/ENOENT|not found|ECONN|network|timeout|socket|sandbox/i.test(error)) return 'environment';
   return 'failure';
 }

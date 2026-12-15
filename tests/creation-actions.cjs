@@ -23,6 +23,7 @@ const state = {
   roles: [],
   agents: entries,
   roleCatalog: entries,
+  profile: { name: 'Browser User', avatar: '' },
 };
 
 async function openPage(t, viewport) {
@@ -35,7 +36,10 @@ async function openPage(t, viewport) {
     if (hostname !== 'localhost' || pathname === '/api/events') return route.abort();
     if (pathname === '/api/state') return route.fulfill({ json: state });
     if (pathname === '/api/tickets/9') return route.fulfill({ json: ticket });
-    if (pathname === '/api/mcp/status') return route.fulfill({ json: { internal: {}, external: {} } });
+    if (pathname === '/api/mcp/status') return route.fulfill({ json: {
+      internal: { codex: { configured: false, message: '' }, claude: { configured: false, message: '' } },
+      docker: false,
+    } });
     if (pathname.startsWith('/api/')) return route.fulfill({ json: {} });
     return route.fulfill({ path: path.join('frontend/dist', pathname === '/' ? 'index.html' : pathname) });
   });

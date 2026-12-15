@@ -53,6 +53,24 @@ db.exec(`CREATE TABLE IF NOT EXISTS ticket_links (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(ticket_low,ticket_high), CHECK(ticket_low < ticket_high)
 )`);
+db.exec(`
+  CREATE TABLE IF NOT EXISTS user_profile (
+    id INTEGER PRIMARY KEY CHECK(id=1), name TEXT NOT NULL, avatar TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS ticket_assignees (
+    ticket_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, agent_id INTEGER, role TEXT,
+    manual INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS ticket_next_agents (
+    ticket_id INTEGER NOT NULL, role TEXT NOT NULL, agent_id INTEGER NOT NULL,
+    PRIMARY KEY(ticket_id, role)
+  );
+  CREATE TABLE IF NOT EXISTS assignment_activity (
+    id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL, description TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS assignment_activity_ticket ON assignment_activity(ticket_id, id);
+`);
 for (let i = 0; i < migrations.length; i++) {
   if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(i + 1)) {
     db.exec('BEGIN');
@@ -223,6 +241,7 @@ for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringif
 
 export function rows(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).all(...args) as Record<string, any>[]; }
 export function row(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).get(...args) as Record<string, any>|undefined; }
+export function setting(key:string) { return row('SELECT value FROM settings WHERE key=?',key)?.value||''; }
 export function run(sql: string, ...args: (string|number|null)[]) { const result=db.prepare(sql).run(...args); if(/\b(tickets|dependencies)\b/i.test(sql)) { if(inTransaction)pendingFlush=true; else flushTickets(); } return result; }
 export function json(value: unknown) { return JSON.stringify(value); }
 export function parse<T>(value: string, fallback: T): T { try { return JSON.parse(value) as T; } catch { return fallback; } }
@@ -236,7 +255,7 @@ export function transaction<T>(callback: () => T): T {
   return result;
 }
 
-export function moveTicket(ticket: { id: number; status: string }, status: string, comment: string) {
+export function moveTicket(ticket: { id: number; status: string }, status: string, comment: string, synchronize: () => void) {
   transaction(() => {
     if (status === 'ready_check') {
       db.prepare("UPDATE tickets SET status='ready_check',flag='',wait_reason='',approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(ticket.id);
@@ -245,6 +264,7 @@ export function moveTicket(ticket: { id: number; status: string }, status: strin
       db.prepare("UPDATE tickets SET status=?,flag='',wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status, waitReason, ticket.id);
     }
     if (comment) run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)', ticket.id, 'User', comment);
+    synchronize();
     // Persist only this ticket's runtime state. An I/O failure rolls back the database update.
     const updated = row('SELECT * FROM tickets WHERE id=?', ticket.id)!;
     persistTicketState(updated, join(dataDir, 'ticket-state', `DF-${ticket.id}.json`));

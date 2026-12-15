@@ -7,6 +7,7 @@ import { WorkspaceProvider } from './context/WorkspaceContext.tsx';
 import { BoardView } from './features/board/BoardView.tsx';
 import { DecisionsView } from './features/decisions/DecisionsView.tsx';
 import { ProjectsView } from './features/projects/ProjectsView.tsx';
+import { ProfileDialog } from './features/profile/ProfileDialog.tsx';
 import { RunsView } from './features/runs/RunsView.tsx';
 import { SettingsView } from './features/settings/SettingsView.tsx';
 import { TicketView } from './features/tickets/TicketView.tsx';
@@ -28,6 +29,8 @@ export function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [projectDraft, setProjectDraft] = useState<ProjectDraft | null>(null);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [dismissedProfileSetup, setDismissedProfileSetup] = useState(false);
 
   const runEvents = useRunEvents(selectedRun);
   const { state, setState, loaded, refresh } = useWorkspaceData({
@@ -57,7 +60,9 @@ export function App() {
       <Sidebar view={view} projectId={projectId} settingsTab={tab} />
       <main>
         <Header view={view} projects={state.projects} projectId={projectId}
-          onSelectProject={id => goTo('board', 0, id)} />
+          onSelectProject={id => goTo('board', 0, id)}
+          profile={state.profile} attention={state.tickets.filter(t => t.needs_attention)}
+          onEditProfile={() => setEditingProfile(true)} onOpenTicket={session.showTicket} />
         {loaded && requested > 0 && !selected && requested !== projectId && <Alert kind="warning">Project unavailable. Showing the default workspace.</Alert>}
         {invalid && <Alert kind="warning">Unknown link. Showing the board.</Alert>}
         <Notices pinned={view === 'settings'} error={error} notice={notice} onDismissError={() => setError('')} onDismissNotice={() => setNotice('')} />
@@ -72,6 +77,14 @@ export function App() {
         {view === 'runs' && <RunsView queue={queue} expandedRun={expandedRun} events={runEvents.events} placeholder={runEvents.placeholder} />}
         {view === 'decisions' && <DecisionsView onOpenTicket={session.showTicket} />}
         {view === 'settings' && <SettingsView tab={tab} session={settingsSession} />}
+        {loaded && (editingProfile || (state.profile === null && !dismissedProfileSetup)) && <ProfileDialog profile={state.profile}
+          onClose={() => {
+            setDismissedProfileSetup(true);
+            setEditingProfile(false);
+          }} onSave={profile => {
+            setState(current => ({ ...current, profile }));
+            void refresh();
+          }} />}
       </main>
     </div>
   </WorkspaceProvider>;

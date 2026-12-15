@@ -5,16 +5,17 @@ import { chromium } from 'playwright';
 import { preview } from 'vite';
 
 const project = { id: 1, name: 'Sample project', target_branch: 'main', definition: {} };
-const ticket = { id: 1, project_id: 1, title: 'Sample ticket', status: 'draft', priority: 2, revision: 1, ticket_type: 'feature' };
+const ticket = { id: 1, project_id: 1, title: 'Sample ticket', status: 'draft', revision: 1, ticket_type: 'feature' };
 const state = {
   projects: [project],
-  tickets: [ticket, { ...ticket, id: 2, title: 'Second ticket' }],
+  tickets: [ticket, { ...ticket, id: 2, title: 'Second ticket', needs_attention: true }],
   agents: [{ id: 1, name: 'Sample agent', roles: ['implement'], provider: 'codex', model: 'GPT-6.2 Astra' }],
   roleCatalog: [{ key: 'implement', name: 'Implement' }],
   roles: [{ role: 'implement', project_id: 0, instructions: 'Existing role prompt' }],
   jobs: [{ id: 1, title: 'Sample job', scope: 'global', utc_time: '03:00', timezone: 'UTC', enabled: 1 }],
   runs: [],
   settings: {},
+  profile: { name: 'Browser User', avatar: '' },
 };
 
 let browser;
@@ -39,6 +40,7 @@ after(async () => {
 const editors = [
   { title: 'New ticket', opener: '+ New ticket', field: 'Title' },
   { title: 'Ticket DF-1', opener: /Sample ticket/, openerRole: 'link', placeholder: /Add a comment/ },
+  { title: 'Ticket DF-2', menu: 'Notifications (1)', opener: /Second ticket/, openerRole: 'link', placeholder: /Add a comment/ },
   { title: 'Edit DF-1', card: 'Sample ticket', opener: 'Edit', field: 'Title' },
   { title: 'New project', section: 'Projects', opener: '+ New project', field: 'Project name' },
   { title: 'Edit project', section: 'Projects', opener: 'Edit', field: 'Project name' },
@@ -54,6 +56,8 @@ const editors = [
   { title: 'Move selected to', selected: true, opener: 'Move selected to…' },
   { title: 'Move DF-1 to', contextMenu: true },
   { title: 'Delete ticket', card: 'Sample ticket', opener: 'Delete' },
+  { title: 'Edit profile', menu: 'Profile menu', opener: 'Edit profile', field: 'Name' },
+  { title: 'Set up your profile', menu: 'Profile menu', opener: 'Set up your profile', field: 'Name', setup: true },
 ];
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 }]) {
@@ -75,9 +79,18 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
         const path = new URL(request.url()).pathname;
         if (request.method() !== 'GET') writes.push(path);
         if (path === '/api/events') return route.abort();
-        if (path === '/api/state') return route.fulfill({ json: editor.empty ? { ...state, projects: [] } : state });
-        if (path === '/api/mcp/status') return route.fulfill({ json: { internal: { claude: {}, codex: {} }, external: { claude: {}, codex: {} } } });
-        if (path === '/api/tickets/1') return route.fulfill({ json: ticket });
+        if (path === '/api/state') return route.fulfill({ json: {
+          ...state,
+          projects: editor.empty ? [] : state.projects,
+          profile: editor.setup ? null : state.profile,
+        } });
+        if (path === '/api/mcp/status') return route.fulfill({ json: {
+          internal: { codex: { configured: false, message: '' }, claude: { configured: false, message: '' } },
+          docker: false,
+        } });
+        if (path === '/api/tickets/1' || path === '/api/tickets/2') {
+          return route.fulfill({ json: state.tickets.find(item => path.endsWith('/' + item.id)) });
+        }
         return route.fulfill({ json: {} });
       });
       await page.route('https://fonts.googleapis.com/**', route => route.abort());
@@ -91,7 +104,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
         await page.getByRole('checkbox', { name: /Select DF-2/ }).check({ force: true });
       }
 
-      const opener = editor.opener && byName(editor.openerRole || 'button', editor.opener);
+      const menu = editor.menu && byName('button', editor.menu);
+      const opener = editor.opener && (menu
+        ? page.locator(editor.openerRole === 'link' ? '#notifications-menu' : '#profile-menu')
+          .getByRole(editor.openerRole || 'button', { name: editor.opener })
+        : byName(editor.openerRole || 'button', editor.opener));
       const open = async () => {
         if (editor.card) {
           const details = page.getByRole('dialog', { name: 'Ticket DF-1' });
@@ -100,6 +117,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
           return;
         }
         if (opener) {
+          if (menu) await menu.press('Enter');
           await opener.press('Enter');
           return;
         }
@@ -123,7 +141,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
       const close = dialog.getByRole('button', { name: 'Close', exact: true });
       const field = editor.placeholder ? dialog.getByPlaceholder(editor.placeholder)
         : editor.field && dialog.getByRole('textbox', { name: editor.field, exact: true });
-      await open();
+      if (!editor.setup) await open();
       await dialog.waitFor();
       const originalValue = field && await field.inputValue();
 
@@ -166,7 +184,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
         if (field) await field.fill(`Unsaved after ${label}`);
         await dismiss();
         await dialog.waitFor({ state: 'detached' });
-        const focusTarget = editor.empty ? null : editor.title === 'Edit DF-1' || editor.contextMenu || editor.drag ? ticketLink : opener;
+        const focusTarget = editor.empty ? null : editor.title === 'Edit DF-1' || editor.contextMenu || editor.drag ? ticketLink : menu || opener;
         if (focusTarget) assert.equal(await focusTarget.evaluate(element => element === document.activeElement), true, `${label} restores focus`);
         await open();
         await dialog.waitFor();

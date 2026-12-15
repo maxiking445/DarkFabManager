@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
+const workspaceProfile = { name: 'Taylor Chen', avatar: '' };
+
 test('ticket details preserve the board and attention list', async t => {
   const server = await createServer({root:'frontend',server:{host:'127.0.0.1',port:0}});
   await server.listen();
@@ -12,10 +14,11 @@ test('ticket details preserve the board and attention list', async t => {
   const page = await browser.newPage({viewport:{width:375,height:660}});
   page.setDefaultTimeout(4000);
   const tickets = Array.from({length:20},(_,i)=>({
-    id:i+1, project_id:1, title:'Example '+i, status:'done', flag:'blocked',
+    id:i+1, project_id:1, title:'Example '+i, status:'done',
     description:'Long text '.repeat(400), ticket_type:'feature'
   }));
-  tickets.splice(13,0,{...tickets[0],id:21,project_id:2,title:'Ticket from another project'});
+  tickets.splice(13,0,{...tickets[0],id:21,project_id:2,title:'Ticket from another project',
+    status:'draft',flag:'blocked',needs_attention:true});
   let rejectSave = true;
   const prompts = [];
   page.on('dialog', prompt => { prompts.push(prompt.type()); void prompt.dismiss(); });
@@ -35,7 +38,7 @@ test('ticket details preserve the board and attention list', async t => {
       Object.assign(ticket,payload);
     }
     return route.fulfill({json:path==='/api/state'
-      ? {projects:[{id:1,name:'Demo'},{id:2,name:'Other project'}],tickets,agents:[],roles:[],jobs:[],runs:[],settings:{}}
+      ? {projects:[{id:1,name:'Demo'},{id:2,name:'Other project'}],tickets,agents:[],roles:[],jobs:[],runs:[],settings:{},profile:workspaceProfile}
       : ticket||{}});
   });
   await page.goto(server.resolvedUrls.local[0]+'#/board?project=1');
@@ -134,7 +137,7 @@ test('creating a ticket opens its deep link and shows success while the board re
     if (pathname === '/api/tickets/37' && ticket) return route.fulfill({ json: ticket });
     if (pathname === '/api/state') {
       if (ticket) await boardRefresh;
-      return route.fulfill({ json: { projects, tickets: ticket ? [ticket] : [], agents: [], roles: [], jobs: [], runs: [], settings: {} } });
+      return route.fulfill({ json: { projects, tickets: ticket ? [ticket] : [], agents: [], roles: [], jobs: [], runs: [], settings: {}, profile: workspaceProfile } });
     }
     return route.fulfill({ status: 404, json: { error: 'Not found' } });
   });
@@ -189,4 +192,95 @@ test('creating a ticket opens its deep link and shows success while the board re
   assert.equal(await dialog.count(), 0);
   assert.equal(page.url(), workspace + boardHash);
   assert.equal(attempts, 2);
+});
+
+test('profile, ticket assignees and attention notifications share the board and ticket dialog', async t => {
+  const server = await createServer({ root: 'frontend', server: { host: '127.0.0.1', port: 0 } });
+  await server.listen();
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 375, height: 660 } });
+  page.setDefaultTimeout(5000);
+
+  const agent = { id: 2, name: 'Kara', avatar: 'raven', roles: ['implement'], provider: 'codex', model: 'test-model' };
+  const agentAssignee = { kind: 'agent', agent_id: agent.id, role: 'implement' };
+  const ticket = {
+    id: 1, project_id: 1, title: 'Needs an answer', status: 'progress', flag: 'question',
+    needs_attention: true, assignee: { kind: 'human', agent_id: null, role: 'implement' },
+    comments: [{ id: 1, author: 'User', body: 'Existing comment' }, { id: 2, author: 'Kara (implement)', body: 'Which branch?' }]
+  };
+  const unassigned = { id: 2, project_id: 1, title: 'Role-only ticket', status: 'todo',
+    assignee: { kind: 'unassigned', agent_id: null, role: 'implement' } };
+  let profile = null;
+
+  await page.route('https://**', route => route.abort());
+  await page.route('**/api/**', route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/events') return route.fulfill({ status: 204 });
+    if (path === '/api/profile' && request.method() === 'PUT') {
+      profile = request.postDataJSON();
+      return route.fulfill({ json: profile });
+    }
+    if (path === '/api/state') return route.fulfill({ json: {
+      projects: [{ id: 1, name: 'Demo' }], tickets: [ticket, unassigned],
+      agents: [agent], roles: [], jobs: [], runs: [], settings: {}, profile
+    } });
+    if (path === '/api/tickets/1/resume' && request.method() === 'POST') {
+      Object.assign(ticket, { status: 'todo', flag: '', needs_attention: false, assignee: agentAssignee });
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (path === '/api/tickets/1') return route.fulfill({ json: ticket });
+    return route.fulfill({ status: 404, json: { error: 'Not found' } });
+  });
+
+  await page.goto(server.resolvedUrls.local[0] + '#/board?project=1');
+  const setup = page.getByRole('dialog', { name: 'Set up your profile' });
+  await setup.getByLabel('Name', { exact: true }).fill('Taylor Chen');
+  await setup.getByRole('button', { name: 'Save profile' }).click();
+  const profileMenu = page.getByRole('button', { name: 'Profile menu' });
+  await profileMenu.getByText('TC', { exact: true }).waitFor();
+
+  const filter = page.getByRole('combobox', { name: 'Filter by assignee' });
+  const humanCard = page.getByRole('link', { name: /Needs an answer/ });
+  const roleCard = page.getByRole('link', { name: /Role-only ticket/ });
+  await filter.selectOption({ label: 'Unassigned' });
+  await roleCard.getByRole('img', { name: 'Unassigned · Implement agent' }).waitFor();
+  assert.equal(await humanCard.count(), 0);
+  await filter.selectOption({ label: 'Assigned to me' });
+  await humanCard.getByRole('img', { name: 'Taylor Chen' }).waitFor();
+  assert.equal(await roleCard.count(), 0);
+
+  await profileMenu.click();
+  await page.getByRole('button', { name: 'Edit profile' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit profile' });
+  await edit.getByLabel('Name', { exact: true }).fill('Taylor Lane');
+  await edit.getByLabel('Profile picture (optional)').setInputFiles({
+    name: 'pixel.gif', mimeType: 'image/gif',
+    buffer: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
+  });
+  await edit.getByRole('button', { name: 'Save profile' }).click();
+  await humanCard.getByRole('img', { name: 'Taylor Lane' }).locator('img').waitFor();
+  assert.match(profile.avatar, /^data:image\/webp;base64,/);
+
+  await page.getByRole('button', { name: 'Notifications (1)' }).click();
+  const notification = page.getByRole('link', { name: 'DF-1 · Needs an answer' });
+  assert.equal(await notification.getAttribute('href'), '#/ticket/1?project=1');
+  await notification.click();
+  const details = page.getByRole('dialog', { name: 'Ticket DF-1' });
+  await details.locator('.ticket-assignee').getByText('Taylor Lane', { exact: true }).waitFor();
+  await details.locator('.comment-author').getByText('Taylor Lane', { exact: true }).waitFor();
+  await details.locator('.comment-author img').waitFor();
+  await details.getByText('Kara (implement)', { exact: true }).waitFor();
+  await details.getByRole('button', { name: 'Retry / resume' }).click();
+  await details.locator('.ticket-assignee').getByText('Kara', { exact: true }).waitFor();
+  await details.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Notifications (0)' }).waitFor();
+  await humanCard.waitFor({ state: 'detached' });
+  await filter.selectOption({ label: agent.name });
+  await humanCard.getByRole('img', { name: 'Kara · Implement' }).waitFor();
+  await page.reload();
+  await profileMenu.locator('img').waitFor();
+  assert.equal(await setup.count(), 0);
 });
