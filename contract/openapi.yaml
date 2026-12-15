@@ -873,7 +873,13 @@ components:
       properties:
         id: { type: integer }
         ticket_id: { type: integer }
-        author: { type: string }
+        author: { type: string, description: Stored author label }
+        author_display: { type: string, description: 'Label to show. Agent comments resolve to "Agent Name (Role)" from the current configuration; others equal author.' }
+        author_kind: { type: string, enum: ['', human, agent, system], description: Empty for legacy comments with unproven identity }
+        agent_id: { type: [integer, 'null'] }
+        role_key: { type: string }
+        agent_name: { type: string, description: Name snapshot used if the agent was removed }
+        role_name: { type: string, description: Role label snapshot used if the role was removed }
         body: { type: string }
         created_at: { type: string }
     Check:
