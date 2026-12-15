@@ -48,3 +48,22 @@ test('agent roles follow the catalog and survive edits including clearing all ro
     assert.ok(catalog.some((role: any) => role.name === 'Technical writer'));
   }
 });
+
+test('Claude agents get a shell to build and test; an old stored default does not take it away',async t=>{
+  const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { executeAgent } = await import('./agents.ts');
+  const dir=mkdtempSync(join(tmpdir(),'darkfab-claude-'));
+  const path=process.env.PATH;
+  process.env.PATH=dir+':'+path;
+  t.after(()=>{process.env.PATH=path;rmSync(dir,{recursive:true,force:true})});
+  writeFileSync(join(dir,'claude'),`#!/bin/sh\necho "$@" > "${dir}/args"\necho '{"structured_output":{"outcome":"pass","summary":"ok","evidence":[],"questions":[],"conflicts":[]}}'\n`,{mode:0o700});
+  const toolsFor=async(role:any,claudeAllowedTools?:string)=>{
+    await executeAgent({provider:'claude',model:'',role,cwd:dir,prompt:'x',timeout:5000,signal:t.signal,log:()=>{},permissions:{claudeAllowedTools}});
+    return readFileSync(join(dir,'args'),'utf8').match(/--tools (\S+) --allowedTools (\S+)/)!.slice(1);
+  };
+  assert.deepEqual(await toolsFor('implement','Read,Glob,Grep,Edit,Write'),['Read,Glob,Grep,Edit,Write,Bash','Read,Glob,Grep,Edit,Write,Bash']);
+  assert.deepEqual(await toolsFor('test'),['Read,Glob,Grep,Bash','Read,Glob,Grep,Bash']);
+  assert.deepEqual(await toolsFor('implement','Read,Edit'),['Read,Edit','Read,Edit']);
+});

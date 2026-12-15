@@ -17,8 +17,7 @@ export function RoleDialog({ draft, setDraft }: Props) {
 
   const save = () => act(async () => {
     if (draft.newRole) {
-      await api.createRole({ key: draft.role, name: draft.name || '', icon: draft.icon });
-      await api.saveRolePrompt(draft.role, 0, draft.instructions);
+      await api.createRole({ key: draft.role, name: draft.name || '', icon: draft.icon, instructions: draft.instructions });
     } else {
       await api.saveRolePrompt(draft.role, draft.scope, draft.instructions);
     }

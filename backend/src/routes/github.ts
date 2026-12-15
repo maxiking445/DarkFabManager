@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { command } from '../process.ts';
 import { ensureManagedClone, managedRepoPath } from '../repositories.ts';
 import { startLogin, loginStatus, submitCode, cancelLogin } from '../auth.ts';
-import { setupMcp } from '../mcp-setup.ts';
+import { setupMcp, internalMcpStatus, inDocker } from '../mcp-setup.ts';
 import { bad, body } from '../http.ts';
 
 /** GitHub CLI access, provider login sessions and MCP registration. */
@@ -39,6 +39,8 @@ export async function integrationRoutes(app: FastifyInstance) {
     cancelLogin(req.params.id);
     return loginStatus(req.params.id) || bad(reply, 'Login session not found', 404);
   });
+
+  app.get('/api/mcp/status', async () => ({ docker: inDocker(), internal: internalMcpStatus() }));
 
   app.post('/api/mcp/setup', async (req: any, reply) => {
     const provider = body(req).provider;

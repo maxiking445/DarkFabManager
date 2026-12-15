@@ -170,6 +170,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the agents DarkFab starts have the MCP server, and whether the app runs in a container */
+        get: operations["getMcpStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mcp/setup": {
         parameters: {
             query?: never;
@@ -179,7 +196,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Register this manager as an MCP server with a provider CLI */
+        /** Register this manager as an MCP server in the user's own provider CLI (host setup) */
         post: operations["setupMcp"];
         delete?: never;
         options?: never;
@@ -382,6 +399,64 @@ export interface paths {
         put: operations["setTicketDependencies"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search tickets of all projects by id, title or project name
+         * @description Tickets of `current_project_id` are listed first. Links never change workflow dependencies.
+         */
+        get: operations["searchTickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link another ticket (any project); the link is symmetric */
+        post: operations["linkTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/links/{otherId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                otherId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["unlinkTicket"];
         options?: never;
         head?: never;
         patch?: never;
@@ -679,7 +754,8 @@ export interface paths {
         get?: never;
         put: operations["updateAgent"];
         post?: never;
-        delete?: never;
+        /** Delete an agent; blocked (409) while tickets or schedules reference it */
+        delete: operations["deleteAgent"];
         options?: never;
         head?: never;
         patch?: never;
@@ -697,6 +773,25 @@ export interface paths {
         /** Add (or replace) a role in the catalog */
         post: operations["createRole"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/roles/catalog/{role}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateRole"];
+        post?: never;
+        /** Delete a custom role; blocked (409) while agents are assigned to it */
+        delete: operations["deleteRole"];
         options?: never;
         head?: never;
         patch?: never;
@@ -915,9 +1010,17 @@ export interface components {
         TicketDetail: components["schemas"]["TicketBase"] & {
             check_config: components["schemas"]["CheckConfig"];
             dependencies: number[];
+            links: components["schemas"]["TicketLink"][];
             comments: components["schemas"]["Comment"][];
             runs: components["schemas"]["Run"][];
             checks: components["schemas"]["Check"][];
+        };
+        TicketLink: {
+            id: number;
+            project_id: number;
+            title: string;
+            status: string;
+            project_name: string;
         };
         TicketInput: {
             /** @description Required when creating */
@@ -1205,7 +1308,21 @@ export interface components {
             url: string;
             command: string;
             configured: boolean;
+            /** @enum {string} */
+            target: "internal" | "host";
             output: string;
+            message: string;
+        };
+        McpStatus: {
+            /** @description True when the app runs in a container and cannot configure the host's Claude */
+            docker: boolean;
+            internal: {
+                codex: components["schemas"]["InternalMcp"];
+                claude: components["schemas"]["InternalMcp"];
+            };
+        };
+        InternalMcp: {
+            configured: boolean;
             message: string;
         };
         GithubRepo: {
@@ -1494,6 +1611,26 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+        };
+    };
+    getMcpStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description MCP status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpStatus"];
+                };
+            };
         };
     };
     setupMcp: {
@@ -1832,6 +1969,68 @@ export interface operations {
             400: components["responses"]["Error"];
         };
     };
+    searchTickets: {
+        parameters: {
+            query: {
+                q: string;
+                project_id?: number;
+                current_project_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching tickets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketLink"][];
+                };
+            };
+        };
+    };
+    linkTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ticket_id: number;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    unlinkTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                otherId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Ok"];
+            404: components["responses"]["Error"];
+        };
+    };
     addTicketComment: {
         parameters: {
             query?: never;
@@ -2160,6 +2359,23 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    deleteAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     createRole: {
         parameters: {
             query?: never;
@@ -2173,6 +2389,7 @@ export interface operations {
                     key: string;
                     name: string;
                     icon?: string;
+                    instructions?: string;
                 };
             };
         };
@@ -2190,6 +2407,64 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+        };
+    };
+    updateRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    icon?: string;
+                    instructions?: string;
+                    project_id?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated role */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    deleteRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted role */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     saveRolePrompt: {

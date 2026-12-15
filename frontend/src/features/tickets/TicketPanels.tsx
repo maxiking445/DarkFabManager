@@ -1,5 +1,6 @@
-import type { MouseEvent } from 'react';
-import type { InstructionSnapshot, Ticket, TicketDetail } from '../../services/types.ts';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { api } from '../../services/client.ts';
+import type { InstructionSnapshot, Project, Ticket, TicketDetail, TicketLink } from '../../services/types.ts';
 import { Badge, Button, Panel } from '../../components/ui/index.ts';
 import { routeHash } from '../../lib/navigation.ts';
 import { ROLES } from '../../lib/labels.ts';
@@ -53,6 +54,59 @@ export function DependenciesPanel({ ticket, candidates, onChange }: Dependencies
         onChange={e => onChange(e.target.checked ? [...current, t.id] : current.filter(x => x !== t.id))} /> DF-{t.id} {t.title}
     </label>)}</div>
     {!candidates.length && <p className="muted">No other tickets.</p>}
+  </Panel>;
+}
+
+type LinksProps = {
+  ticket: TicketDetail;
+  /** Project of the open ticket; its tickets are listed first in search results. */
+  projectId: number;
+  projects: Project[];
+  onLink: (target: TicketLink) => void;
+  onUnlink: (target: TicketLink) => void;
+  onOpen: (event: MouseEvent<HTMLAnchorElement>, target: TicketLink) => void;
+};
+
+/** Informational ticket links across all projects. They never change workflow dependencies. */
+export function LinksPanel({ ticket, projectId, projects, onLink, onUnlink, onOpen }: LinksProps) {
+  const [query, setQuery] = useState('');
+  const [project, setProject] = useState('');
+  const [results, setResults] = useState<TicketLink[]>([]);
+  useEffect(() => {
+    if (!query.trim()) { setResults([]); return; }
+    let active = true;
+    const timer = setTimeout(() => {
+      void api.searchTickets(query, projectId, Number(project) || undefined)
+        .then(found => { if (active) setResults(found); })
+        .catch(() => { if (active) setResults([]); });
+    }, 180);
+    return () => { active = false; clearTimeout(timer); };
+  }, [query, project, projectId, ticket.links]);
+  const linked = new Set((ticket.links || []).map(l => l.id));
+  const candidates = results.filter(r => r.id !== ticket.id && !linked.has(r.id));
+  return <Panel>
+    <h2>Linked tickets</h2>
+    <p className="muted">Links connect tickets without changing workflow dependencies.</p>
+    <label className="field"><span>Search by ticket ID, title, or project</span>
+      <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search tickets…" /></label>
+    <label className="field"><span>Filter by project</span>
+      <select value={project} onChange={e => setProject(e.target.value)}>
+        <option value="">All projects</option>
+        {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select></label>
+    {candidates.map(result => <div className="linked-search-row" key={result.id}>
+      <span>DF-{result.id} · {result.title}<small>{result.project_name} · {result.status}</small></span>
+      <Button onClick={() => onLink(result)}>Link</Button>
+    </div>)}
+    {query.trim() && !candidates.length && <p className="muted">No matching tickets.</p>}
+    {ticket.links?.length
+      ? <div className="linked-ticket-list">{ticket.links.map(l => <div className="linked-search-row" key={l.id}>
+        <a className="linked-ticket-open" href={routeHash('ticket', l.project_id, l.id)} onClick={e => onOpen(e, l)}>
+          <strong>DF-{l.id} · {l.title}</strong><small>{l.project_name} · {l.status}</small>
+        </a>
+        <Button onClick={() => onUnlink(l)}>Unlink</Button>
+      </div>)}</div>
+      : <p className="muted">No linked tickets.</p>}
   </Panel>;
 }
 

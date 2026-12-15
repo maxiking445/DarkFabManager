@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { rows } from '../db.ts';
+import { listAgents } from '../profiles.ts';
 import { availability } from '../agents.ts';
 import { listeners } from '../engine/index.ts';
-import { agentView, projectView, runView, settings, ticketListView } from '../serializers.ts';
+import { projectView, runView, settings, ticketListView } from '../serializers.ts';
 
 export async function systemRoutes(app: FastifyInstance) {
   app.get('/api/health', async () => ({ ok: true }));
@@ -13,7 +14,7 @@ export async function systemRoutes(app: FastifyInstance) {
     settings: settings(),
     roles: rows('SELECT * FROM role_profiles'),
     roleCatalog: rows('SELECT * FROM role_catalog ORDER BY key'),
-    agents: rows('SELECT * FROM agent_profiles ORDER BY id').map(agentView),
+    agents: listAgents(),
     jobs: rows('SELECT * FROM scheduled_jobs ORDER BY id'),
     // The latest 100 runs plus the run named by ?run=, so a link to an older run can show it.
     runs: rows('SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE id=? ORDER BY id DESC', Number(req.query.run) || 0).map(runView)
