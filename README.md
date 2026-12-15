@@ -47,3 +47,28 @@ The end-to-end GitHub flow needs a valid authenticated `gh` session, reachable G
 In Settings → Providers, use **Set up application MCP**. Codex registration is read back and verified; restart Codex afterwards so existing sessions load `darkfab-manager`. Docker Compose mounts `${CODEX_HOME:-$HOME/.codex}` at `/host-codex` so the button updates the host user’s Codex configuration. This mount grants the trusted local manager access to that Codex directory; the container user needs write permission. Worker credentials continue to use `/data/home`. Recreate older containers with `docker compose up -d --build` to apply the mount. For a custom deployment, mount the host Codex directory and set `MCP_CODEX_HOME` to its container path.
 
 Claude registration uses user scope for the account running the manager. In Docker that is the container account; the UI displays the command to run on the host for desktop Claude. Setup errors are displayed instead of reporting successful registration.
+
+### Inspect DarkFab inside Docker
+
+Run these commands from any agent worktree in the manager container. The default URL is
+`http://127.0.0.1:3000/`, which serves the running manager. To inspect unbuilt changes,
+start the worktree's Vite server inside the same container and select its port.
+
+```sh
+/usr/local/bin/darkfab-browser > /tmp/manager.html
+/usr/local/bin/darkfab-browser /tmp/manager.png
+PORT=5173 /usr/local/bin/darkfab-browser /tmp/preview.png
+```
+
+The helper launches Playwright's bundled headless Chromium (`PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`) with a fresh Playwright context
+and filters page requests to the selected origin. Use only trusted local apps.
+Chromium's process sandbox is disabled because Docker restricts namespace creation.
+The browser runs with the agent's filesystem permissions. No display, additional
+capabilities or host browser is needed.
+
+Inside the container, `npm run smoke:browser` runs the same check. Repeat it from the repository root with Docker installed.
+
+```sh
+docker build -t darkfab-smoke .
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges darkfab-smoke sh scripts/browser-smoke.sh
+```
