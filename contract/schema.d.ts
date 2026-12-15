@@ -130,6 +130,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/login/{session}/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Login session id */
+                session: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send the authorization code a provider login is waiting for */
+        post: operations["submitLoginCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/login/{session}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Login session id */
+                session: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a running provider login */
+        post: operations["cancelLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mcp/setup": {
         parameters: {
             query?: never;
@@ -1150,10 +1190,15 @@ export interface components {
             [key: string]: components["schemas"]["ProviderStatus"];
         };
         LoginStatus: {
+            id: string;
             provider: string;
             /** @enum {string} */
-            status: "running" | "complete" | "failed";
+            status: "running" | "complete" | "failed" | "cancelled";
             output: string;
+            /** @description Authorization link to open in a browser (Claude) */
+            url?: string;
+            /** @description True while the login waits for a pasted authorization code */
+            acceptsCode?: boolean;
         };
         McpSetupResult: {
             provider: string;
@@ -1403,6 +1448,52 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+        };
+    };
+    submitLoginCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Login session id */
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+        };
+    };
+    cancelLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Login session id */
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Final login state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginStatus"];
+                };
+            };
+            404: components["responses"]["Error"];
         };
     };
     setupMcp: {

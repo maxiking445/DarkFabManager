@@ -3,6 +3,7 @@ import { api } from '../../services/client.ts';
 import type { McpSetupResult, Settings } from '../../services/types.ts';
 import { Badge, Button, Panel, SelectField } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
+import { LoginPanel } from './LoginPanel.tsx';
 import type { SettingsSession } from '../../hooks/useSettingsSession.ts';
 
 const PROVIDER_CARDS = ['codex', 'claude', 'ollama', 'github'];
@@ -19,7 +20,7 @@ export function ProvidersTab({ session }: { session: SettingsSession }) {
 
   const startLogin = (name: string) => act(async () => {
     const result = await api.startLogin(name);
-    setLogin({ id: result.id, status: 'running', output: '' });
+    setLogin({ id: result.id, provider: name, status: 'running', output: '' });
   }, 'Login started');
 
   const setupMcp = (name: 'codex' | 'claude') => act(async () => {
@@ -36,6 +37,7 @@ export function ProvidersTab({ session }: { session: SettingsSession }) {
         return <div className="provider" key={name}>
           <strong>{name[0].toUpperCase() + name.slice(1)}</strong>
           <Badge status={provider?.available ? 'available' : 'unavailable'} />
+          {provider?.available && provider?.authenticated === true && <Badge status="signed in" />}
           {provider?.available && provider?.authenticated === false && <Badge status="login required" />}
           <small>{provider?.detail || 'Checking…'}</small>
           <small>{provider?.models?.join(', ')}</small>
@@ -43,10 +45,7 @@ export function ProvidersTab({ session }: { session: SettingsSession }) {
           {(name === 'codex' || name === 'claude') && <Button onClick={() => setupMcp(name)}>Set up application MCP</Button>}
         </div>;
       })}</div>
-      {login && <div className="summary">
-        <strong>{login.provider || 'Provider'} login · {login.status}</strong>
-        <pre className="snapshot">{login.output || 'Waiting for login instructions…'}</pre>
-      </div>}
+      {login && <LoginPanel login={login} setLogin={setLogin} onRetry={startLogin} />}
       <Button onClick={() => void api.providers().then(setProviders)}>Check availability</Button>
     </Panel>
     <Panel>

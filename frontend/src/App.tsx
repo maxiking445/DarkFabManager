@@ -34,8 +34,8 @@ export function App() {
     selectedRun, onRunEvent: runEvents.appendLive, onError: setError
   });
   const { expandedRun, reset: resetExpandedRun } = useExpandedRun(selectedRun, state.runs, loaded, setError);
-  const { providers, setProviders } = useProviders(view === 'settings');
   const settingsSession = useSettingsSession(setError);
+  const { providers, setProviders } = useProviders(view === 'settings', settingsSession.login?.status === 'complete', setError);
 
   const ticket = state.tickets.find(t => t.id === selected);
   const defaultProject = state.projects[0]?.id ?? 0;

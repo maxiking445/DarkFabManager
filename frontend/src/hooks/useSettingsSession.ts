@@ -16,10 +16,24 @@ export function useSettingsSession(onError: (message: string) => void) {
 
   useEffect(() => {
     if (!login?.id || login.status !== 'running') return;
-    const timer = setInterval(() => void api.loginStatus(login.id)
-      .then(status => setLogin({ ...status, id: login.id }))
-      .catch(e => onError(String(e))), 2000);
-    return () => clearInterval(timer);
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const status = await api.loginStatus(login.id);
+        if (active) setLogin({ ...status, id: login.id });
+      } catch (e) {
+        if (!active) return;
+        if (e instanceof Error && e.message === 'Login session not found') {
+          setLogin({ id: login.id, provider: login.provider, status: 'failed', output: 'Login session expired. Please retry.' });
+          return;
+        }
+        onError(String(e));
+      }
+      if (active) timer = setTimeout(poll, 1500);
+    };
+    void poll();
+    return () => { active = false; clearTimeout(timer); };
   }, [login?.id, login?.status]);
 
   return { agentDraft, setAgentDraft, jobDraft, setJobDraft, login, setLogin };

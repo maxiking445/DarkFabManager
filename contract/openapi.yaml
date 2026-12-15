@@ -96,6 +96,27 @@ paths:
       responses:
         '200': { description: 'Login output', content: { application/json: { schema: { $ref: '#/components/schemas/LoginStatus' } } } }
         '404': { $ref: '#/components/responses/Error' }
+  /api/login/{session}/code:
+    parameters:
+      - { name: session, in: path, required: true, description: Login session id, schema: { type: string } }
+    post:
+      tags: [integrations]
+      operationId: submitLoginCode
+      summary: Send the authorization code a provider login is waiting for
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code], properties: { code: { type: string, maxLength: 4096 } } } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/login/{session}/cancel:
+    parameters:
+      - { name: session, in: path, required: true, description: Login session id, schema: { type: string } }
+    post:
+      tags: [integrations]
+      operationId: cancelLogin
+      summary: Cancel a running provider login
+      responses:
+        '200': { description: 'Final login state', content: { application/json: { schema: { $ref: '#/components/schemas/LoginStatus' } } } }
+        '404': { $ref: '#/components/responses/Error' }
   /api/mcp/setup:
     post:
       tags: [integrations]
@@ -900,11 +921,14 @@ components:
       additionalProperties: { $ref: '#/components/schemas/ProviderStatus' }
     LoginStatus:
       type: object
-      required: [provider, status, output]
+      required: [id, provider, status, output]
       properties:
+        id: { type: string }
         provider: { type: string }
-        status: { type: string, enum: [running, complete, failed] }
+        status: { type: string, enum: [running, complete, failed, cancelled] }
         output: { type: string }
+        url: { type: string, description: Authorization link to open in a browser (Claude) }
+        acceptsCode: { type: boolean, description: True while the login waits for a pasted authorization code }
     McpSetupResult:
       type: object
       required: [provider, url, command, configured, output, message]

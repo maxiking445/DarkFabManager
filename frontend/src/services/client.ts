@@ -74,6 +74,8 @@ export const api = {
 
   // integrations
   startLogin: (provider: string) => unwrap(client.POST('/api/login/{session}', { params: { path: { session: provider } } })),
+  submitLoginCode: (id: string, code: string) => unwrap(client.POST('/api/login/{session}/code', { params: { path: { session: id } }, body: { code } })),
+  cancelLogin: (id: string) => unwrap(client.POST('/api/login/{session}/cancel', { params: { path: { session: id } } })),
   loginStatus: (id: string) => unwrap(client.GET('/api/login/{session}', { params: { path: { session: id } } })),
   setupMcp: (provider: 'codex' | 'claude') => unwrap(client.POST('/api/mcp/setup', { body: { provider } }))
 };
