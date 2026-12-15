@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+test('queue lists only tickets that wait for a worker, restarts resume work, conflicts reach the implementer', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'darkfab-queue-'));
+  Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
+  const { app } = await import('./index.ts');
+  const { run, row } = await import('./db.ts');
+  const { queue, recover } = await import('./engine/index.ts');
+  const { syncTargetBranch } = await import('./engine/runner.ts');
+  t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+
+  run("INSERT INTO projects(name,repo_path) VALUES ('Example',?)", dir);
+  run("UPDATE settings SET value=? WHERE key='limits'", JSON.stringify({ clarify: 1, implement: 1, test: 1 }));
+  const add = (status: string, flag = '') => Number(run("INSERT INTO tickets(project_id,title,status,flag,priority) VALUES (1,'T',?,?,2)", status, flag).lastInsertRowid);
+  const waiting = add('todo'), second = add('todo'), blocked = add('todo', 'blocked'), clarifying = add('ready_check');
+  run("INSERT INTO runs(role,provider,model,snapshot,ticket_id,status) VALUES ('implement','codex','m','{}',?, 'running')", waiting);
+
+  const entries = queue();
+  assert.deepEqual(entries.map(e => e.ticket_id).sort(), [waiting, second, clarifying].sort(), 'blocked tickets are not queued');
+  assert.match(entries.find(e => e.ticket_id === second)!.reason, /Waiting for a free implement worker \(1\/1 busy\)/);
+  assert.match(entries.find(e => e.ticket_id === clarifying)!.reason, /Next in line/);
+  assert.ok(!entries.some(e => e.ticket_id === blocked));
+
+  recover();
+  const resumed = row('SELECT status,flag FROM tickets WHERE id=?', waiting)!;
+  assert.deepEqual({ status: resumed.status, flag: resumed.flag }, { status: 'todo', flag: '' });
+
+  // Conflict: the implementer finds the markers in its worktree instead of failing.
+  const origin = join(dir, 'origin.git'), work = join(dir, 'work');
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
+  mkdirSync(origin); git(origin, 'init', '--bare', '-b', 'main');
+  execFileSync('git', ['clone', origin, work]); git(work, 'checkout', '-b', 'main');
+  writeFileSync(join(work, 'a.txt'), 'base\n'); git(work, 'add', '.'); git(work, 'commit', '-m', 'base'); git(work, 'push', '-u', 'origin', 'main');
+  git(work, 'checkout', '-b', 'feature'); writeFileSync(join(work, 'a.txt'), 'feature\n'); git(work, 'commit', '-am', 'feature');
+  git(work, 'checkout', 'main'); writeFileSync(join(work, 'a.txt'), 'main\n'); git(work, 'commit', '-am', 'main'); git(work, 'push');
+  git(work, 'checkout', 'feature');
+  const prompt = await syncTargetBranch({ id: waiting }, { target_branch: 'main' }, work);
+  assert.match(prompt, /MERGE CONFLICT TASK[\s\S]*a\.txt/);
+  assert.match(readFileSync(join(work, 'a.txt'), 'utf8'), /<<<<<<</);
+  // A second run continues in the same unfinished merge instead of starting over.
+  assert.match(await syncTargetBranch({ id: waiting }, { target_branch: 'main' }, work), /a\.txt/);
+});

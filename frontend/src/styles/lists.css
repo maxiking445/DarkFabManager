@@ -1,0 +1,11 @@
+.list{background:#171923;border:1px solid #2b2e3c;border-radius:12px;overflow:hidden;margin-bottom:20px}
+.list-row{display:flex;justify-content:space-between;align-items:center;padding:17px 20px;border-bottom:1px solid #2b2e3c;color:#e2e4ed}
+.list-row:last-child{border-bottom:0}
+.list-row strong{display:block;font-size:13px}
+.list-row small{display:block;color:#8f95a8;font-size:11px;margin-top:5px}
+.action-row{width:100%;background:none;border:0;text-align:left}
+.action-row:hover{background:#222532}
+.alert{padding:12px 18px;margin:16px 34px 0;border-radius:8px;font-size:12px;display:flex;justify-content:space-between;cursor:pointer}
+.alert.error{background:#43262d;color:#ffc2c6}
+.alert.success{background:#204039;color:#b4f4d0}
+.alert.warning{margin:0 0 20px;background:#493a2b;color:#ffddad}
