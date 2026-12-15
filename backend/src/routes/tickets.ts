@@ -15,16 +15,16 @@ const bulkMoveSchema = z.object({
 
 const ticket = (id: number) => row('SELECT * FROM tickets WHERE id=?', id);
 
-const TICKET_COLUMNS = 'title=?,description=?,acceptance=?,instructions=?,test_instructions=?,priority=?,role_models=?,check_config=?,ticket_type=?,desired_behavior=?,unacceptable_behavior=?,agent_assignments=?,review_agents=?,required_capabilities=?';
+const TICKET_COLUMNS = 'title=?,description=?,acceptance=?,instructions=?,test_instructions=?,role_models=?,check_config=?,ticket_type=?,desired_behavior=?,unacceptable_behavior=?,agent_assignments=?,review_agents=?,required_capabilities=?';
 
 /** Values for TICKET_COLUMNS in the same order. */
 function ticketValues(b: ReturnType<typeof ticketSchema.parse>) {
   return [
     b.title.trim(), b.description || '', b.acceptance || '', b.instructions || '', b.test_instructions || '',
-    Number(b.priority) || 2, json(b.role_models || {}), json(b.check_config || {}), b.ticket_type || 'story',
+    json(b.role_models || {}), json(b.check_config || {}), b.ticket_type || 'story',
     b.desired_behavior || '', b.unacceptable_behavior || '', json(b.agent_assignments || {}),
     json(b.review_agents || []), json(b.required_capabilities || {})
-  ] as (string | number)[];
+  ];
 }
 
 export async function ticketRoutes(app: FastifyInstance) {
@@ -34,7 +34,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     const b = parsed.data;
     if (!row('SELECT 1 FROM projects WHERE id=?', Number(b.project_id))) return bad(reply, 'Project required');
     const id = run(
-      'INSERT INTO tickets(project_id,title,description,acceptance,instructions,test_instructions,priority,role_models,check_config,ticket_type,desired_behavior,unacceptable_behavior,agent_assignments,review_agents,required_capabilities) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO tickets(project_id,title,description,acceptance,instructions,test_instructions,role_models,check_config,ticket_type,desired_behavior,unacceptable_behavior,agent_assignments,review_agents,required_capabilities) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       Number(b.project_id), ...ticketValues(b)
     ).lastInsertRowid;
     return reply.code(201).send({ id: Number(id) });
