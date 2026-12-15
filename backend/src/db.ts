@@ -70,6 +70,17 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
   CREATE INDEX IF NOT EXISTS assignment_activity_ticket ON assignment_activity(ticket_id, id);
+  CREATE TABLE IF NOT EXISTS spec_conflicts (
+    ticket_id INTEGER PRIMARY KEY, detail TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS spec_amendments (
+    id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL, source_ticket_id INTEGER NOT NULL,
+    previous TEXT NOT NULL, new_behavior TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '', unchanged TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(ticket_id, source_ticket_id, previous)
+  );
 `);
 for (let i = 0; i < migrations.length; i++) {
   if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(i + 1)) {
@@ -281,6 +292,13 @@ export function transaction<T>(callback: () => T): T {
   return result;
 }
 
+/** Moves into implementation stay blocked while clarification reported an unresolved specification conflict. */
+export const IMPLEMENTATION_STATUSES = ['todo', 'progress', 'test'];
+export function specConflictMoveError(ticketId: number, status: string) {
+  if (!IMPLEMENTATION_STATUSES.includes(status)) return;
+  if (row('SELECT 1 FROM spec_conflicts WHERE ticket_id=?', ticketId))
+    return 'Unresolved specification conflict: answer the clarification question and run Ready Check again';
+}
 export function moveTicket(ticket: { id: number; status: string }, status: string, comment: string, synchronize: () => void) {
   transaction(() => {
     if (status === 'ready_check') {

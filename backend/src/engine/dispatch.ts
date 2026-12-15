@@ -41,6 +41,7 @@ export function dispatchWorkers() {
       for(const ticket of candidates) {
         if(!available) break;
         if(activeTicketRun(ticket.id)) continue;
+        if(baseRole!=='clarify'&&row('SELECT 1 FROM spec_conflicts WHERE ticket_id=?',ticket.id)) continue;
         if(ticket.flag&&!['dependency','repair','review_pending'].includes(ticket.flag)) continue;
         const role:Role=baseRole==='test'&&ticket.flag==='review_pending'?'review':baseRole;
         const missing=missingCapabilities(ticket,role);

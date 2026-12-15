@@ -24,6 +24,7 @@ export function queue(): QueueEntry[] {
     for (const ticket of workerCandidates(status)) {
       if (ticket.flag && !['dependency', 'repair', 'review_pending'].includes(ticket.flag)) continue;
       const role: Role = baseRole === 'test' && ticket.flag === 'review_pending' ? 'review' : baseRole;
+      if (baseRole !== 'clarify' && row('SELECT 1 FROM spec_conflicts WHERE ticket_id=?', ticket.id)) continue;
       if (missingCapabilities(ticket, role).length) continue;
       if (role === 'implement' && !requiredDone(ticket.id)) continue;
       position++;
