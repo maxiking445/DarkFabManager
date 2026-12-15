@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 25,
+  "project_id": 1,
+  "title": "Create a new Column Code Review",
+  "description": "Codereview is a new column where explicitly a agent is reviewing the changes for vulnerabilitys architecture and so on.",
+  "acceptance": "Reviewr agent is working in the flow",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "There is a codereview column so tester is only testing stuff and reviewer is only reviewing code.\n\nIf in one of both column is an issue. The ticket will be put back to impelment with a comment with the remark.\n\nonly the reviewer ist merging pull requests no other.",
+  "unacceptable_behavior": "Not revieing code.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
