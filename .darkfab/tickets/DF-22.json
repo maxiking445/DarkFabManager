@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 22,
+  "project_id": 1,
+  "title": "Support Middle-Click Navigation to Open Views in New Tabs",
+  "description": "Currently, application navigation does not support opening views in new browser tabs using the middle mouse button. This prevents users from conveniently working with multiple application views in parallel.",
+  "acceptance": "All application view navigation links support middle-click navigation.\n\nMiddle-clicking opens the selected view in a new browser tab.\n\nThe original tab remains unchanged.\n\nCtrl+Click and Cmd+Click are supported.\n\nThe browser context menu offers \"Open link in new tab\".\n\nNewly opened tabs load the correct view through their respective deep links.\n\nRegular left-click navigation continues to work as expected.\n\nMultiple application views can be used independently across browser tabs.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "All navigation links to application views, such as Board, Runs, and Settings, should support standard browser navigation behavior.\n\nMiddle-clicking a navigation link should open the corresponding view in a new browser tab without changing the currently active view.\n\nNavigation links should use proper anchor elements with valid URLs rather than relying exclusively on JavaScript click handlers.\n\nStandard browser interactions should also be supported, including Ctrl+Click, Cmd+Click, and the context menu option \"Open link in new tab\".",
+  "unacceptable_behavior": "Middle-clicking a navigation link has no effect.\n\nMiddle-clicking navigates within the current tab.\n\nNewly opened tabs display the default Board view instead of the selected view.\n\nStandard browser navigation behavior is overridden.\n\nOpening a new tab resets the state of the original tab.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
