@@ -153,6 +153,8 @@ app.post('/api/tickets/:id/resume',async(req:any,reply)=>{
 });
 app.post('/api/tickets/:id/pause',async(req:any,reply)=>{const id=params(req);if(!ticket(id))return bad(reply,'Ticket not found',404);run("UPDATE tickets SET flag='paused',wait_reason='Paused by user' WHERE id=?",id);return {ok:true};});
 app.get('/api/tickets/:id/instructions/:role',async(req:any,reply)=>{try{return preview(params(req),req.params.role)}catch(e){return bad(reply,String(e),404)}});
+app.get('/api/runs/:id',async(req:any,reply)=>
+  row('SELECT id,ticket_id,role,provider,model,status FROM runs WHERE id=?',params(req)) ?? bad(reply,'Run unavailable',404));
 app.get('/api/runs/:id/events',async(req:any)=>rows('SELECT * FROM events WHERE run_id=? ORDER BY id',params(req)));
 app.post('/api/runs/:id/cancel',async(req:any,reply)=>cancel(params(req))?{ok:true}:bad(reply,'Run is not active',404));
 const agentSchema=z.object({name:z.string().trim().min(1).max(80),role:z.string().trim().max(40).optional(),roles:z.array(z.string().trim().min(1).max(40)).default([]),provider:z.enum(['','codex','claude','ollama']),model:z.string().max(100).default(''),avatar:z.enum(['fox','owl','wolf','cat','bear','rabbit','otter','raven']).default('fox'),instructions:z.string().default(''),capabilities:z.string().default(''),permissions:z.record(z.string(),z.unknown()).optional(),enabled:z.union([z.boolean(),z.number()]).default(true),thinking_level:z.enum(['low','medium','high','xhigh']).default('medium')});
