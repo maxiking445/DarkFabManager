@@ -1,7 +1,7 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import { api } from '../../services/client.ts';
 import type { AgentDraft } from '../../services/types.ts';
-import { Button, CheckboxOption, CloseButton, FormActions, FormGrid, Modal, PanelHead, SelectField, TextField } from '../../components/ui/index.ts';
+import { Alert, Button, CheckboxOption, CloseButton, FormActions, FormGrid, Modal, PanelHead, SelectField, TextField } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { AVATAR_CHOICES, PROVIDERS, avatarGlyph } from '../../lib/labels.ts';
 import { modelOptions } from '../../lib/models.ts';
@@ -16,16 +16,30 @@ export function AgentDialog({ draft, setDraft }: Props) {
   const { state, providers, act } = useWorkspace();
   const update = (patch: Partial<AgentDraft>) => setDraft({ ...draft, ...patch });
 
-  const save = () => act(async () => {
-    const body = draft as Parameters<typeof api.createAgent>[0];
-    if (draft.id) await api.updateAgent(draft.id, body); else await api.createAgent(body);
-    setDraft(null);
-  }, 'Agent saved');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    setError('');
+    setSaving(true);
+    try {
+      await act(async () => {
+        const name = draft.name.trim();
+        if (!name) throw Error('Enter an agent name.');
+        if (name.length > 80) throw Error('Use 80 characters or fewer for the agent name.');
+        const body = { ...draft, name } as Parameters<typeof api.createAgent>[0];
+        if (draft.id) await api.updateAgent(draft.id, body); else await api.createAgent(body);
+        setDraft(null);
+      }, draft.id ? 'Agent saved' : 'Agent created', setError);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return <Modal>
     <div className="panel-head">
       <div><h2>{draft.id ? 'Edit agent' : 'New agent'}</h2><p className="muted">A worker is a named profile with its own model and prompt.</p></div>
-      <CloseButton onClick={() => setDraft(null)} />
+      <CloseButton disabled={saving} onClick={() => setDraft(null)} />
     </div>
     <TextField label="Name" value={draft.name} onChange={name => update({ name })} />
     <FormGrid>
@@ -69,9 +83,10 @@ export function AgentDialog({ draft, setDraft }: Props) {
       </SelectField>
     </FormGrid>
     <CheckboxOption checked={draft.enabled !== false} onChange={enabled => update({ enabled })}>Agent enabled</CheckboxOption>
+    {error && <Alert kind="error">{error}</Alert>}
     <FormActions>
-      <Button onClick={() => setDraft(null)}>Cancel</Button>
-      <Button variant="primary" onClick={save}>Save agent</Button>
+      <Button disabled={saving} onClick={() => setDraft(null)}>Cancel</Button>
+      <Button variant="primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save agent'}</Button>
     </FormActions>
   </Modal>;
 }

@@ -95,7 +95,7 @@ export function useTicketSession(options: Options) {
     return () => { active = false; };
   }, [ticket, selected]);
 
-  const act: Act = async (fn, message = 'Saved') => {
+  const act: Act = async (fn, message = 'Saved', onError) => {
     const session = sessionId.current;
     const reportError = selected ? setDialogError : setError;
     const reportNotice = selected ? setDialogNotice : setNotice;
@@ -106,7 +106,10 @@ export function useTicketSession(options: Options) {
       if (session === sessionId.current) reportNotice(message);
       await refresh();
     } catch (error) {
-      if (session === sessionId.current) reportError(String(error));
+      if (session === sessionId.current) {
+        if (onError) onError(error instanceof Error ? error.message : String(error));
+        else reportError(String(error));
+      }
     }
   };
 

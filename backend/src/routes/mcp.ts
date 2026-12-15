@@ -8,7 +8,7 @@ export async function mcpRoutes(app: FastifyInstance) {
   app.post('/mcp', async (req: any, reply) => {
     const outcome = handleMcpMessage(body(req));
     if (outcome.kind === 'accepted') return reply.code(204).send();
-    if (outcome.kind === 'error') return reply.send({ jsonrpc: '2.0', id: outcome.id, error: { code: -32603, message: outcome.message } });
+    if (outcome.kind === 'error') return reply.send({ jsonrpc: '2.0', id: outcome.id, error: { code: outcome.code ?? -32603, message: outcome.message } });
     return reply.send({ jsonrpc: '2.0', id: outcome.id, result: outcome.result });
   });
 }

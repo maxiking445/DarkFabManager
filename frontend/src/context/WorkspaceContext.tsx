@@ -2,7 +2,7 @@ import { createContext, useContext, type Dispatch, type SetStateAction } from 'r
 import type { Project, Providers, State } from '../services/types.ts';
 import type { View } from '../lib/navigation.ts';
 
-export type Act = (fn: () => Promise<unknown>, message?: string) => Promise<void>;
+export type Act = (fn: () => Promise<unknown>, message?: string, onError?: (message: string) => void) => Promise<void>;
 
 /** What nearly every view needs: the shared state and the common ways to change it. */
 export type Workspace = {
