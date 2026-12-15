@@ -36,7 +36,7 @@ async function openPage(t, viewport) {
     if (pathname === '/api/state') return route.fulfill({ json: state });
     if (pathname === '/api/tickets/9') return route.fulfill({ json: ticket });
     if (pathname.startsWith('/api/')) return route.fulfill({ json: {} });
-    return route.fulfill({ path: path.join('dist', pathname === '/' ? 'index.html' : pathname) });
+    return route.fulfill({ path: path.join('frontend/dist', pathname === '/' ? 'index.html' : pathname) });
   });
   return page;
 }
@@ -95,15 +95,17 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 568 
 
 test('ticket links restore selection after reload and browser history navigation', async t => {
   const page = await openPage(t, { width: 1280, height: 800 });
-  await page.goto('http://localhost/#/ticket/9?project=2');
-  const title = page.getByRole('heading', { name: ticket.title, exact: true });
+  await page.goto('http://localhost/#/board?project=2');
+  await page.getByRole('link', { name: /Linked ticket/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ticket DF-9' });
+  const title = dialog.getByRole('heading', { name: ticket.title, exact: true });
   await title.waitFor();
+  await page.waitForURL('**/#/ticket/9?project=2');
   await page.reload();
   await title.waitFor();
-  await page.getByRole('link', { name: 'Settings' }).click();
-  await page.waitForURL('**/#/settings/providers?project=2');
   await page.goBack();
-  await title.waitFor();
+  await dialog.waitFor({ state: 'detached' });
+  await page.getByRole('heading', { name: project.name, exact: true }).waitFor();
   await page.goForward();
-  await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+  await title.waitFor();
 });

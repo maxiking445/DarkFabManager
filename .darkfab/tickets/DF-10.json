@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 10,
+  "project_id": 1,
+  "title": "Select multiple tickets on hover and drag them to one status",
+  "description": "The board currently allows dragging only one ticket card at a time.",
+  "acceptance": "1. A checkbox appears on hover or keyboard focus and remains visible while selected. 2. Selecting and deselecting multiple tickets works across board columns and does not open ticket details. 3. Dragging a selected ticket moves all selected tickets to the dropped status; dragging an unselected ticket moves only that ticket. 4. Selected cards and the selection count are clear during drag and after drop; selection can be cleared. 5. Existing status restrictions still apply, and a failed item is reported rather than silently ignored. 6. The flow is usable with keyboard and touch-friendly alternatives.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "On the board, hovering or keyboard-focusing a ticket reveals a selection checkbox. Select several tickets, including across columns, and drag a selected card to a status column to move the entire selection there. Show which tickets are selected and how many will move.",
+  "unacceptable_behavior": "Opening a ticket when clicking its checkbox, hidden selection state, moving only one ticket from a selected group, silently changing unrelated tickets, or moving tickets to a forbidden status.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

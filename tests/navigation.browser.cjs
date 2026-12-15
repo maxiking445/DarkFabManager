@@ -32,7 +32,7 @@ async function openWorkspace(t, hash) {
     if (url.pathname.startsWith('/api/')) {
       return url.pathname in fixtures ? route.fulfill({ json: fixtures[url.pathname] }) : route.fulfill({ status: 404, json: {} });
     }
-    return route.fulfill({ path: path.join('dist', url.pathname === '/' ? 'index.html' : url.pathname) });
+    return route.fulfill({ path: path.join('frontend/dist', url.pathname === '/' ? 'index.html' : url.pathname) });
   });
   const page = await context.newPage();
   await page.goto(workspace + hash);
@@ -46,12 +46,10 @@ async function openInNewTab(context, link, hash, click = { button: 'middle' }) {
   return tab;
 }
 
-test('workspace links open independent tabs and keep the original ticket draft', async t => {
+test('workspace links open independent tabs and ticket history preserves the board', async t => {
   const ticketHash = '#/ticket/9?project=2';
-  const { context, page } = await openWorkspace(t, ticketHash);
+  const { context, page } = await openWorkspace(t, '#/board?project=2');
   const sidebar = page.locator('.sidebar');
-  const comment = page.getByPlaceholder('Add a comment or answer a question…');
-  await comment.fill('Unsaved comment');
   for (const [label, view, heading] of [
     ['Board', 'board', project.name],
     ['Runs', 'runs', 'Runs'],
@@ -62,15 +60,13 @@ test('workspace links open independent tabs and keep the original ticket draft',
     const tab = await openInNewTab(context, sidebar.getByRole('link', { name: label }), `#/${view}?project=2`);
     await tab.getByRole('heading', { name: heading, exact: true }).waitFor();
     await tab.close();
-    assert.equal(page.url(), workspace + ticketHash);
-    assert.equal(await comment.inputValue(), 'Unsaved comment');
+    assert.equal(page.url(), workspace + '#/board?project=2');
   }
 
   const runsLink = sidebar.getByRole('link', { name: 'Runs' });
   const runs = await openInNewTab(context, runsLink, '#/runs?project=2', { modifiers: ['ControlOrMeta'] });
   await runs.getByRole('heading', { name: 'Runs', exact: true }).waitFor();
-  assert.equal(page.url(), workspace + ticketHash);
-  assert.equal(await comment.inputValue(), 'Unsaved comment');
+  assert.equal(page.url(), workspace + '#/board?project=2');
 
   // The host browser owns the native menu and decides which modifier opens a tab.
   await runsLink.evaluate(link => {
@@ -89,11 +85,26 @@ test('workspace links open independent tabs and keep the original ticket draft',
   });
   assert.equal(cmdPrevented, false);
 
-  await sidebar.getByRole('link', { name: 'Board' }).click();
+  await page.getByRole('link', { name: /Linked ticket/ }).click();
+  await page.waitForURL(workspace + ticketHash);
+  const dialog = page.getByRole('dialog', { name: 'Ticket DF-9' });
+  const comment = dialog.getByPlaceholder('Add a comment or answer a question…');
+  await comment.fill('Unsaved comment');
+  const workLink = dialog.getByRole('link', { name: /#13/ });
+  page.once('dialog', prompt => prompt.dismiss());
+  await workLink.click();
+  assert.equal(page.url(), workspace + ticketHash);
+  const workTab = await openInNewTab(context, workLink, '#/runs/13?project=2');
+  await workTab.getByText('Example output', { exact: false }).waitFor();
+  assert.equal(await comment.inputValue(), 'Unsaved comment');
+  await workTab.close();
+  page.once('dialog', prompt => prompt.accept());
+  await dialog.getByRole('button', { name: 'Close ticket' }).click();
   await page.waitForURL(workspace + '#/board?project=2');
   await runs.getByRole('heading', { name: 'Runs', exact: true }).waitFor();
-  await page.goBack();
-  await page.getByRole('heading', { name: ticket.title, exact: true }).waitFor();
+  await page.goForward();
+  await dialog.getByRole('heading', { name: ticket.title, exact: true }).waitFor();
+  assert.equal(await comment.inputValue(), '');
 });
 
 test('settings tabs, ticket cards and run links open their selected views', async t => {
@@ -103,8 +114,9 @@ test('settings tabs, ticket cards and run links open their selected views', asyn
   const runTab = await openInNewTab(context, ticketTab.getByRole('link', { name: /#13/ }), '#/runs/13?project=2');
   await runTab.getByText('Example output', { exact: false }).waitFor();
   assert.equal(ticketTab.url(), workspace + '#/ticket/9?project=2');
-  const backTab = await openInNewTab(context, ticketTab.getByRole('link', { name: 'Back to board' }), '#/board?project=2');
-  await backTab.getByRole('heading', { name: project.name, exact: true }).waitFor();
+  await ticketTab.getByRole('button', { name: 'Close ticket' }).click();
+  await ticketTab.waitForURL(workspace + '#/board?project=2');
+  await ticketTab.getByRole('heading', { name: project.name, exact: true }).waitFor();
   await runTab.getByRole('link', { name: /#13/ }).click();
   await runTab.waitForURL(workspace + '#/runs?project=2');
   await runTab.getByRole('heading', { name: 'Live console · Run #13' }).waitFor({ state: 'hidden' });
