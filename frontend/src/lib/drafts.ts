@@ -16,7 +16,7 @@ export function emptyTicket(projectId: number): TicketDraft {
   return {
     id: 0, project_id: projectId, title: '', description: '', acceptance: '', instructions: '', test_instructions: '',
     ticket_type: 'feature', desired_behavior: '', unacceptable_behavior: '', agent_assignments: {}, review_agents: [],
-    required_capabilities: {}, priority: 2, status: 'draft', flag: '', wait_reason: '', role_models: {},
+    required_capabilities: {}, status: 'draft', flag: '', wait_reason: '', role_models: {},
     check_config: {}, revision: 1, pr_url: '', repair_count: 0
   };
 }

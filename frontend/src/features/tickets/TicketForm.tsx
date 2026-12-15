@@ -47,9 +47,6 @@ export function TicketForm({ draft, setDraft, agents, saving }: Props) {
       <TextField label="Credential environment variable" value={http?.credentialEnv || ''} onChange={credentialEnv => updateHttp({ credentialEnv })} />
     </FormGrid>
     <FormGrid>
-      <SelectField label="Priority" value={draft.priority} onChange={e => update({ priority: Number(e.target.value) })}>
-        {[1, 2, 3, 4].map(n => <option value={n} key={n}>P{n}</option>)}
-      </SelectField>
       {['implement', 'test'].map(role => <TextField key={role} label={`Required ${role} capabilities (comma separated)`}
         value={(draft.required_capabilities?.[role] || []).join(', ')}
         onChange={value => update({ required_capabilities: { ...draft.required_capabilities, [role]: splitList(value) } })} />)}
