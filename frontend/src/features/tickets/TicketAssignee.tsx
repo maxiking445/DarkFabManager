@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RoleIcon } from '../settings/RoleIcon.tsx';
 import { Avatar } from '../../components/ui/Avatar.tsx';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { ROLE_LABELS } from '../../lib/labels.ts';
@@ -10,6 +11,7 @@ export function AssigneeIdentity({ assignee = EMPTY, compact = false }: { assign
   const { state } = useWorkspace();
   const agent = state.agents.find(agent => agent.id === assignee.agent_id);
   const role = assignee.role && (state.roleCatalog?.find(item => item.key === assignee.role)?.name ?? ROLE_LABELS[assignee.role] ?? assignee.role);
+  const roleIcon = assignee.role ? state.roleCatalog?.find(item => item.key === assignee.role)?.icon : undefined;
   const human = assignee.kind === 'human';
   const name = human ? state.profile?.name ?? 'You' : agent?.name ?? 'Unassigned';
   const fallback = !human && !agent && role ? `${role} agent` : undefined;
@@ -17,7 +19,7 @@ export function AssigneeIdentity({ assignee = EMPTY, compact = false }: { assign
   return <span className="assignee-identity">
     <Avatar name={human || agent ? name : ''} title={compact ? title : undefined}
       image={human ? state.profile?.avatar : undefined} animal={agent?.avatar ?? (fallback ? 'robot' : undefined)} />
-    {!compact && <span><strong>{name}</strong>{!human && (fallback || role) && <small>{fallback || role}</small>}</span>}
+    {!compact && <span><strong>{name}</strong>{!human && (fallback || role) && <small>{assignee.role && <RoleIcon icon={roleIcon} />}{fallback || role}</small>}</span>}
   </span>;
 }
 

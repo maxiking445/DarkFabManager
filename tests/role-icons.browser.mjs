@@ -46,6 +46,7 @@ test('role icons are picked without typing, persist across reload, fall back for
 
   // Legacy character: fallback icon on the card.
   const legacy = page.locator('.role-tile', { hasText: 'Implement' });
+  await legacy.locator('svg[data-icon="circle-question"]').waitFor();
   assert.equal(await legacy.locator('svg[data-icon="circle-question"]').count(), 1);
 
   await page.getByRole('button', { name: 'Create role', exact: true }).click();
