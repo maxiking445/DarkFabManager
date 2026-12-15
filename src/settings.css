@@ -44,3 +44,12 @@ main:has(.creation-actions) {
 .run-job {
   width: 8.5em;
 }
+
+.move-ticket-dialog{width:min(440px,calc(100% - 32px));margin:auto;color:inherit;padding:clamp(16px,5vw,24px)}
+.move-ticket-dialog::backdrop{background:#05060acc}
+.move-ticket-dialog .panel-head{align-items:flex-start;gap:12px}
+.move-ticket-dialog .panel-head h2{margin-bottom:8px}
+.move-ticket-dialog .panel-head p{margin:0;color:#b1b5c5;font-size:13px}
+.move-ticket-dialog .icon{min-width:32px;min-height:32px}
+.move-ticket-dialog .form-actions{flex-wrap:wrap}
+.move-ticket-dialog :focus-visible{outline:2px solid #b294ff;outline-offset:2px}
