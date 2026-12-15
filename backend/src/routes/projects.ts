@@ -6,6 +6,7 @@ import { command } from '../process.ts';
 import { ensureManagedClone } from '../repositories.ts';
 import { allowedPath, bad, body, isManagedProject, params } from '../http.ts';
 import { projectSchema } from '../schemas.ts';
+import { initializeAssignees } from '../engine/assignees.ts';
 import {
   analyzeRepository, initializeRepository, inspectRepository, projectBuildFiles, savedDefinition, writeProjectDefinition
 } from '../services/repository-files.ts';
@@ -40,7 +41,9 @@ export async function projectRoutes(app: FastifyInstance) {
     if (!p) return bad(reply, 'Project not found', 404);
     if (!allowedPath(p.repo_path) || !existsSync(join(p.repo_path, '.git'))) return bad(reply, 'A local Git repository is required');
     const path = initializeRepository(p);
-    return { ok: true, path, imported: importProjectTickets(p.id) };
+    const imported = importProjectTickets(p.id);
+    initializeAssignees();
+    return { ok: true, path, imported };
   });
 
   app.post('/api/projects/:id/analyze', async (req: any, reply) => {
@@ -91,7 +94,9 @@ export async function projectRoutes(app: FastifyInstance) {
     if (!path) return;
     const definition = Object.keys(b.definition || {}).length ? b.definition : savedDefinition(path);
     const id = run('INSERT INTO projects(name,definition,repo_path,github_repo,target_branch) VALUES (?,?,?,?,?)', b.name.trim(), json(definition || {}), path, b.github_repo || '', b.target_branch || 'main').lastInsertRowid;
-    return reply.code(201).send({ id: Number(id), imported: importProjectTickets(Number(id)) });
+    const imported = importProjectTickets(Number(id));
+    initializeAssignees();
+    return reply.code(201).send({ id: Number(id), imported });
   });
 
   app.put('/api/projects/:id', async (req: any, reply) => {

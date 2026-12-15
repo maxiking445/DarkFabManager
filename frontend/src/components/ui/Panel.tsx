@@ -18,6 +18,6 @@ export function PanelHead({ title, description, action, heading = 'h2' }:
   </div>;
 }
 
-export function CloseButton({ onClick }: { onClick: () => void }) {
-  return <button className="icon" onClick={onClick}>×</button>;
+export function CloseButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+  return <button type="button" className="icon" aria-label="Close" disabled={disabled} onClick={onClick}>×</button>;
 }

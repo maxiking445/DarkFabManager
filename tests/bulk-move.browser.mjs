@@ -13,6 +13,7 @@ test('board selection, group drag, keyboard and touch moves share the same workf
   const dir = mkdtempSync(join(tmpdir(), 'bulk-move-browser-'));
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
   const { app } = await import('../backend/src/index.ts');
+  await app.inject({ method: 'PUT', url: '/api/profile', payload: { name: 'Browser User' } });
   const { run } = await import('../backend/src/db.ts');
   run("INSERT INTO projects(id,name,repo_path) VALUES (1,'Example',?)", dir);
   run("UPDATE settings SET value='true' WHERE key='paused'");
@@ -77,7 +78,7 @@ test('board selection, group drag, keyboard and touch moves share the same workf
   await card('Alpha').click();
   const details = page.getByRole('dialog', { name: 'Ticket DF-1' });
   await details.getByRole('heading', { name: 'Alpha' }).waitFor();
-  await details.getByRole('button', { name: 'Close ticket' }).click();
+  await details.getByRole('button', { name: 'Close' }).click();
   await details.waitFor({ state: 'hidden' });
   await selection(2).waitFor();
   assert.ok(await card('Alpha').evaluate(link => link === document.activeElement));
@@ -118,7 +119,7 @@ test('board selection, group drag, keyboard and touch moves share the same workf
   const menu = page.getByRole('dialog', { name: 'Move selected to' });
   await menu.waitFor();
   assert.equal(await menu.getByRole('button', { name: 'Done' }).isDisabled(), true);
-  assert.ok(await menu.getByRole('button', { name: 'Draft' }).evaluate(button => button === document.activeElement));
+  assert.ok(await menu.getByRole('button', { name: 'Close' }).evaluate(button => button === document.activeElement));
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'hidden' });
   assert.ok(await moveMenu.evaluate(button => button === document.activeElement));
@@ -144,6 +145,7 @@ test('board selection, group drag, keyboard and touch moves share the same workf
   await moveMenu.focus();
   await page.keyboard.press('Enter');
   // Draft and Ready Check precede Todo. Ready Check is disabled for this selection.
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   confirm = page.getByRole('dialog', { name: 'Move DF-2' });

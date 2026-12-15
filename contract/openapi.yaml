@@ -50,6 +50,15 @@ paths:
       summary: Availability, login state and models of every provider
       responses:
         '200': { description: 'Providers by name (codex, claude, ollama, github)', content: { application/json: { schema: { $ref: '#/components/schemas/Providers' } } } }
+  /api/profile:
+    put:
+      tags: [system]
+      operationId: saveProfile
+      summary: Create or update the shared human profile
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UserProfileInput' } } } }
+      responses:
+        '200': { description: 'Saved profile', content: { application/json: { schema: { $ref: '#/components/schemas/UserProfile' } } } }
+        '400': { $ref: '#/components/responses/Error' }
   /api/events:
     get:
       tags: [system]
@@ -226,7 +235,7 @@ paths:
       tags: [tickets]
       operationId: getTicket
       responses:
-        '200': { description: 'Ticket with its comments, runs and checks', content: { application/json: { schema: { $ref: '#/components/schemas/TicketDetail' } } } }
+        '200': { description: 'Ticket with its comments, assignment history, runs and checks', content: { application/json: { schema: { $ref: '#/components/schemas/TicketDetail' } } } }
         '404': { $ref: '#/components/responses/Error' }
     put:
       tags: [tickets]
@@ -237,6 +246,7 @@ paths:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
     delete:
       tags: [tickets]
       operationId: deleteTicket
@@ -254,6 +264,52 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
+  /api/tickets/search:
+    get:
+      tags: [tickets]
+      operationId: searchTickets
+      summary: Search tickets of all projects by id, title or project name
+      description: Tickets of `current_project_id` are listed first. Links never change workflow dependencies.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: project_id, in: query, required: false, schema: { type: integer } }
+        - { name: current_project_id, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200': { description: Matching tickets, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/TicketLink' } } } } }
+  /api/tickets/{id}/links:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: linkTicket
+      summary: Link another ticket (any project); the link is symmetric
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [ticket_id], properties: { ticket_id: { type: integer } } } } } }
+      responses:
+        '201': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/links/{otherId}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - { name: otherId, in: path, required: true, schema: { type: integer } }
+    delete:
+      tags: [tickets]
+      operationId: unlinkTicket
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/assignee:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      tags: [tickets]
+      operationId: setAssignee
+      summary: Change the assignee and select an agent for the next run of the chosen role
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AssigneeInput' } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/tickets/{id}/comments:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -369,6 +425,16 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Ok' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/providers/{provider}/resume:
+    parameters:
+      - { name: provider, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [integrations]
+      operationId: resumeProviderModel
+      summary: End a quota pause early so the model is used again
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { model: { type: string } } } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
   /api/queue:
     get:
       tags: [runs]
@@ -390,6 +456,17 @@ paths:
       tags: [runs]
       operationId: updateJob
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/JobInput' } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/jobs/{id}/enabled:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [runs]
+      operationId: setJobEnabled
+      summary: Enable or disable the automatic schedule of a job without changing anything else
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } } }
       responses:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
@@ -422,15 +499,44 @@ paths:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [agents]
+      operationId: deleteAgent
+      summary: Delete an agent; blocked (409) while tickets or schedules reference it
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/roles/catalog:
     post:
       tags: [configuration]
       operationId: createRole
       summary: Add (or replace) a role in the catalog
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string }, icon: { type: string } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string }, icon: { type: string }, instructions: { type: string } } } } } }
       responses:
         '200': { description: 'Stored role', content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string } } } } } }
         '400': { $ref: '#/components/responses/Error' }
+  /api/roles/catalog/{role}:
+    parameters:
+      - { name: role, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [configuration]
+      operationId: updateRole
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, icon: { type: string }, instructions: { type: string }, project_id: { type: integer, minimum: 0 } } } } } }
+      responses:
+        '200': { description: 'Updated role', content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [configuration]
+      operationId: deleteRole
+      summary: Delete a custom role; blocked (409) while agents are assigned to it
+      responses:
+        '200': { description: 'Deleted role', content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/roles/{role}/{project}:
     parameters:
       - { name: role, in: path, required: true, schema: { type: string } }
@@ -494,6 +600,48 @@ components:
       description: Request failed
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   schemas:
+    UserProfile:
+      type: object
+      required: [name, avatar]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        avatar: { type: string, maxLength: 350000, description: Raster image data URL or an empty string }
+    UserProfileInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        avatar: { type: string, maxLength: 350000, description: Raster image data URL or an empty string to remove the image. Omit to keep the current image. }
+    Assignee:
+      type: object
+      required: [kind, agent_id, role]
+      properties:
+        kind: { type: string, enum: [unassigned, human, agent] }
+        agent_id: { type: [integer, 'null'] }
+        role: { type: [string, 'null'], description: Role of the agent or the role used for fallback execution }
+    AssigneeInput:
+      oneOf:
+        - type: object
+          required: [kind]
+          properties:
+            kind: { const: unassigned }
+        - type: object
+          required: [kind]
+          properties:
+            kind: { const: human }
+        - type: object
+          required: [kind, agent_id]
+          properties:
+            kind: { const: agent }
+            agent_id: { type: integer, minimum: 1 }
+            role: { type: string, minLength: 1, maxLength: 40 }
+    AssignmentActivity:
+      type: object
+      required: [id, description, created_at]
+      properties:
+        id: { type: integer }
+        description: { type: string }
+        created_at: { type: string }
     Error:
       type: object
       required: [error]
@@ -612,7 +760,6 @@ components:
         - agent_assignments
         - review_agents
         - required_capabilities
-        - priority
         - status
         - flag
         - wait_reason
@@ -620,6 +767,9 @@ components:
         - revision
         - pr_url
         - repair_count
+        - assignee
+        - needs_attention
+        - assignment_locked
       properties:
         id: { type: integer }
         project_id: { type: integer }
@@ -635,11 +785,13 @@ components:
           type: object
           description: Agent id per role (0 = default agent)
           additionalProperties: { type: integer }
+        assignee: { $ref: '#/components/schemas/Assignee' }
+        needs_attention: { type: boolean }
+        assignment_locked: { type: boolean }
         review_agents: { type: array, items: { type: integer } }
         required_capabilities:
           type: object
           additionalProperties: { type: array, items: { type: string } }
-        priority: { type: integer, minimum: 1, maximum: 4 }
         status: { $ref: '#/components/schemas/TicketStatus' }
         flag:
           type: string
@@ -671,13 +823,24 @@ components:
       allOf:
         - $ref: '#/components/schemas/TicketBase'
         - type: object
-          required: [check_config, dependencies, comments, runs, checks]
+          required: [check_config, dependencies, links, comments, runs, checks, assignment_activity]
           properties:
             check_config: { $ref: '#/components/schemas/CheckConfig' }
             dependencies: { type: array, items: { type: integer } }
+            links: { type: array, items: { $ref: '#/components/schemas/TicketLink' } }
             comments: { type: array, items: { $ref: '#/components/schemas/Comment' } }
+            assignment_activity: { type: array, items: { $ref: '#/components/schemas/AssignmentActivity' } }
             runs: { type: array, items: { $ref: '#/components/schemas/Run' } }
             checks: { type: array, items: { $ref: '#/components/schemas/Check' } }
+    TicketLink:
+      type: object
+      required: [id, project_id, title, status, project_name]
+      properties:
+        id: { type: integer }
+        project_id: { type: integer }
+        title: { type: string }
+        status: { type: string }
+        project_name: { type: string }
     TicketInput:
       type: object
       required: [title, desired_behavior, unacceptable_behavior]
@@ -694,7 +857,6 @@ components:
         agent_assignments: { type: object, additionalProperties: { type: integer, minimum: 0 } }
         review_agents: { type: array, items: { type: integer, minimum: 1 } }
         required_capabilities: { type: object, additionalProperties: { type: array, items: { type: string } } }
-        priority: { type: integer, minimum: 1, maximum: 4 }
         role_models: { type: object, additionalProperties: { $ref: '#/components/schemas/ModelChoice' } }
         check_config: { $ref: '#/components/schemas/CheckConfig' }
     Comment:
@@ -833,17 +995,17 @@ components:
         instructions: { type: string }
     QueueEntry:
       type: object
-      required: [ticket_id, project_id, title, status, role, priority, agent, position, reason]
+      required: [ticket_id, project_id, title, status, role, agent, position, reason, paused_until]
       properties:
         ticket_id: { type: integer }
         project_id: { type: integer }
         title: { type: string }
         status: { type: string }
         role: { type: string, description: The role that will work on it next }
-        priority: { type: integer }
         agent: { type: [string, 'null'], description: Name of the assigned agent, if any }
         position: { type: integer, description: Place in the queue of its status column, starting at 1 }
         reason: { type: string, description: Why it is not running yet }
+        paused_until: { type: [string, 'null'], description: ISO time until the assigned agent is paused by a provider limit }
     ScheduledJob:
       type: object
       required: [id, scope, title, instructions, utc_time, timezone, enabled]
@@ -904,8 +1066,12 @@ components:
       additionalProperties: false
     State:
       type: object
-      required: [projects, tickets, settings, roles, roleCatalog, agents, jobs, runs]
+      required: [projects, tickets, settings, roles, roleCatalog, agents, jobs, runs, profile]
       properties:
+        profile:
+          anyOf:
+            - $ref: '#/components/schemas/UserProfile'
+            - type: 'null'
         projects: { type: array, items: { $ref: '#/components/schemas/Project' } }
         tickets: { type: array, items: { $ref: '#/components/schemas/Ticket' } }
         settings: { $ref: '#/components/schemas/Settings' }
@@ -922,6 +1088,17 @@ components:
         authenticated: { type: boolean }
         detail: { type: string }
         models: { type: array, items: { type: string } }
+        paused:
+          type: array
+          description: Models the dispatcher does not use right now because the provider reported a quota or rate limit
+          items:
+            type: object
+            required: [model, until, reason, attempts]
+            properties:
+              model: { type: string, description: Empty for the provider's default model }
+              until: { type: string, description: ISO time when one probe run is allowed again }
+              reason: { type: string }
+              attempts: { type: integer, description: Consecutive limit errors; the pause grows with it }
     Providers:
       type: object
       description: Keyed by provider name (codex, claude, ollama, github)

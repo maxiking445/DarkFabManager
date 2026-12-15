@@ -1,11 +1,11 @@
-import type { AgentProfile, TicketDetail } from '../../services/types.ts';
+import type { AssigneeInput, TicketDetail } from '../../services/types.ts';
 import { Badge, Button, PageTitle } from '../../components/ui/index.ts';
-import { currentAgent } from '../../lib/agents.ts';
-import { avatarGlyph, RESUMABLE_FLAGS } from '../../lib/labels.ts';
+import { RESUMABLE_FLAGS } from '../../lib/labels.ts';
+import { TicketAssignee } from './TicketAssignee.tsx';
 
 type Props = {
   ticket: TicketDetail;
-  agents: AgentProfile[];
+  onAssignee: (input: AssigneeInput) => Promise<void>;
   onEdit: () => void;
   onDelete: () => void;
   onApprove: () => void;
@@ -14,9 +14,8 @@ type Props = {
 };
 
 /** Title, status line and the actions that apply to the ticket's current state. */
-export function TicketHeader({ ticket, agents, onEdit, onDelete, onApprove, onResume, onPause }: Props) {
-  const agent = currentAgent(ticket, agents);
-  const resumable = !!ticket.flag && RESUMABLE_FLAGS.includes(ticket.flag);
+export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, onResume, onPause }: Props) {
+  const resumable = RESUMABLE_FLAGS.includes(ticket.flag) || (ticket.flag === 'question' && ticket.status !== 'draft');
   return <>
     <PageTitle
       eyebrow={`TICKET DF-${ticket.id} · REVISION ${ticket.revision}`}
@@ -34,12 +33,11 @@ export function TicketHeader({ ticket, agents, onEdit, onDelete, onApprove, onRe
       <div className="status-line">
         <Badge status={ticket.status} />
         {ticket.flag && <Badge status={ticket.flag} />}
-        <span>{ticket.ticket_type || 'story'} · Priority P{ticket.priority}</span>
-        {ticket.status !== 'done' && ticket.status !== 'draft' &&
-          <span>{agent ? avatarGlyph(agent.avatar) : '🤖'} {agent?.name || 'Default agent'}</span>}
+        <span>{ticket.ticket_type || 'story'}</span>
         {ticket.pr_url && <a href={ticket.pr_url} target="_blank">Open pull request ↗</a>}
       </div>
     </PageTitle>
+    <TicketAssignee ticket={ticket} onChange={onAssignee} />
     {ticket.wait_reason && <div className="alert warning">{ticket.wait_reason}
       {ticket.retry_at && <p>Automatic retry #{ticket.retry_count} at {new Date(ticket.retry_at).toLocaleString()}</p>}
     </div>}

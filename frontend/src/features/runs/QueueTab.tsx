@@ -25,7 +25,7 @@ export function QueueTab() {
       <a className="list-row action-row" key={entry.ticket_id} href={routeHash('ticket', entry.project_id, entry.ticket_id)}>
         <div>
           <strong>#{entry.position} · DF-{entry.ticket_id} · {entry.title}</strong>
-          <small>{entry.reason}</small>
+          <small>{entry.reason}{entry.paused_until && ` · until ${new Date(entry.paused_until).toLocaleTimeString()}`}</small>
         </div>
         <div className="button-group">
           <small>{entry.agent || 'Any available worker'}</small>

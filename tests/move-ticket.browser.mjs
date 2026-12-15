@@ -13,6 +13,7 @@ test('the board confirms single-ticket moves and treats every dismissal as a can
   const dir = mkdtempSync(join(tmpdir(), 'move-ticket-browser-'));
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
   const { app } = await import('../backend/src/index.ts');
+  await app.inject({ method: 'PUT', url: '/api/profile', payload: { name: 'Browser User' } });
   const { run } = await import('../backend/src/db.ts');
   t.after(async () => {
     await app.close();
@@ -62,7 +63,7 @@ test('the board confirms single-ticket moves and treats every dismissal as a can
   const card = page.getByRole('link', { name: /Movable ticket/ });
   const dialog = page.getByRole('dialog', { name: 'Move DF-' + id });
   const comment = dialog.getByRole('textbox', { name: 'Comment (optional)' });
-  const close = dialog.getByRole('button', { name: 'Close move dialog' });
+  const close = dialog.getByRole('button', { name: 'Close' });
   const confirm = dialog.getByRole('button', { name: 'Confirm' });
   async function checkTicket(status, comments) {
     const ticket = (await app.inject(ticketPath)).json();
@@ -85,7 +86,7 @@ test('the board confirms single-ticket moves and treats every dismissal as a can
     await card.dragTo(column('Ready Check'));
     await dialog.getByText('Destination Ready Check').waitFor();
     assert.equal(await dialog.count(), 1);
-    assert.ok(await comment.evaluate(el => el === document.activeElement));
+    assert.ok(await close.evaluate(el => el === document.activeElement));
     await comment.fill('Discard this comment');
     await dismiss();
     await dialog.waitFor({ state: 'hidden' });

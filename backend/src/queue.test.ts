@@ -16,7 +16,7 @@ test('queue lists only tickets that wait for a worker, restarts resume work, con
 
   run("INSERT INTO projects(name,repo_path) VALUES ('Example',?)", dir);
   run("UPDATE settings SET value=? WHERE key='limits'", JSON.stringify({ clarify: 1, implement: 1, test: 1 }));
-  const add = (status: string, flag = '') => Number(run("INSERT INTO tickets(project_id,title,status,flag,priority) VALUES (1,'T',?,?,2)", status, flag).lastInsertRowid);
+  const add = (status: string, flag = '') => Number(run("INSERT INTO tickets(project_id,title,status,flag) VALUES (1,'T',?,?)", status, flag).lastInsertRowid);
   const waiting = add('todo'), second = add('todo'), blocked = add('todo', 'blocked'), clarifying = add('ready_check');
   run("INSERT INTO runs(role,provider,model,snapshot,ticket_id,status) VALUES ('implement','codex','m','{}',?, 'running')", waiting);
 
@@ -44,4 +44,68 @@ test('queue lists only tickets that wait for a worker, restarts resume work, con
   assert.match(readFileSync(join(work, 'a.txt'), 'utf8'), /<<<<<<</);
   // A second run continues in the same unfinished merge instead of starting over.
   assert.match(await syncTargetBranch({ id: waiting }, { target_branch: 'main' }, work), /a\.txt/);
+});
+
+test('merge conflicts are routed to the implementer at most three times, then to a human', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'darkfab-conflict-'));
+  Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
+  const { app } = await import('./index.ts');
+  const { run, row, rows } = await import('./db.ts');
+  const { routeConflict } = await import('./engine/pull-requests.ts');
+  t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+  run("INSERT INTO projects(name,repo_path) VALUES ('Example',?)", dir);
+  const id = Number(run("INSERT INTO tickets(project_id,title,status) VALUES (1,'T','test')").lastInsertRowid);
+  for (const n of [0, 1, 2]) {
+    run('UPDATE tickets SET repair_count=? WHERE id=?', n, id);
+    assert.equal(routeConflict(id, 'conflict in a.txt.'), false);
+    const r = row('SELECT status,flag FROM tickets WHERE id=?', id)!;
+    assert.deepEqual({ status: r.status, flag: r.flag }, { status: 'todo', flag: 'repair' });
+  }
+  run('UPDATE tickets SET repair_count=3 WHERE id=?', id);
+  assert.equal(routeConflict(id, 'conflict in a.txt.'), true);
+  const r = row('SELECT status,flag FROM tickets WHERE id=?', id)!;
+  assert.deepEqual({ status: r.status, flag: r.flag }, { status: 'draft', flag: 'needs_human' });
+  assert.match(String(rows('SELECT body FROM comments WHERE ticket_id=? ORDER BY id DESC', id)[0].body), /gave up after 3 attempts/);
+});
+
+test('a quota error pauses the agent, requeues the ticket and the dispatcher skips it until a probe succeeds', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'darkfab-cooldown-'));
+  Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
+  const { app } = await import('./index.ts');
+  const { run, row } = await import('./db.ts');
+  const { parseResetTime, pauseAgent, pauseReason, clearCooldown, requeueAfterQuota, cooldowns } = await import('./engine/cooldown.ts');
+  const { queue } = await import('./engine/index.ts');
+  t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+
+  const now = new Date('2026-12-15T10:00:00');
+  assert.equal(parseResetTime('Usage limit reached. Try again in 2 hours 5 minutes.', now)!.getTime() - now.getTime(), 125 * 60000);
+  assert.equal(parseResetTime('rate limited, retry after 30 seconds', now)!.getTime() - now.getTime(), 30000);
+  assert.equal(parseResetTime('limit resets at 14:30', now)!.getHours(), 14);
+  assert.equal(parseResetTime('something else failed', now), undefined);
+
+  run("INSERT INTO projects(name,repo_path) VALUES ('Example',?)", dir);
+  run("UPDATE settings SET value=? WHERE key='limits'", JSON.stringify({ clarify: 1, implement: 2, test: 1 }));
+  const ticket = Number(run("INSERT INTO tickets(project_id,title,status,repair_count) VALUES (1,'T','progress',1)").lastInsertRowid);
+  const { roleSettings } = await import('./engine/context.ts');
+  const { provider, model } = roleSettings(row('SELECT * FROM tickets WHERE id=?', ticket)!, 'implement');
+  const runId = Number(run("INSERT INTO runs(role,provider,model,snapshot,ticket_id,status) VALUES ('implement',?,?,'{}',?,'running')", provider, model, ticket).lastInsertRowid);
+
+  requeueAfterQuota(runId, row('SELECT * FROM tickets WHERE id=?', ticket)!, 'implement', 'Usage limit reached. Try again in 20 minutes.');
+  const after = row('SELECT status,flag,repair_count FROM tickets WHERE id=?', ticket)!;
+  assert.deepEqual({ status: after.status, flag: after.flag, repair: after.repair_count }, { status: 'todo', flag: 'repair', repair: 0 });
+  run("UPDATE runs SET status='blocked' WHERE id=?", runId);
+  assert.ok(pauseReason(provider, model), 'paused while the limit lasts');
+  assert.equal(pauseReason(provider, 'other-model'), undefined, 'other models keep working');
+  assert.equal(queue().find(e => e.ticket_id === ticket)!.paused_until, cooldowns()[0].until);
+
+  // Exponential backoff without a reported time, and a single probe after the pause.
+  assert.equal(new Date(pauseAgent('codex', 'gpt-y', 'quota exceeded', now).until).getTime() - now.getTime(), 5 * 60000);
+  assert.equal(new Date(pauseAgent('codex', 'gpt-y', 'quota exceeded', now).until).getTime() - now.getTime(), 10 * 60000);
+  run("UPDATE agent_cooldowns SET until='2000-01-01T00:00:00.000Z' WHERE model=?", model)
+
+  assert.equal(pauseReason(provider, model), undefined, 'a probe is allowed once the pause is over');
+  run("INSERT INTO runs(role,provider,model,snapshot,ticket_id,status) VALUES ('implement',?,?,'{}',?,'running')", provider, model, ticket);
+  assert.match(pauseReason(provider, model)!.reason, /Checking/, 'only one probe at a time');
+  clearCooldown(provider, model);
+  assert.equal(pauseReason(provider, model), undefined);
 });

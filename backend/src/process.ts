@@ -14,14 +14,17 @@ export function command(bin: string, args: string[], cwd: string, timeout = 1200
     child.stderr.on('data', chunk => { const str=String(chunk); stderr += str; buffer += str; const lines=buffer.split('\n'); buffer=lines.pop()||''; for (const line of lines) onLine?.(line); });
     child.on('error', error => { clearTimeout(timer); if(killTimer)clearTimeout(killTimer); reject(error); });
     child.on('close', code => { clearTimeout(timer); if(killTimer)clearTimeout(killTimer); if(buffer) onLine?.(buffer); resolve({ code: code ?? -1, stdout, stderr }); });
+    child.stdin.on('error', () => {}); // child may exit before reading stdin (EPIPE); the close event reports the result
     child.stdin.end(input);
   });
 }
-export function classify(error: string): 'auth'|'quota'|'environment'|'model'|'approval_needed'|'failure' {
+export function classify(error: string): 'auth'|'quota'|'environment'|'model'|'approval_needed'|'failure'|'prerequisite' {
+  if (/\bspawn\b.*\bENOENT\b|\bmissing (?:required )?(?:credential|environment variable|executable)\b|command not found|not a git repository/i.test(error)) return 'prerequisite';
   if (/login|unauthorized|authentication|credential|401/i.test(error)) return 'auth';
   if (/quota|rate.limit|usage.limit|429/i.test(error)) return 'quota';
   if (/model.*(not found|unavailable|unsupported|unknown)|invalid model/i.test(error)) return 'model';
   if (/approval required|permission prompt|approval denied|requires approval|user approval|permission denied by policy|tool use denied/i.test(error)) return 'approval_needed';
-  if (/ENOENT|not found|ECONN|network|timeout|socket|sandbox|permission denied/i.test(error)) return 'environment';
+  if (/permission denied|repository not found/i.test(error)) return 'prerequisite';
+  if (/ENOENT|not found|ECONN|network|timeout|socket|sandbox/i.test(error)) return 'environment';
   return 'failure';
 }

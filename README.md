@@ -61,6 +61,20 @@ npm start
 The app listens on `127.0.0.1:3000` by default. `npm run dev` starts the API and the Vite development server (`frontend`); open the Vite URL. Set `DATA_DIR` for persistent data and `PROJECT_ROOT` to restrict project paths. The Docker configuration uses `/data/repos` as that root. `HOST` and `PORT` control the bind address.
 
 Run `npm test` for API, persistence and a complete simulated workflow using local Git and fake provider/GitHub CLIs. Run `npm run build` for TypeScript and frontend checks.
+Run `npx playwright install chromium` to install the test browser, then run `npm run test:dialogs` to check dialog placement and dismissal at desktop and narrow widths.
+
+## Continuous integration
+
+CI runs on pull requests and pushes to `main`. Open the **verify** check in the pull request to see the first failing step and its logs.
+
+To reproduce the checks from the repository root on Linux, use Node.js 24, npm, Git and a running Docker engine. No production credentials are required.
+
+```sh
+npm ci --include=dev &&
+npm test &&
+npm run build &&
+docker build --tag darkfabmanager:ci .
+```
 
 ## Project layout
 
@@ -111,3 +125,7 @@ For optional automatic host Codex registration, start with `docker compose -f co
 
 
 Claude registration uses user scope for the account running the manager. In Docker that is the container account; the UI displays the command to run on the host for desktop Claude. Setup errors are displayed instead of reporting successful registration.
+
+Use MCP's `list_agents`, `get_agent`, `create_agent`, `update_agent` and `delete_agent` to manage worker profiles. Agent IDs are numeric and the `roles` array uses role catalog keys. Use `list_roles`, `get_role`, `create_role`, `update_role` and `delete_role` to manage the catalog. A role's key is fixed at creation. Use `project_id` on `update_role` to save a project's instructions for that role. Omit it to edit global instructions.
+
+DarkFab blocks agent deletion while any ticket assignment, reviewer chain or schedule refers to the agent. Built-in roles and roles assigned to any agent are protected. Deleting an unassigned custom role also removes its global and project instructions.

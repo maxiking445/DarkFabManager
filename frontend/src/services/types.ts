@@ -4,10 +4,14 @@ import type { components } from '@darkfab/contract/schema';
 type Schemas = components['schemas'];
 
 export type State = Schemas['State'];
+export type UserProfile = Schemas['UserProfile'];
+export type Assignee = Schemas['Assignee'];
+export type AssigneeInput = Schemas['AssigneeInput'];
 export type Project = Schemas['Project'];
 export type ProjectDefinition = Schemas['ProjectDefinition'];
 export type Ticket = Schemas['Ticket'];
 export type TicketDetail = Schemas['TicketDetail'];
+export type TicketLink = Schemas['TicketLink'];
 export type TicketStatus = Schemas['TicketStatus'];
 export type TicketType = Schemas['TicketType'];
 export type CheckConfig = Schemas['CheckConfig'];
@@ -32,7 +36,7 @@ export type GithubRepo = Schemas['GithubRepo'];
 export type Inspection = Schemas['Inspection'];
 
 /** A ticket being created or edited. Existing tickets are copied from `TicketDetail`; new ones have `id: 0`. */
-export type TicketDraft = Omit<Schemas['TicketBase'], 'id'> & { id: number; check_config?: CheckConfig };
+export type TicketDraft = Omit<Schemas['TicketBase'], 'id' | 'assignee' | 'needs_attention' | 'assignment_locked'> & { id: number; check_config?: CheckConfig };
 
 /** A project being created (`id: 0`) or edited. */
 export type ProjectDraft = Project;

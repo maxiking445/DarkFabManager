@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
 const origin = 'http://localhost';
 const workspace = origin + '/';
 const project = { id: 2, name: 'Example Workspace' };
-const ticket = { id: 9, project_id: project.id, title: 'Linked ticket', status: 'draft', flag: 'paused', priority: 2, revision: 1 };
+const ticket = { id: 9, project_id: project.id, title: 'Linked ticket', status: 'draft', flag: 'paused', needs_attention: true, priority: 2, revision: 1 };
 const run = { id: 13, ticket_id: ticket.id, status: 'done', role: 'implement', provider: 'codex', model: 'example' };
 const state = {
   projects: [{ id: 1, name: 'Default Workspace' }, project],
@@ -36,6 +36,8 @@ async function openWorkspace(t, hash) {
   });
   const page = await context.newPage();
   await page.goto(workspace + hash);
+  // The sidebar renders before the workspace response supplies the selected project.
+  await page.getByRole('heading', { name: project.name, exact: true }).waitFor();
   return { context, page };
 }
 
@@ -98,8 +100,7 @@ test('workspace links open independent tabs and ticket history preserves the boa
   await workTab.getByText('Example output', { exact: false }).waitFor();
   assert.equal(await comment.inputValue(), 'Unsaved comment');
   await workTab.close();
-  page.once('dialog', prompt => prompt.accept());
-  await dialog.getByRole('button', { name: 'Close ticket' }).click();
+  await dialog.getByRole('button', { name: 'Close' }).click();
   await page.waitForURL(workspace + '#/board?project=2');
   await runs.getByRole('heading', { name: 'Runs', exact: true }).waitFor();
   await page.goForward();
@@ -114,7 +115,7 @@ test('settings tabs, ticket cards and run links open their selected views', asyn
   const runTab = await openInNewTab(context, ticketTab.getByRole('link', { name: /#13/ }), '#/runs/13?project=2');
   await runTab.getByText('Example output', { exact: false }).waitFor();
   assert.equal(ticketTab.url(), workspace + '#/ticket/9?project=2');
-  await ticketTab.getByRole('button', { name: 'Close ticket' }).click();
+  await ticketTab.getByRole('button', { name: 'Close' }).click();
   await ticketTab.waitForURL(workspace + '#/board?project=2');
   await ticketTab.getByRole('heading', { name: project.name, exact: true }).waitFor();
   await runTab.getByRole('link', { name: /#13/ }).click();

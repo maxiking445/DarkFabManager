@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create or update the shared human profile */
+        put: operations["saveProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -404,6 +421,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search tickets of all projects by id, title or project name
+         * @description Tickets of `current_project_id` are listed first. Links never change workflow dependencies.
+         */
+        get: operations["searchTickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link another ticket (any project); the link is symmetric */
+        post: operations["linkTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/links/{otherId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                otherId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["unlinkTicket"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/assignee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the assignee and select an agent for the next run of the chosen role */
+        put: operations["setAssignee"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets/{id}/comments": {
         parameters: {
             query?: never;
@@ -598,6 +692,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/providers/{provider}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End a quota pause early so the model is used again */
+        post: operations["resumeProviderModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/queue": {
         parameters: {
             query?: never;
@@ -649,6 +762,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/{id}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Enable or disable the automatic schedule of a job without changing anything else */
+        patch: operations["setJobEnabled"];
+        trace?: never;
+    };
     "/api/jobs/{id}/run": {
         parameters: {
             query?: never;
@@ -696,7 +828,8 @@ export interface paths {
         get?: never;
         put: operations["updateAgent"];
         post?: never;
-        delete?: never;
+        /** Delete an agent; blocked (409) while tickets or schedules reference it */
+        delete: operations["deleteAgent"];
         options?: never;
         head?: never;
         patch?: never;
@@ -714,6 +847,25 @@ export interface paths {
         /** Add (or replace) a role in the catalog */
         post: operations["createRole"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/roles/catalog/{role}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateRole"];
+        post?: never;
+        /** Delete a custom role; blocked (409) while agents are assigned to it */
+        delete: operations["deleteRole"];
         options?: never;
         head?: never;
         patch?: never;
@@ -798,6 +950,40 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        UserProfile: {
+            name: string;
+            /** @description Raster image data URL or an empty string */
+            avatar: string;
+        };
+        UserProfileInput: {
+            name: string;
+            /** @description Raster image data URL or an empty string to remove the image. Omit to keep the current image. */
+            avatar?: string;
+        };
+        Assignee: {
+            /** @enum {string} */
+            kind: "unassigned" | "human" | "agent";
+            agent_id: number | null;
+            /** @description Role of the agent or the role used for fallback execution */
+            role: string | null;
+        };
+        AssigneeInput: {
+            /** @constant */
+            kind: "unassigned";
+        } | {
+            /** @constant */
+            kind: "human";
+        } | {
+            /** @constant */
+            kind: "agent";
+            agent_id: number;
+            role?: string;
+        };
+        AssignmentActivity: {
+            id: number;
+            description: string;
+            created_at: string;
+        };
         Error: {
             error: string;
         };
@@ -900,11 +1086,13 @@ export interface components {
             agent_assignments: {
                 [key: string]: number;
             };
+            assignee: components["schemas"]["Assignee"];
+            needs_attention: boolean;
+            assignment_locked: boolean;
             review_agents: number[];
             required_capabilities: {
                 [key: string]: string[];
             };
-            priority: number;
             status: components["schemas"]["TicketStatus"];
             /** @description Why the ticket is waiting (empty when it is not). See the UI for the known flags. */
             flag: string;
@@ -932,9 +1120,18 @@ export interface components {
         TicketDetail: components["schemas"]["TicketBase"] & {
             check_config: components["schemas"]["CheckConfig"];
             dependencies: number[];
+            links: components["schemas"]["TicketLink"][];
             comments: components["schemas"]["Comment"][];
+            assignment_activity: components["schemas"]["AssignmentActivity"][];
             runs: components["schemas"]["Run"][];
             checks: components["schemas"]["Check"][];
+        };
+        TicketLink: {
+            id: number;
+            project_id: number;
+            title: string;
+            status: string;
+            project_name: string;
         };
         TicketInput: {
             /** @description Required when creating */
@@ -954,7 +1151,6 @@ export interface components {
             required_capabilities?: {
                 [key: string]: string[];
             };
-            priority?: number;
             role_models?: {
                 [key: string]: components["schemas"]["ModelChoice"];
             };
@@ -1108,13 +1304,14 @@ export interface components {
             status: string;
             /** @description The role that will work on it next */
             role: string;
-            priority: number;
             /** @description Name of the assigned agent */
             agent: string | null;
             /** @description Place in the queue of its status column */
             position: number;
             /** @description Why it is not running yet */
             reason: string;
+            /** @description ISO time until the assigned agent is paused by a provider limit */
+            paused_until: string | null;
         };
         ScheduledJob: {
             id: number;
@@ -1186,6 +1383,7 @@ export interface components {
             "role:ux"?: components["schemas"]["ModelChoice"];
         };
         State: {
+            profile: components["schemas"]["UserProfile"] | null;
             projects: components["schemas"]["Project"][];
             tickets: components["schemas"]["Ticket"][];
             settings: components["schemas"]["Settings"];
@@ -1201,6 +1399,16 @@ export interface components {
             authenticated?: boolean;
             detail: string;
             models: string[];
+            /** @description Models the dispatcher does not use right now because the provider reported a quota or rate limit */
+            paused?: {
+                /** @description Empty for the provider's default model */
+                model: string;
+                /** @description ISO time when one probe run is allowed again */
+                until: string;
+                reason: string;
+                /** @description Consecutive limit errors; the pause grows with it */
+                attempts: number;
+            }[];
         };
         /** @description Keyed by provider name (codex, claude, ollama, github) */
         Providers: {
@@ -1357,6 +1565,31 @@ export interface operations {
                     "application/json": components["schemas"]["Providers"];
                 };
             };
+        };
+    };
+    saveProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserProfileInput"];
+            };
+        };
+        responses: {
+            /** @description Saved profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserProfile"];
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
     streamEvents: {
@@ -1814,7 +2047,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Ticket with its comments, runs and checks */
+            /** @description Ticket with its comments, assignment history, runs and checks */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1844,6 +2077,7 @@ export interface operations {
             200: components["responses"]["Ok"];
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     deleteTicket: {
@@ -1881,6 +2115,89 @@ export interface operations {
         responses: {
             200: components["responses"]["Ok"];
             400: components["responses"]["Error"];
+        };
+    };
+    searchTickets: {
+        parameters: {
+            query: {
+                q: string;
+                project_id?: number;
+                current_project_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching tickets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketLink"][];
+                };
+            };
+        };
+    };
+    linkTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ticket_id: number;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    unlinkTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                otherId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Ok"];
+            404: components["responses"]["Error"];
+        };
+    };
+    setAssignee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssigneeInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     addTicketComment: {
@@ -2091,6 +2408,26 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    resumeProviderModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    model?: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Ok"];
+        };
+    };
     getQueue: {
         parameters: {
             query?: never;
@@ -2140,6 +2477,28 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["JobInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    setJobEnabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
             };
         };
         responses: {
@@ -2211,6 +2570,23 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    deleteAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     createRole: {
         parameters: {
             query?: never;
@@ -2224,6 +2600,7 @@ export interface operations {
                     key: string;
                     name: string;
                     icon?: string;
+                    instructions?: string;
                 };
             };
         };
@@ -2241,6 +2618,64 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+        };
+    };
+    updateRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    icon?: string;
+                    instructions?: string;
+                    project_id?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated role */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    deleteRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted role */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     saveRolePrompt: {

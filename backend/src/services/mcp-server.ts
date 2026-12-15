@@ -1,6 +1,8 @@
 // Minimal MCP (JSON-RPC over HTTP) server that exposes the manager to agents.
 import { rows, run } from '../db.ts';
 import { jobSchema, ticketSchema } from '../schemas.ts';
+import { ProfileError } from '../profiles.ts';
+import { profileToolDefinitions, profileTools } from '../profile-tools.ts';
 
 const text = (value: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
 
@@ -20,10 +22,14 @@ const tools = [
       type: 'object', required: ['title', 'instructions', 'utc_time'],
       properties: { project_id: { type: 'number' }, scope: { type: 'string', enum: ['project', 'global'] }, title: { type: 'string' }, instructions: { type: 'string' }, utc_time: { type: 'string' }, timezone: { type: 'string' } }
     }
-  }
+  },
+  ...profileToolDefinitions
 ];
 
-function callTool(name: string, args: any) {
+function callTool(name: string, rawArgs: any) {
+  const profileTool = profileTools.get(name);
+  if (profileTool) return text(profileTool.call(rawArgs === undefined ? {} : rawArgs));
+  const args = rawArgs || {};
   if (name === 'list_projects') return text(rows('SELECT id,name,repo_path,github_repo,target_branch FROM projects'));
   if (name === 'list_tickets') {
     return text(args.project_id
@@ -48,7 +54,7 @@ function callTool(name: string, args: any) {
 export type McpOutcome =
   | { kind: 'result'; id: unknown; result: unknown }
   | { kind: 'accepted' }
-  | { kind: 'error'; id: unknown; message: string };
+  | { kind: 'error'; id: unknown; message: string; code?: number };
 
 /** Handles one JSON-RPC message. */
 export function handleMcpMessage(message: any): McpOutcome {
@@ -57,9 +63,13 @@ export function handleMcpMessage(message: any): McpOutcome {
     if (message.method === 'initialize') return { kind: 'result', id, result: { protocolVersion: '2025-03-26', serverInfo: { name: 'DarkFab Manager', version: '1.0' }, capabilities: { tools: {} } } };
     if (message.method === 'notifications/initialized') return { kind: 'accepted' };
     if (message.method === 'tools/list') return { kind: 'result', id, result: { tools } };
-    if (message.method === 'tools/call') return { kind: 'result', id, result: callTool(message.params?.name, message.params?.arguments || {}) };
+    if (message.method === 'tools/call') return { kind: 'result', id, result: callTool(message.params?.name, message.params?.arguments) };
     throw Error('Unsupported MCP method');
   } catch (e) {
+    if (e instanceof ProfileError) {
+      if (e.status === 400) return { kind: 'error', id, code: -32602, message: e.message };
+      return { kind: 'result', id, result: { isError: true, content: [{ type: 'text', text: e.message }] } };
+    }
     return { kind: 'error', id, message: String(e) };
   }
 }
