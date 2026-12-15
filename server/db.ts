@@ -67,9 +67,12 @@ function persistTicket(ticket:any,dependencies:number[]) {
   const paths=ticketPaths(project,ticket.id),spec:any={schemaVersion:1};
   for(const key of ticketColumns) spec[key]=ticket[key]??(key==='ticket_type'?'story':key==='desired_behavior'||key==='unacceptable_behavior'?'':key==='agent_assignments'||key==='required_capabilities'?'{}':null);
     spec.role_models=JSON.parse(spec.role_models||'{}'); spec.check_config=JSON.parse(spec.check_config||'{}'); spec.agent_assignments=JSON.parse(spec.agent_assignments||'{}'); spec.review_agents=JSON.parse(spec.review_agents||'[]'); spec.required_capabilities=JSON.parse(spec.required_capabilities||'{}'); spec.dependencies=dependencies;
-  const state:any={}; for(const key of runtimeColumns) state[key]=ticket[key]??(key==='retry_at'?'':key==='retry_count'?0:null);
   if(ticket.status!=='done'||!existsSync(paths.spec))writeIfChanged(paths.spec,JSON.stringify(spec,null,2)+'\n');
-  writeIfChanged(paths.state,JSON.stringify(state,null,2)+'\n');
+  persistTicketState(ticket, paths.state);
+}
+function persistTicketState(ticket: Record<string, any>, path: string) {
+  const state = Object.fromEntries(runtimeColumns.map(key => [key, ticket[key] ?? (key === 'retry_at' ? '' : key === 'retry_count' ? 0 : null)]));
+  writeIfChanged(path, JSON.stringify(state, null, 2) + '\n');
 }
 if(!db.prepare('SELECT 1 FROM schema_migrations WHERE version=3').get()) {
   const old=db.prepare('SELECT * FROM tickets').all() as any[];
@@ -196,4 +199,19 @@ export function transaction<T>(callback: () => T): T {
   inTransaction=false;
   if(pendingFlush){pendingFlush=false;flushTickets()}
   return result;
+}
+
+export function moveTicket(ticket: { id: number; status: string }, status: string, comment: string) {
+  transaction(() => {
+    if (status === 'ready_check') {
+      db.prepare("UPDATE tickets SET status='ready_check',flag='',wait_reason='',approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(ticket.id);
+    } else {
+      const waitReason = status === 'todo' && ticket.status === 'done' ? 'Returned to Todo' : '';
+      db.prepare("UPDATE tickets SET status=?,flag='',wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status, waitReason, ticket.id);
+    }
+    if (comment) run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)', ticket.id, 'User', comment);
+    // Persist only this ticket's runtime state. An I/O failure rolls back the database update.
+    const updated = row('SELECT * FROM tickets WHERE id=?', ticket.id)!;
+    persistTicketState(updated, join(dataDir, 'ticket-state', `DF-${ticket.id}.json`));
+  });
 }

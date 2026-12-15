@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 3,
+  "project_id": 1,
+  "title": "Keep Agent and Role creation buttons at the bottom right",
+  "description": "The + Agent and + Role actions currently appear in different positions across their views.",
+  "acceptance": "1. + Agent and + Role occupy the same bottom-right position in their respective views. 2. Both actions remain visible and clickable while scrolling. 3. On narrow screens they remain within the viewport and do not obscure important content. 4. Keyboard focus and accessible names work for both actions.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "In the Agent view and the Roles view, show the corresponding creation action consistently at the bottom right of the view. Keep it visible and usable on desktop and narrow screens, including when content scrolls.",
+  "unacceptable_behavior": "Creation actions shifting position between views, disappearing while scrolling, covering form controls or cards, or becoming inaccessible by keyboard.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

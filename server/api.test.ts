@@ -47,6 +47,23 @@ test('project and ticket API preserves Draft approval and revision gates',async(
     response=await app.inject({method:'GET',url:`/api/tickets/${secondId}`});
     assert.equal(response.json().status,'ready_check');
     assert.equal(response.json().approved_revision,1);
+    assert.deepEqual(response.json().comments,[]);
+    response=await app.inject({method:'POST',url:`/api/tickets/${secondId}/move`,payload:{status:'draft',comment:' \n\t '}});
+    assert.equal(response.statusCode,200);
+    response=await app.inject({method:'GET',url:`/api/tickets/${secondId}`});
+    assert.equal(response.json().status,'draft');
+    assert.deepEqual(response.json().comments,[]);
+    const moveComment='Ready to start.\nKeep the existing checks.';
+    response=await app.inject({method:'POST',url:`/api/tickets/${secondId}/move`,payload:{status:'todo',comment:moveComment}});
+    assert.equal(response.statusCode,200);
+    response=await app.inject({method:'POST',url:`/api/tickets/${secondId}/move`,payload:{status:'done',comment:'Skip verification'}});
+    assert.equal(response.statusCode,400);
+    assert.equal(response.json().error,'Done is controlled by verification and merge');
+    response=await app.inject({method:'GET',url:`/api/tickets/${secondId}`});
+    assert.equal(response.json().status,'todo');
+    assert.deepEqual(response.json().comments.map(({author,body}: {author:string;body:string})=>({author,body})),[
+      {author:'User',body:moveComment},
+    ]);
     response=await app.inject({method:'PUT',url:`/api/tickets/${ticketId}/dependencies`,payload:{ids:[secondId]}});
     assert.equal(response.statusCode,200);
     response=await app.inject({method:'PUT',url:`/api/tickets/${secondId}/dependencies`,payload:{ids:[ticketId]}});
