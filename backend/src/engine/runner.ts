@@ -7,7 +7,8 @@ import { executeAgent, type Role, type AgentOutput } from '../agents.ts';
 import { assignedAgent, project, prompt } from './context.ts';
 import { comment, event, setting, update } from './events.ts';
 import { git, workspace } from './git.ts';
-import { createPr, merge } from './pull-requests.ts';
+import { createPr, merge, routeConflict } from './pull-requests.ts';
+import { clearCooldown, requeueAfterQuota } from './cooldown.ts';
 import { controllers } from './run-control.ts';
 import { tick } from './scheduler.ts';
 import { checks, structuredChecks } from './verification.ts';
@@ -35,13 +36,6 @@ export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
   comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}`);
   return `\n\nMERGE CONFLICT TASK: The latest ${p.target_branch} was merged into this branch and left conflicts in: ${files.join(', ')}. First resolve every conflict so that both the ticket's changes and the changes already on ${p.target_branch} keep working, and remove all conflict markers (<<<<<<<, =======, >>>>>>>). Then run the build and tests. Do not run git commit or git push; the manager commits.`;
 }
-export function scheduleQuotaRetry(ticketId:number) {
-  if(!parse(setting('autoRetryQuota'),false))return;
-  const count=Number(row('SELECT retry_count FROM tickets WHERE id=?',ticketId)?.retry_count||0)+1;
-  const base=Math.max(5,Number(parse(setting('retryMinutes'),30))||30);
-  const minutes=Math.min(120,base*Math.pow(2,Math.min(count-1,4)));
-  run('UPDATE tickets SET retry_at=?,retry_count=? WHERE id=?',new Date(Date.now()+minutes*60000).toISOString(),count,ticketId);
-}
 export async function perform(id:number) {
   const controller=new AbortController(); controllers.set(id,controller);
   const record=row('SELECT * FROM runs WHERE id=?',id)!; const ticket=row('SELECT * FROM tickets WHERE id=?',record.ticket_id)!; const p=project(ticket); const role=record.role as Role;
@@ -65,9 +59,9 @@ export async function perform(id:number) {
           const files=await conflictedFiles(cwd);
           await command('git',['merge','--abort'],cwd);
           const message=`Target branch merge conflict in ${files.join(', ')||'unknown files'}. The implementation agent resolves it next.`;
-          comment(ticket.id,'Manager',message);
           run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:message,files}),id);
-          update(ticket.id,'todo','repair','Resolve the target branch merge conflict');
+          event(id,'error',message);
+          routeConflict(ticket.id,message);
           return;
         }
         await git(['push','origin',ticket.branch],cwd);
@@ -88,14 +82,14 @@ export async function perform(id:number) {
       if(checks.outcome!=='pass') { output.outcome=checks.outcome; output.summary=checks.outcome==='fail'?'Structured verification failed':'Structured verification is blocked'; }
     }
     event(id,'result',output.summary);
-    if(output.errorType!=='quota'&&classify(output.summary)!=='quota')run("UPDATE tickets SET retry_count=0,retry_at='' WHERE id=?",ticket.id);
+    if(output.errorType!=='quota'&&classify(output.summary)!=='quota') { run("UPDATE tickets SET retry_count=0,retry_at='' WHERE id=?",ticket.id); clearCooldown(record.provider,record.model); }
     await applyResult(ticket,p,role,output,id,cwd);
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output),id);
   } catch(e) {
     const message=String(e); const category=controller.signal.aborted?'cancelled':classify(message);
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',category==='cancelled'?'cancelled':'blocked',json({error:message}),id);
     event(id,'error',message);
-    if(category==='quota')scheduleQuotaRetry(ticket.id);
+    if(category==='quota') { requeueAfterQuota(id,ticket,role,message); return; }
     update(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
   } finally { controllers.delete(id); void tick(); }
 }
@@ -107,7 +101,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
     if(out.questions.length||out.outcome==='fail') { comment(ticket.id,'Clarification agent',`${out.summary}\n${out.questions.map(q=>`- ${q}`).join('\n')}`); update(ticket.id,'draft','question','Answer questions and run Ready Check again'); return; }
     update(ticket.id,'ready_check',out.errorType||'blocked',out.summary); return;
   }
-  if(out.outcome==='blocked') { const reason=out.errorType||classify(out.summary); if(reason==='quota')scheduleQuotaRetry(ticket.id); update(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
+  if(out.outcome==='blocked') { const reason=out.errorType||classify(out.summary); if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; } update(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
   if(role==='implement') {
     if(out.outcome==='fail') { comment(ticket.id,'Implementation agent',out.summary); update(ticket.id,'draft','needs_human','Implementation could not complete'); return; }
     const ticketPath=`.darkfab/tickets/DF-${ticket.id}.json`;
@@ -118,7 +112,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
       update(ticket.id,'draft','needs_human','No implementation changes to commit');return;
     }
     const unresolved=await unresolvedConflicts(cwd);
-    if(unresolved.length) { comment(ticket.id,'Manager',`Merge conflict markers remain in: ${unresolved.join(', ')}`); update(ticket.id,'progress','blocked',`Unresolved merge conflicts: ${unresolved.join(', ')}`); return; }
+    if(unresolved.length) { routeConflict(ticket.id,`The agent left unresolved conflict markers in: ${unresolved.join(', ')}.`); return; }
     await git(['add','-A'],cwd);
     await git(['add','-f',ticketPath],cwd);
     const staged=await command('git',['diff','--cached','--quiet'],cwd);

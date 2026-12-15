@@ -35,6 +35,7 @@ export function useTicketSession(options: Options) {
   const [dialogError, setDialogError] = useState('');
   const [dialogNotice, setDialogNotice] = useState('');
   const [saving, setSaving] = useState(false);
+  const [createdTicketId, setCreatedTicketId] = useState<number | null>(null);
   const original = useRef<TicketDetail | null>(null);
   /** Element to focus when the dialog closes. */
   const trigger = useRef<HTMLElement | null>(null);
@@ -44,6 +45,7 @@ export function useTicketSession(options: Options) {
 
   const dirty = !!draft?.id && JSON.stringify(original.current) !== JSON.stringify(draft);
   const hasUnsavedTicket = !!selected && (dirty || !!comment);
+  const isNewlyCreated = selected === createdTicketId;
   const confirmNavigation = () => !saving && (!hasUnsavedTicket || window.confirm('Discard unsaved changes and comments?'));
 
   const ticketProject = ticket?.project_id ?? (parseRoute(hash).projectId || projectId);
@@ -57,6 +59,7 @@ export function useTicketSession(options: Options) {
     setDetail(null);
     setDialogError('');
     setDialogNotice('');
+    setCreatedTicketId(null);
   }
 
   // Discard the ticket draft on history navigation once any pending save has finished.
@@ -86,14 +89,14 @@ export function useTicketSession(options: Options) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [hasUnsavedTicket, selected, saving]);
 
-  // Reload the ticket whenever the state refreshes (the entry is a new object each time).
+  // A successful POST confirms the ticket exists before the workspace list catches up.
   useEffect(() => {
-    if (!ticket) { setDetail(null); return; }
+    if (!ticket && !isNewlyCreated) { setDetail(null); return; }
     let active = true;
     void api.ticket(selected).then(data => { if (active) setDetail(data); })
       .catch(e => { if (active) { setDetail(null); setDialogError(String(e)); } });
     return () => { active = false; };
-  }, [ticket, selected]);
+  }, [ticket, selected, isNewlyCreated]);
 
   const act: Act = async (fn, message = 'Saved', onError) => {
     const session = sessionId.current;
@@ -154,16 +157,26 @@ export function useTicketSession(options: Options) {
     setSaving(true);
     const session = sessionId.current;
     try {
-      await act(async () => {
-        const body = draft as Parameters<typeof api.createTicket>[0];
-        const result = draft.id ? await api.updateTicket(draft.id, body) : await api.createTicket(body);
-        if (session !== sessionId.current) return;
-        setDraft(null);
-        if (!draft.id) {
-          openTicket((result as { id: number }).id, draft.project_id, null);
-          setDialogNotice('Ticket saved');
-        }
-      }, 'Ticket saved');
+      if (draft.id) {
+        await act(async () => {
+          await api.updateTicket(draft.id, draft);
+          if (session === sessionId.current) setDraft(null);
+        }, 'Ticket saved');
+        return;
+      }
+
+      setError('');
+      setNotice('');
+      setDialogError('');
+      const { id } = await api.createTicket(draft);
+      if (session === sessionId.current) {
+        openTicket(id, draft.project_id, null);
+        setCreatedTicketId(id);
+        setDialogNotice('Ticket saved');
+      }
+      void refresh();
+    } catch (error) {
+      if (session === sessionId.current) setDialogError(String(error));
     } finally {
       setSaving(false);
     }
@@ -172,7 +185,7 @@ export function useTicketSession(options: Options) {
   return {
     act, detail, draft, setDraft, preview, setPreview, comment, setComment,
     dialogError, setDialogError, dialogNotice, saving, dirty, original, trigger, sessionId,
-    ticketProject, openTicket, showTicket, closeTicket, followRun, saveTicket
+    ticketProject, isNewlyCreated, openTicket, showTicket, closeTicket, followRun, saveTicket
   };
 }
 

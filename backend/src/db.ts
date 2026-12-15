@@ -164,6 +164,7 @@ if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=4').get()) {
     throw error;
   }
 }
+db.exec(`CREATE TABLE IF NOT EXISTS agent_cooldowns (provider TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', until TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(provider, model))`);
 db.exec(`CREATE TABLE IF NOT EXISTS role_catalog (key TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '✦')`);
 for(const role of [['clarify','Clarify','⌕'],['implement','Implement','⚒'],['test','Tester','✓'],['review','Code review','◉'],['ux','UX designer','✦']] as const) db.prepare('INSERT OR IGNORE INTO role_catalog(key,name,icon) VALUES (?,?,?)').run(...role);
 db.exec(`CREATE TABLE IF NOT EXISTS scheduled_jobs (
@@ -213,6 +214,11 @@ export const defaults: Record<string, string> = {
   ux: 'Check usability, information hierarchy, accessibility and interaction quality. Report concrete improvements.'
 };
 for (const [role, instructions] of Object.entries(defaults)) db.prepare('INSERT OR IGNORE INTO role_profiles(role,project_id,instructions) VALUES (?,0,?)').run(role, instructions);
+// Rename the original five seeded profiles in place. Restrict this migration to
+// their old labels so user-edited profile names remain untouched on later starts.
+const pilotNames=['Lee "Apollo" Adama','Kara "Starbuck" Thrace','Karl "Helo" Agathon','Sharon "Boomer" Valerii','Brendan "Hot Dog" Costanza'];
+const legacyNames=['Number Six','Number Eight','Number Three','Number One','Number Five'];
+for(let i=0;i<pilotNames.length;i++) db.prepare('UPDATE agent_profiles SET name=? WHERE id=? AND name=?').run(pilotNames[i],i+1,legacyNames[i]);
 for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringify({clarify:1, implement:2, test:1}),autoRetryQuota:'false',retryMinutes:'30',agentPermissions:JSON.stringify({codexApproval:'never',claudeMode:'acceptEdits',claudeAllowedTools:'Read,Glob,Grep,Edit,Write,Bash'})})) db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)').run(key,value);
 
 export function rows(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).all(...args) as Record<string, any>[]; }

@@ -656,6 +656,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/providers/{provider}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End a quota pause early so the model is used again */
+        post: operations["resumeProviderModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/queue": {
         parameters: {
             query?: never;
@@ -705,6 +724,25 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{id}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Enable or disable the automatic schedule of a job without changing anything else */
+        patch: operations["setJobEnabled"];
         trace?: never;
     };
     "/api/jobs/{id}/run": {
@@ -1201,6 +1239,8 @@ export interface components {
             position: number;
             /** @description Why it is not running yet */
             reason: string;
+            /** @description ISO time until the assigned agent is paused by a provider limit */
+            paused_until: string | null;
         };
         ScheduledJob: {
             id: number;
@@ -1287,6 +1327,16 @@ export interface components {
             authenticated?: boolean;
             detail: string;
             models: string[];
+            /** @description Models the dispatcher does not use right now because the provider reported a quota or rate limit */
+            paused?: {
+                /** @description Empty for the provider's default model */
+                model: string;
+                /** @description ISO time when one probe run is allowed again */
+                until: string;
+                reason: string;
+                /** @description Consecutive limit errors; the pause grows with it */
+                attempts: number;
+            }[];
         };
         /** @description Keyed by provider name (codex, claude, ollama, github) */
         Providers: {
@@ -2239,6 +2289,26 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    resumeProviderModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    model?: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Ok"];
+        };
+    };
     getQueue: {
         parameters: {
             query?: never;
@@ -2288,6 +2358,28 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["JobInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    setJobEnabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
             };
         };
         responses: {

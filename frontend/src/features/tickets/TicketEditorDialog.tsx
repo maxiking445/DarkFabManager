@@ -7,18 +7,20 @@ type Props = {
   draft: TicketDraft;
   setDraft: Dispatch<SetStateAction<TicketDraft | null>>;
   agents: AgentProfile[];
+  saving: boolean;
+  error: string;
   onSave: () => void;
 };
 
 const WORKER_ROLES = ['clarify', 'implement', 'test'];
 
 /** Quick editor on the board: the ticket text on the left, the worker chain on the right. */
-export function TicketEditorDialog({ draft, setDraft, agents, onSave }: Props) {
+export function TicketEditorDialog({ draft, setDraft, agents, saving, error, onSave }: Props) {
   const update = (patch: Partial<TicketDraft>) => setDraft({ ...draft, ...patch });
   const reviewers = draft.review_agents || [];
   return <Dialog title={draft.id ? 'Edit ticket' : 'New ticket'} description="Define the work in the main area and the worker chain on the right."
-    onDismiss={() => setDraft(null)} wide bodyClassName="form ticket-editor"
-    actions={<Button variant="primary" onClick={onSave}>{draft.id ? 'Save ticket' : 'Create draft'}</Button>}>
+    onDismiss={() => { if (!saving) setDraft(null); }} error={error} wide bodyClassName="form ticket-editor"
+    actions={<Button disabled={saving} variant="primary" onClick={onSave}>{draft.id ? 'Save ticket' : 'Create draft'}</Button>}>
     <div className="ticket-layout">
       <div>
         <TextField label="Title" value={draft.title} onChange={title => update({ title })} />

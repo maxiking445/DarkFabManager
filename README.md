@@ -31,6 +31,19 @@ The app listens on `127.0.0.1:3000` by default. `npm run dev` starts the API and
 Run `npm test` for API, persistence and a complete simulated workflow using local Git and fake provider/GitHub CLIs. Run `npm run build` for TypeScript and frontend checks.
 Run `npx playwright install chromium` to install the test browser, then run `npm run test:dialogs` to check dialog placement and dismissal at desktop and narrow widths.
 
+## Continuous integration
+
+CI runs on pull requests and pushes to `main`. Open the **verify** check in the pull request to see the first failing step and its logs.
+
+To reproduce the checks from the repository root on Linux, use Node.js 24, npm, Git and a running Docker engine. No production credentials are required.
+
+```sh
+npm ci --include=dev &&
+npm test &&
+npm run build &&
+docker build --tag darkfabmanager:ci .
+```
+
 ## Project layout
 
 The repository is an npm workspace with three packages that only meet at the API contract.

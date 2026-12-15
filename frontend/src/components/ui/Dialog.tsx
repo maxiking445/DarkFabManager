@@ -67,7 +67,7 @@ export function Dialog({
       <div className="dialog-heading">
         <div>
           <h2 id={titleId}>{title}</h2>
-          {description && <p className="muted" id={descriptionId}>{description}</p>}
+          {description && <p id={descriptionId}>{description}</p>}
         </div>
         <button ref={close} type="button" className="icon dialog-close" aria-label="Close" onClick={onDismiss}>×</button>
       </div>

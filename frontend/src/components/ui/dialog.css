@@ -5,9 +5,9 @@
   max-height: min(90dvh, calc(100dvh - 24px));
   padding: 0;
   overflow: hidden;
-  color: inherit;
-  background: #171923;
-  border: 1px solid #2b2e3c;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: 0 25px 80px #0008;
 }
@@ -35,7 +35,7 @@ html:has(.editor-dialog[open]) {
   justify-content: space-between;
   gap: 12px;
   padding: 16px 20px;
-  border-bottom: 1px solid #2b2e3c;
+  border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
 
@@ -45,6 +45,7 @@ html:has(.editor-dialog[open]) {
 
 .dialog-heading p {
   margin: 6px 0 0;
+  color: var(--muted);
 }
 
 .dialog-close {
@@ -53,16 +54,17 @@ html:has(.editor-dialog[open]) {
   place-items: center;
   width: 36px;
   height: 36px;
+  color: var(--secondary);
   border-radius: 8px;
 }
 
 .dialog-close:hover {
-  background: #282b3c;
-  color: #fff;
+  background: var(--highlight);
+  color: var(--accent);
 }
 
 .editor-dialog :focus-visible {
-  outline: 2px solid #c1a8ff;
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 
@@ -74,12 +76,35 @@ html:has(.editor-dialog[open]) {
   scroll-padding: 8px;
 }
 
+.dialog-body .panel {
+  background: var(--card);
+  border-color: var(--line);
+}
+
+.dialog-body :is(input, select, textarea) {
+  color: var(--text);
+  background: var(--input);
+  border-color: var(--control);
+}
+
+.dialog-body :is(h3, .field, .checkbox-list label, .prose, .move-ticket-ids, .comment p, .run-link, .linked-search-row, .linked-ticket-open) {
+  color: var(--secondary);
+}
+
+.dialog-body .muted {
+  color: var(--muted) !important;
+}
+
+.board-move-options button:disabled {
+  color: var(--muted);
+}
+
 .dialog-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-  border-top: 1px solid #2b2e3c;
+  border-top: 1px solid var(--line);
   padding: 12px 20px;
 }
 
@@ -87,8 +112,8 @@ html:has(.editor-dialog[open]) {
   max-height: 20dvh;
   overflow: auto;
   padding: 8px 20px;
-  background: #43262d;
-  color: #ffc2c6;
+  background: var(--error-bg);
+  color: var(--error);
   overflow-wrap: anywhere;
 }
 

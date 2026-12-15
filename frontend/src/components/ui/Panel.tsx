@@ -19,5 +19,5 @@ export function PanelHead({ title, description, action, heading = 'h2' }:
 }
 
 export function CloseButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
-  return <button className="icon" disabled={disabled} onClick={onClick}>×</button>;
+  return <button type="button" className="icon" aria-label="Close" disabled={disabled} onClick={onClick}>×</button>;
 }
