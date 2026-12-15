@@ -1,4 +1,4 @@
-import { parseRoute, routeHash, type View } from './navigation';
+import { parseRoute, routeHash, sameDestination, type View } from './navigation';
 import { RunList, mergeEvents, type Run, type RunEvent } from './RunList';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -20,7 +20,8 @@ function App(){
   const {view,selected,selectedRun,projectId:requested,invalid}=parseRoute(hash);
   const [loaded,setLoaded]=useState(false);
   const ticket=state.tickets.find(t=>t.id===selected);
-  const projectId=ticket?.project_id ?? state.projects.find(p=>p.id===requested)?.id ?? state.projects[0]?.id ?? 0;
+  const defaultProject=state.projects[0]?.id ?? 0;
+  const projectId=ticket?.project_id ?? state.projects.find(p=>p.id===requested)?.id ?? defaultProject;
   const setView=(next:View,id=0,project=projectId)=>{
     location.hash=routeHash(next,project,id);
   };
@@ -31,11 +32,12 @@ function App(){
   useEffect(()=>{
     const restore=()=>{
       setHash(location.hash);
+      if(sameDestination(hash,location.hash,defaultProject))return;
       setDraft(null);setPreview(null);setComment('');setDetail(null);setEvents([]);setPlaceholder("Loading…");setOlderRun(null);setError('');
     };
     window.addEventListener('hashchange',restore);
     return ()=>window.removeEventListener('hashchange',restore);
-  },[]);
+  },[hash,defaultProject]);
   useEffect(()=>{
     if(!loaded || invalid || hash!==location.hash || (selected && !ticket))return;
     if(requested && !selected)return;

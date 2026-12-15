@@ -16,3 +16,13 @@ export function parseRoute(hash: string) {
   return {view, projectId, selected: view === 'ticket' ? id : 0,
     selectedRun: view === 'runs' ? id : 0, invalid: false};
 }
+
+// Ticket and run IDs are global. A short link may omit their project.
+export function sameDestination(previous: string, next: string, defaultProject: number) {
+  const from = parseRoute(previous);
+  const to = parseRoute(next);
+  if (from.view !== to.view) return false;
+  if (from.selected) return from.selected === to.selected;
+  if (from.selectedRun || to.selectedRun) return from.selectedRun === to.selectedRun;
+  return (from.projectId || defaultProject) === (to.projectId || defaultProject);
+}

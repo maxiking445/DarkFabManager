@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseRoute, routeHash} from '../src/navigation.ts';
+import {parseRoute, routeHash, sameDestination} from '../src/navigation.ts';
 
 test('workspace views have distinct reloadable URLs with project context',()=>{
   const views=['board','runs','decisions','projects','settings'] as const;
@@ -28,4 +28,18 @@ test('empty route defaults to board and malformed links are flagged',()=>{
     '#/ticket/9007199254740992','#/board/5','#/runs?project=x']){
     assert.deepEqual(parseRoute(hash),{view:'board',selected:0,selectedRun:0,projectId:0,invalid:true});
   }
+});
+
+test('short links retain loaded ticket details and inline run consoles',()=>{
+  assert.equal(sameDestination('#/ticket/19?project=7','#/ticket/19',7),true);
+  assert.equal(sameDestination('#/runs/31?project=7','#/runs/31',7),true);
+  assert.equal(sameDestination('#/ticket/19','#/ticket/20',7),false);
+  assert.equal(sameDestination('#/runs/31','#/runs',7),false);
+});
+
+test('normalizing the fallback board preserves a new draft until navigation away',()=>{
+  assert.equal(sameDestination('#/unknown','#/board?project=7',7),true);
+  assert.equal(sameDestination('#/board?project=7','#/board?project=8',7),false);
+  assert.equal(sameDestination('#/board?project=8','#/board',7),false);
+  assert.equal(sameDestination('#/board?project=7','#/runs?project=7',7),false);
 });
