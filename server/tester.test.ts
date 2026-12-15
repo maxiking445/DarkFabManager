@@ -62,7 +62,13 @@ test('tester cannot disable an existing Node test using TestContext.skip', async
   await git(['-c', 'user.name=Setup', '-c', 'user.email=setup@example.org', 'commit', '-m', 'start']);
   await git(['push', 'origin', 'feature']);
   const head = await beginTesting(git, cwd, 'feature', 'main');
-  writeFileSync(file, original.replace('  require', '  return t.skip();\n  require'));
-  await assert.rejects(publishTests(git, cwd, 'feature', head, 27, 'Test Agent'), /stashed/);
+  for (const [name, call] of [['t', 't.skip()'], ['ctx', "ctx.skip('reason')"], ['ctx', 'ctx.todo()']]) {
+    const disabled = original.replace('t =>', name + ' =>').replace('  require', '  return ' + call + ';\n  require');
+    writeFileSync(file, disabled);
+    await assert.rejects(publishTests(git, cwd, 'feature', head, 27, 'Test Agent'), /stashed/);
+    assert.equal(await git(['show', 'stash@{0}:feature.test.cjs']), disabled.trim());
+    assert.equal(await git(['status', '--porcelain']), '');
+    assert.equal(await git(['rev-parse', 'HEAD']), head);
+  }
   assert.equal(await git(['rev-parse', 'refs/heads/feature'], remote), head);
 });

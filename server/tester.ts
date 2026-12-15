@@ -30,7 +30,9 @@ export async function publishTests(git:Git,cwd:string,branch:string,head:string,
   const unsafe=await git(['diff','--cached','--no-renames','--diff-filter=DT','--name-only'],cwd);
   const modes=await git(['diff','--cached','--summary'],cwd);
   const patch=await git(['diff','--cached','--no-ext-diff','-U0'],cwd);
-  if(invalid.length || unsafe || /create mode (120000|160000)|mode change/.test(modes) ||
+  // Node's TestContext parameter can have any name.
+  const disablesContext=/^\+.*\.[ \t]*(?:skip|todo)[ \t]*\(/m.test(patch);
+  if(invalid.length || unsafe || disablesContext || /create mode (120000|160000)|mode change/.test(modes) ||
     /^-(?!-- ).*\b(?:test|it|describe|expect|assert\w*|def test_\w+|func Test\w+)\b/m.test(patch) ||
     /^\+.*(?:\b(?:test|it|describe)\.(?:skip|only|todo)\b|@(?:pytest\.mark\.(?:skip|xfail)|unittest\.skip|Disabled|Ignore)\b)/m.test(patch)) {
     await git(['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local','stash','push','-m',`Rejected tester edits DF-${id}`],cwd);
