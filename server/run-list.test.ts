@@ -46,3 +46,16 @@ test('history and live output overlap without losing or repeating events', () =>
   assert.deepEqual(merged, [event(1),event(2),event(4)]);
   assert.deepEqual(mergeEvents(merged, [event(4)]), merged);
 });
+
+test('job history distinguishes manual and scheduled runs, including global jobs',()=>{
+  const html=renderToStaticMarkup(createElement(RunList,{
+    runs:[
+      {...runs[0],ticket_id:0,job_title:'Report',trigger_source:'manual'},
+      {...runs[1],job_title:'Inspect',trigger_source:'scheduled'}
+    ],
+    selected:null,events:[],placeholder:'',select:()=>{},cancel:()=>{},badge:s=>s
+  }));
+  assert.match(html,/Global · Manual · Report/);
+  assert.match(html,/DF-17 · Scheduled · Inspect/);
+  assert.doesNotMatch(html,/DF-0/);
+});

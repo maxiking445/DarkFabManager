@@ -4,7 +4,7 @@ import { existsSync, readFileSync, mkdirSync, writeFileSync, appendFileSync, rea
 import { resolve, join } from 'node:path';
 import { row, rows, run, json, parse, transaction, defaults, importProjectTickets } from './db.ts';
 import { availability } from './agents.ts';
-import { tick, recover, cancel, listeners, preview } from './engine.ts';
+import { triggerJob, tick, recover, cancel, listeners, preview } from './engine.ts';
 import { command } from './process.ts';
 import { ensureManagedClone, managedRepoPath } from './repositories.ts';
 import { setupMcp } from './mcp-setup.ts';
@@ -161,6 +161,11 @@ app.post('/api/agents',async(req:any,reply)=>{const parsed=agentSchema.safeParse
 app.put('/api/agents/:id',async(req:any,reply)=>{const parsed=agentSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid agent profile');if(!row('SELECT 1 FROM agent_profiles WHERE id=?',params(req)))return bad(reply,'Agent not found',404);const a=normalizedAgent(parsed.data);run('UPDATE agent_profiles SET name=?,role=?,provider=?,model=?,avatar=?,instructions=?,capabilities=?,permissions=?,roles=?,enabled=?,thinking_level=? WHERE id=?',a.name,a.role,a.provider,a.model,a.avatar,a.instructions,a.capabilities,json(a.permissions||{}),json(a.roles),a.enabled===false||a.enabled===0?0:1,a.thinking_level,params(req));return {ok:true};});
 app.post('/api/mcp/setup',async(req:any,reply)=>{const provider=body(req).provider;if(!['codex','claude'].includes(provider))return bad(reply,'Unsupported provider');return setupMcp(provider);});
 const jobSchema=z.object({project_id:z.number().int().positive().nullable().optional(),agent_id:z.number().int().positive().nullable().optional(),scope:z.enum(['project','global']).default('project'),title:z.string().trim().min(1),instructions:z.string().trim().min(1),utc_time:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),timezone:z.string().default('UTC').refine(value=>{try{new Intl.DateTimeFormat('en-US',{timeZone:value});return true}catch{return false}}),enabled:z.union([z.boolean(),z.number()]).optional()});
+app.post('/api/jobs/:id/run',async(req:any,reply)=>{
+  const result=triggerJob(params(req));
+  if('error' in result && result.error)return bad(reply,result.error,result.status);
+  return reply.code(202).send(result);
+});
 app.post('/api/jobs',async(req:any,reply)=>{const parsed=jobSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid schedule');const j=parsed.data;if(j.scope==='project'&&!j.project_id)return bad(reply,'Project required for project scope');if(j.project_id&&!row('SELECT 1 FROM projects WHERE id=?',j.project_id)||j.agent_id&&!row('SELECT 1 FROM agent_profiles WHERE id=?',j.agent_id))return bad(reply,'Project or agent not found');const id=run('INSERT INTO scheduled_jobs(project_id,agent_id,title,instructions,utc_time,timezone,enabled,scope) VALUES (?,?,?,?,?,?,?,?)',j.project_id??null,j.agent_id??null,j.title,j.instructions,j.utc_time,j.timezone,j.enabled===false||j.enabled===0?0:1,j.scope);return reply.code(201).send({id:Number(id.lastInsertRowid)});});
 app.put('/api/jobs/:id',async(req:any,reply)=>{const parsed=jobSchema.safeParse(body(req));if(!parsed.success)return bad(reply,'Invalid schedule');const j=parsed.data;if(!row('SELECT 1 FROM scheduled_jobs WHERE id=?',params(req)))return bad(reply,'Schedule not found',404);run('UPDATE scheduled_jobs SET project_id=?,agent_id=?,title=?,instructions=?,utc_time=?,timezone=?,enabled=?,scope=? WHERE id=?',j.project_id??null,j.agent_id??null,j.title,j.instructions,j.utc_time,j.timezone,j.enabled===false||j.enabled===0?0:1,j.scope,params(req));return {ok:true};});
 app.get('/mcp',async()=>({name:'DarkFab Manager',version:'1.0',transport:'streamable-http',message:'Use POST /mcp for JSON-RPC tools'}));
