@@ -8,11 +8,12 @@ import { bad, body } from '../http.ts';
 import { projectView, runView, settings, ticketListView } from '../serializers.ts';
 import { saveUserProfile, userProfile, userProfileSchema } from '../user-profile.ts';
 import { publish } from '../engine/events.ts';
+import { ensureProjectKeys } from '../project-keys.ts';
 
 export async function systemRoutes(app: FastifyInstance) {
   app.get('/api/health', async () => ({ ok: true }));
 
-  app.get('/api/state', async (req: any) => ({
+  app.get('/api/state', async (req: any) => (ensureProjectKeys(), {
     profile: userProfile(),
     projects: rows('SELECT * FROM projects ORDER BY id DESC').map(projectView),
     tickets: rows('SELECT * FROM tickets ORDER BY id').map(ticketListView),

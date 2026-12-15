@@ -6,19 +6,23 @@ import { routeHash } from '../../lib/navigation.ts';
 import { ROLES } from '../../lib/labels.ts';
 import { Avatar } from '../../components/ui/Avatar.tsx';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
+import { RichText } from './RichText.tsx';
 
 /** Read-only description of the work. */
-export function DescriptionPanel({ ticket }: { ticket: TicketDetail }) {
+type OpenTicket = (event: MouseEvent<HTMLAnchorElement>, target: Pick<Ticket, 'id' | 'project_id'>) => void;
+
+export function DescriptionPanel({ ticket, onOpen }: { ticket: TicketDetail; onOpen: OpenTicket }) {
+  const rich = (text: string) => <RichText text={text} onOpen={onOpen} />;
   const capabilities = Object.entries(ticket.required_capabilities || {})
     .map(([role, skills]) => `${role}: ${skills.join(', ')}`).join(' · ');
   return <Panel>
-    <h2>Description</h2><p className="prose">{ticket.description || 'No description.'}</p>
-    <h2>Desired behavior</h2><p className="prose">{ticket.desired_behavior || 'Not specified.'}</p>
-    <h2>Unacceptable behavior</h2><p className="prose">{ticket.unacceptable_behavior || 'Not specified.'}</p>
+    <h2>Description</h2><p className="prose">{ticket.description ? rich(ticket.description) : 'No description.'}</p>
+    <h2>Desired behavior</h2><p className="prose">{ticket.desired_behavior ? rich(ticket.desired_behavior) : 'Not specified.'}</p>
+    <h2>Unacceptable behavior</h2><p className="prose">{ticket.unacceptable_behavior ? rich(ticket.unacceptable_behavior) : 'Not specified.'}</p>
     <h2>Required capabilities</h2><p className="prose">{capabilities || 'None.'}</p>
-    <h2>Acceptance criteria</h2><p className="prose">{ticket.acceptance || 'No criteria.'}</p>
-    <h2>Instructions</h2><p className="prose">{ticket.instructions || 'Use project defaults.'}</p>
-    <h2>Test instructions</h2><p className="prose">{ticket.test_instructions || 'Use project defaults.'}</p>
+    <h2>Acceptance criteria</h2><p className="prose">{ticket.acceptance ? rich(ticket.acceptance) : 'No criteria.'}</p>
+    <h2>Instructions</h2><p className="prose">{ticket.instructions ? rich(ticket.instructions) : 'Use project defaults.'}</p>
+    <h2>Test instructions</h2><p className="prose">{ticket.test_instructions ? rich(ticket.test_instructions) : 'Use project defaults.'}</p>
   </Panel>;
 }
 
@@ -27,9 +31,10 @@ type DiscussionProps = {
   comment: string;
   onChange: (comment: string) => void;
   onSubmit: () => void;
+  onOpen: OpenTicket;
 };
 
-export function DiscussionPanel({ ticket, comment, onChange, onSubmit }: DiscussionProps) {
+export function DiscussionPanel({ ticket, comment, onChange, onSubmit, onOpen }: DiscussionProps) {
   const { state: { profile } } = useWorkspace();
   return <Panel>
     <h2>Discussion</h2>
@@ -38,7 +43,7 @@ export function DiscussionPanel({ ticket, comment, onChange, onSubmit }: Discuss
         {c.author === 'User' && profile && <Avatar name={profile.name} image={profile.avatar} />}
         <strong>{c.author === 'User' ? profile?.name ?? c.author : c.author}</strong><small>{c.created_at}</small>
       </div>
-      <p>{c.body}</p>
+      <p><RichText text={c.body} onOpen={onOpen} /></p>
     </div>)}
     <textarea placeholder="Add a comment or answer a question…" value={comment} onChange={e => onChange(e.target.value)} />
     <Button variant="primary" onClick={onSubmit}>Comment</Button>

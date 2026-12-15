@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 23,
+  "project_id": 1,
+  "title": "Automatically Detect and Link Ticket References in Text",
+  "description": "Ticket references such as \"DF-10\" are currently displayed as plain text. Users must manually search for referenced tickets, making it unnecessarily difficult to navigate between related tickets.",
+  "acceptance": "Valid ticket references such as \"DF-10\" are automatically detected and rendered as clickable links.\n\nMultiple ticket references within the same text are supported.\n\nReferences to tickets across accessible projects are supported.\n\nClicking a reference opens the corresponding ticket.\n\nHovering over a reference displays a ticket preview.\n\nStandard browser interactions for opening links in new tabs are supported.\n\nExisting descriptions and comments automatically benefit from this functionality.\n\nInvalid, nonexistent, or inaccessible ticket references remain plain text.\n\nExisting hyperlinks, Markdown formatting, and code blocks remain unaffected.\n\nAutomatic reference detection does not modify the original stored text.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "The application should automatically detect valid ticket references within text and render them as clickable links, similar to Jira.\n\nThis functionality should be supported across:\n\nTicket descriptions\n\nComments created by users and agents\n\nDesired behavior\n\nUnacceptable behavior\n\nAcceptance criteria\n\nOther relevant rich-text fields\n\nTicket references should be detected dynamically based on existing project keys and ticket numbers, without requiring manual link formatting.\n\nClicking a ticket reference should directly open the corresponding ticket. Hovering over a reference should display a preview containing the ticket ID, title, and current status.\n\nCross-project references should also be supported, provided the user has permission to access the referenced ticket.\n\nMiddle-clicking, Ctrl+Click, or Cmd+Click should open the referenced ticket in a new browser tab.",
+  "unacceptable_behavior": "Displaying valid ticket references as plain text.\n\nRequiring users to manually create links.\n\nHardcoding supported project prefixes.\n\nCreating broken links for nonexistent tickets.\n\nLinking tickets that the user does not have permission to access.\n\nInterfering with existing hyperlinks or code blocks.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

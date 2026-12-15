@@ -216,6 +216,10 @@ if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='job
     COMMIT;`);
 }
 
+if(!(db.prepare('PRAGMA table_info(projects)').all() as any[]).some(x=>x.name==='key'))db.exec("ALTER TABLE projects ADD COLUMN key TEXT NOT NULL DEFAULT ''");
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS projects_key ON projects(key) WHERE key<>'';
+  CREATE TABLE IF NOT EXISTS project_key_aliases (key TEXT PRIMARY KEY, project_id INTEGER NOT NULL);`);
+
 let inTransaction=false,pendingFlush=false;
 function flushTickets() {
   for(const ticket of db.prepare('SELECT * FROM temp.tickets').all() as any[]) {

@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createResolver, splitReferences } from './references.ts';
+import type { Project, Ticket } from '../services/types.ts';
+
+const projects = [
+  { id: 1, name: 'DarkFab', key: 'DF', key_aliases: ['OLD'] },
+  { id: 2, name: 'Other', key: 'OT', key_aliases: [] }
+] as unknown as Project[];
+const tickets = [
+  { id: 10, project_id: 1, title: 'Ten', status: 'todo' },
+  { id: 11, project_id: 2, title: 'Eleven', status: 'done' }
+] as unknown as Ticket[];
+const resolve = createResolver(projects, tickets);
+const refs = (text: string) => splitReferences(text, resolve).filter(s => 'reference' in s).map(s => s.text);
+const joined = (text: string) => splitReferences(text, resolve).map(s => s.text).join('');
+
+test('links several references, including other projects and case-insensitive keys', () => {
+  assert.deepEqual(refs('See DF-10, ot-11 and (DF-10).'), ['DF-10', 'ot-11', 'DF-10']);
+});
+
+test('old keys keep resolving through their alias', () => {
+  assert.deepEqual(refs('Was OLD-10'), ['OLD-10']);
+  const [segment] = splitReferences('OLD-10', resolve).filter(s => 'reference' in s) as any[];
+  assert.equal(segment.reference.key, 'DF');
+});
+
+test('unknown ids, keys and mismatched projects stay plain text', () => {
+  assert.deepEqual(refs('DF-99 XX-10 OT-10 DF-11 DF-0 DF-010'), []);
+});
+
+test('token boundaries', () => {
+  assert.deepEqual(refs('XDF-10 DF-100 DF-10x DF-10_ DF-10-3 DF-10.5 foo/DF-10 @DF-10'), []);
+  assert.deepEqual(refs('DF-10. DF-10! "DF-10"'), ['DF-10', 'DF-10', 'DF-10']);
+});
+
+test('code, links and URLs are left alone', () => {
+  const text = 'a `DF-10` b ```\nDF-10\n``` c [DF-10](https://x.test/DF-10) d https://x.test/DF-10 e www.x.test/DF-10 <https://x.test/DF-10> f DF-10';
+  assert.deepEqual(refs(text), ['DF-10']);
+  assert.equal(joined(text), text);
+});
+
+test('an unclosed code fence protects the rest of the text', () => {
+  assert.deepEqual(refs('x ```\nDF-10'), []);
+});
+
+test('display text is never altered', () => {
+  const text = 'Line\n  DF-10\tand\nOT-11 `x`\n';
+  assert.equal(joined(text), text);
+});

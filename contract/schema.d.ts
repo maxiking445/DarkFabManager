@@ -1045,6 +1045,10 @@ export interface components {
         Project: {
             id: number;
             name: string;
+            /** @description Ticket reference prefix such as DF. Ticket ids stay global. */
+            key: string;
+            /** @description Former keys that stay reserved so stored references keep resolving. */
+            key_aliases: string[];
             repo_path: string;
             github_repo: string;
             target_branch: string;
@@ -1054,6 +1058,8 @@ export interface components {
         };
         ProjectInput: {
             name: string;
+            /** @description Optional 2-5 letter key; generated from the name when omitted on create. */
+            key?: string;
             repo_path?: string;
             github_repo?: string;
             target_branch?: string;
@@ -1858,6 +1864,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             502: components["responses"]["Error"];
         };
     };
@@ -1879,6 +1886,7 @@ export interface operations {
             200: components["responses"]["Ok"];
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             502: components["responses"]["Error"];
         };
     };

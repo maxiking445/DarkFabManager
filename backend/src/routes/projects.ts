@@ -6,6 +6,7 @@ import { command } from '../process.ts';
 import { ensureManagedClone } from '../repositories.ts';
 import { allowedPath, bad, body, isManagedProject, params } from '../http.ts';
 import { projectSchema } from '../schemas.ts';
+import { KeyError, newProjectKey, renameProjectKey, ensureProjectKeys, validateKey } from '../project-keys.ts';
 import { initializeAssignees } from '../engine/assignees.ts';
 import {
   analyzeRepository, initializeRepository, inspectRepository, projectBuildFiles, savedDefinition, writeProjectDefinition
@@ -90,10 +91,12 @@ export async function projectRoutes(app: FastifyInstance) {
     const parsed = projectSchema.safeParse(body(req));
     if (!parsed.success) return bad(reply, 'Invalid project fields');
     const b = parsed.data;
+    let key: string;
+    try { key = newProjectKey(b.name, b.key); } catch (e) { return bad(reply, (e as Error).message, e instanceof KeyError ? 409 : 500); }
     const path = await resolveRepositoryPath(b, reply);
     if (!path) return;
     const definition = Object.keys(b.definition || {}).length ? b.definition : savedDefinition(path);
-    const id = run('INSERT INTO projects(name,definition,repo_path,github_repo,target_branch) VALUES (?,?,?,?,?)', b.name.trim(), json(definition || {}), path, b.github_repo || '', b.target_branch || 'main').lastInsertRowid;
+    const id = run('INSERT INTO projects(name,key,definition,repo_path,github_repo,target_branch) VALUES (?,?,?,?,?,?)', b.name.trim(), key, json(definition || {}), path, b.github_repo || '', b.target_branch || 'main').lastInsertRowid;
     const imported = importProjectTickets(Number(id));
     initializeAssignees();
     return reply.code(201).send({ id: Number(id), imported });
@@ -104,11 +107,14 @@ export async function projectRoutes(app: FastifyInstance) {
     if (!parsed.success) return bad(reply, 'Invalid project fields');
     const b = parsed.data;
     if (!row('SELECT 1 FROM projects WHERE id=?', id)) return bad(reply, 'Project not found', 404);
+    ensureProjectKeys();
+    if (b.key?.trim()) { try { validateKey(b.key); } catch (e) { return bad(reply, (e as Error).message); } }
     const path = await resolveRepositoryPath(b, reply);
     if (!path) return;
     const previous = row('SELECT repo_path FROM projects WHERE id=?', id)!;
     if (path !== previous.repo_path && row('SELECT 1 FROM tickets WHERE project_id=?', id)) return bad(reply, 'Move ticket files before changing the repository path');
     run('UPDATE projects SET name=?,definition=?,repo_path=?,github_repo=?,target_branch=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', b.name.trim(), json(b.definition || {}), path, b.github_repo || '', b.target_branch || 'main', id);
+    if (b.key?.trim()) { try { renameProjectKey(id, b.key); } catch (e) { return bad(reply, (e as Error).message, e instanceof KeyError ? 409 : 500); } }
     if (!isManagedProject(path, b.github_repo || '') && existsSync(join(path, '.darkfab', 'project.json'))) writeProjectDefinition(path, b.name, b.definition || {});
     return { ok: true };
   });

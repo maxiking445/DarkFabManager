@@ -51,8 +51,8 @@ export function TicketView({ id, loaded, session }: Props) {
                 onLink={target => void act(() => api.linkTicket(detail.id, target.id), 'Ticket linked')}
                 onUnlink={target => void act(() => api.unlinkTicket(detail.id, target.id), 'Ticket unlinked')}
                 onOpen={showTicket} />
-              <DescriptionPanel ticket={detail} />
-              <DiscussionPanel ticket={detail} comment={comment} onChange={setComment}
+              <DescriptionPanel ticket={detail} onOpen={showTicket} />
+              <DiscussionPanel ticket={detail} comment={comment} onChange={setComment} onOpen={showTicket}
                 onSubmit={() => act(async () => {
                   await api.addComment(detail.id, comment);
                   if (stillCurrent()) setComment(current => current === comment ? '' : current);

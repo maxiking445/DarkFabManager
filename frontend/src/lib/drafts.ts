@@ -2,7 +2,7 @@ import type { AgentDraft, JobDraft, ProjectDraft, TicketDraft } from '../service
 
 export function emptyProject(): ProjectDraft {
   return {
-    id: 0, name: '', repo_path: '', github_repo: '', target_branch: 'main',
+    id: 0, name: '', key: '', key_aliases: [], repo_path: '', github_repo: '', target_branch: 'main',
     definition: {
       purpose: '', audience: '', behavior: '', scope: '', boundaries: '', languages: '', frameworks: '', runtime: '',
       packageManager: '', database: '', architecture: '', conventions: '', installCommand: '', startCommand: '',
