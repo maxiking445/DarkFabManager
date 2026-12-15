@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 20,
+  "project_id": 1,
+  "title": "Display Agent Name and Role in Ticket Comments",
+  "description": "Currently, comments created by agents in the Ticket Dialog view display only a generic agent role, such as \"Clarification Agent\". This makes it difficult to identify which specific agent posted a comment, especially when multiple agents share the same role.\n",
+  "acceptance": "All agent-generated comments display the author in the format \"Agent Name (Role)\".\n\nThe displayed name matches the configured agent name.\n\nThe displayed role matches the agent's assigned role.\n\nIndividual agents with the same role can be distinguished by their names.\n\nExisting comments use the new display format where the agent identity is available.\n\nA meaningful fallback is displayed if agent information is unavailable.\n\nHuman-generated comments remain unaffected.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Comments created by agents should display the configured agent name followed by their assigned role in parentheses.\n\nExamples:\n\nJohn (Implementer)\n\nSarah (Tester)\n\nAlex (Clarification Agent)\n\nMichael (Reviewer)\n\nThe displayed name and role should be derived dynamically from the corresponding agent configuration.",
+  "unacceptable_behavior": "Displaying only the generic agent role.\n\nDisplaying only the agent name without its role.\n\nDisplaying hardcoded agent names or roles.\n\nDisplaying incorrect agent identities.\n\nChanging the author display of comments created by human users.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
