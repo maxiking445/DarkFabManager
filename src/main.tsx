@@ -5,14 +5,13 @@ import { RunList, mergeEvents, type Run, type RunEvent } from './RunList';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RoleSelector, roleNames } from './RoleSelector';
-import { MoveTicketDialog } from './MoveTicketDialog';
+import { TicketBoard } from './TicketBoard';
 import './style.css';
 import './settings.css';
 
 type Project={id:number;name:string;repo_path:string;github_repo:string;target_branch:string;definition:any};
 type Ticket={id:number;project_id:number;title:string;description:string;acceptance:string;instructions:string;test_instructions:string;ticket_type:'story'|'bugfix'|'feature';desired_behavior:string;unacceptable_behavior:string;agent_assignments:Record<string,number>;review_agents?:number[];required_capabilities:Record<string,string[]>;priority:number;status:string;flag:string;wait_reason:string;role_models:any;check_config?:any;revision:number;pr_url:string;repair_count:number};
 type State={projects:Project[];tickets:Ticket[];roles:any[];roleCatalog?:any[];agents:any[];jobs:any[];runs:any[];settings:any};
-const columns=[['draft','Draft'],['ready_check','Ready Check'],['todo','Todo'],['progress','Progress'],['test','Test'],['done','Done']];
 const roles=['clarify','implement','test','review','ux'];
 async function api(path:string,method='GET',data?:any){const options:RequestInit={method};if(data!==undefined){options.headers={'content-type':'application/json'};options.body=JSON.stringify(data)}const r=await fetch('/api'+path,options);const result=await r.json();if(!r.ok)throw Error(result.error||`HTTP ${r.status}`);return result;}
 function emptyProject():Project{return{id:0,name:'',repo_path:'',github_repo:'',target_branch:'main',definition:{purpose:'',audience:'',behavior:'',scope:'',boundaries:'',languages:'',frameworks:'',runtime:'',packageManager:'',database:'',architecture:'',conventions:'',installCommand:'',startCommand:'',buildCommand:'',testCommand:'',testEnvironment:'',qualityRules:'',requiredChecks:[],workerLimit:2,mergeMethod:'squash',codeReview:false,notes:''}};}
@@ -51,7 +50,6 @@ function App(){
   const [detail,setDetail]=useState<any>(null),[draft,setDraft]=useState<Ticket|null>(null),[projectDraft,setProjectDraft]=useState<Project|null>(null);
   const [providers,setProviders]=useState<any>({}),[inspection,setInspection]=useState<any>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[comment,setComment]=useState(''),[preview,setPreview]=useState<any>(null);
   const [agentDraft,setAgentDraft]=useState<any>(null);
-  const [pendingMove, setPendingMove] = useState<{ ticketId: number; status: string; destination: string } | null>(null);
   const [jobDraft,setJobDraft]=useState<any>(null),[login,setLogin]=useState<any>(null),[githubRepos,setGithubRepos]=useState<any[]>([]);
   const [dialogError,setDialogError]=useState('');
   const [dialogNotice,setDialogNotice]=useState('');
@@ -231,21 +229,6 @@ function App(){
       setSaving(false);
     }
   };
-  const requestMove = (ticketId: number, status: string, destination: string) => {
-    const ticket = tickets.find(ticket => ticket.id === ticketId);
-    if (!ticket || ticket.status === status) return;
-    if (status === 'done') {
-      setError('Done is controlled by verification and merge');
-      return;
-    }
-    setPendingMove({ ticketId, status, destination });
-  };
-  const confirmMove = (comment: string) => {
-    if (!pendingMove) return;
-    const { ticketId, status } = pendingMove;
-    setPendingMove(null);
-    void act(() => api(`/tickets/${ticketId}/move`, 'POST', { status, comment }), 'Ticket moved');
-  };
   const updateProject=(key:string,value:any)=>setProjectDraft(d=>d?{...d,[key]:value}:d);
   const updateDefinition=(key:string,value:any)=>setProjectDraft(d=>d?{...d,definition:{...d.definition,[key]:value}}:d);
   const textField=(label:string,value:any,onChange:(v:string)=>void,multi:any=false,placeholder='')=><label className="field"><span>{label}</span>{multi===true?<textarea value={value||''} placeholder={placeholder} onChange={e=>onChange(e.target.value)}/>:<input value={value||''} placeholder={placeholder} onChange={e=>onChange(e.target.value)}/>}</label>;
@@ -258,7 +241,31 @@ function App(){
       <div className={view==="settings"?"settings-feedback":undefined} aria-live="polite">
         {error&&<div className="alert error" onClick={()=>setError('')}>{error} <span>×</span></div>}{notice&&<div className="alert success" onClick={()=>setNotice('')}>{notice} <span>×</span></div>}
       </div>
-      {view==='board'&&<section className="content"><div className="page-title"><div><div className="eyebrow">PROJECT BOARD</div><h1>{p?.name||'Your workspace'}</h1><p>{p?`${tickets.length} tickets · ${p.github_repo||'GitHub repository not set'}`:'Create a project to start managing work.'}</p></div><button className="primary" onClick={()=>{if(!p){setProjectDraft(emptyProject());setView('projects')}else{setDraft(emptyTicket(projectId));setView('board')}}}>+ {p?'New ticket':'New project'}</button></div>{p&&<div className="board">{columns.map(([key,title])=><div className="column" key={key} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const id=Number(e.dataTransfer.getData('ticket-id'));requestMove(id,key,title)}}><div className="column-title"><span>{title}</span><b>{tickets.filter(t=>t.status===key).length}</b></div><div className="cards">{tickets.filter(t=>t.status===key).map(t=><a className="ticket-card" draggable onDragStart={e=>{e.currentTarget.focus({preventScroll:true});e.dataTransfer.setData('ticket-id',String(t.id))}} key={t.id} href={routeHash('ticket',t.project_id,t.id)} data-ticket-id={t.id} onClick={e=>showTicket(e,t)} aria-haspopup="dialog"><div className="card-top"><span>DF-{t.id}</span><span className={'priority p'+t.priority}>P{t.priority}</span></div><strong>{t.title}</strong><p>{t.description||'No description yet'}</p><div className="card-foot">{t.flag?badge(t.flag):<span className="muted">No blockers</span>}{t.status!=='done'&&t.status!=='draft'&&<span>{currentAgent(t)?avatar(currentAgent(t).avatar):'🤖'} {currentAgent(t)?.name||'Default agent'}</span>}{t.pr_url&&<span>PR ↗</span>}</div></a>)}</div></div>)}</div>}{!selected&&draft&&<TicketDialog draft={draft} setDraft={setDraft} saveTicket={saveTicket} textField={textField} state={state}/>}</section>}
+      {view==='board'&&<section className="content"><div className="page-title"><div><div className="eyebrow">PROJECT BOARD</div><h1>{p?.name||'Your workspace'}</h1><p>{p?`${tickets.length} tickets · ${p.github_repo||'GitHub repository not set'}`:'Create a project to start managing work.'}</p></div><button className="primary" onClick={()=>{if(!p){setProjectDraft(emptyProject());setView('projects')}else{setDraft(emptyTicket(projectId));setView('board')}}}>+ {p?'New ticket':'New project'}</button></div>{p && <TicketBoard
+        key={projectId}
+        tickets={tickets}
+        onOpenTicket={showTicket}
+        refresh={refresh}
+        moveTicket={(id, status, comment) => api(`/tickets/${id}/move`, 'POST', { status, comment })}
+        moveSelected={(ids, status, comment) => api(`/projects/${projectId}/tickets/move`, 'POST', { ids, status, comment })}
+        renderCard={t => {
+          const agent = currentAgent(t);
+          return <>
+            <div className="card-top">
+              <span>DF-{t.id}</span>
+              <span className={`priority p${t.priority}`}>P{t.priority}</span>
+            </div>
+            <strong>{t.title}</strong>
+            <p>{t.description || 'No description yet'}</p>
+            <div className="card-foot">
+              {t.flag ? badge(t.flag) : <span className="muted">No blockers</span>}
+              {t.status !== 'done' && t.status !== 'draft' &&
+                <span>{agent ? avatar(agent.avatar) : '🤖'} {agent?.name || 'Default agent'}</span>}
+              {t.pr_url && <span>PR ↗</span>}
+            </div>
+          </>;
+        }}
+      />}{!selected&&draft&&<TicketDialog draft={draft} setDraft={setDraft} saveTicket={saveTicket} textField={textField} state={state}/>}</section>}
       {view==='projects'&&<section className="content narrow"><div className="page-title"><div><div className="eyebrow">WORKSPACE SETUP</div><h1>Projects</h1><p>Start with a repository, then add detail only when you need it.</p></div><button className="primary" onClick={()=>setProjectDraft(emptyProject())}>+ New project</button></div>{!projectDraft&&<div className="list">{state.projects.map(x=><div className="list-row" key={x.id}><div><strong>{x.name}</strong><small>{x.repo_path} · {x.github_repo||'Local project'}</small></div><div className="button-group"><button className="ghost" onClick={()=>act(()=>api(`/projects/${x.id}/initialize`,'POST'),'Repository initialized')}>Initialize</button><button className="ghost" onClick={()=>act(()=>api(`/projects/${x.id}/analyze`,'POST'),'Draft baseline created')}>Analyze</button><button className="ghost" onClick={()=>act(()=>api(`/projects/${x.id}/import-issues`,'POST'),'Issues imported')}>Import issues</button><button className="ghost" onClick={()=>setProjectDraft(structuredClone(x))}>Edit</button></div></div>)}</div>}{projectDraft&&<div className="panel form"><div className="panel-head"><div><h2>{projectDraft.id?'Edit project':'New project'}</h2><p className="muted">The quick start needs only a name and a repository.</p></div><button className="icon" onClick={()=>setProjectDraft(null)}>×</button></div><div className="form-grid"><label className="field"><span>Project name</span><input value={projectDraft.name} onChange={e=>updateProject('name',e.target.value)} placeholder="My project"/></label><label className="field"><span>Repository</span><select value={projectDraft.github_repo||''} onChange={e=>{const repo=githubRepos.find(x=>x.nameWithOwner===e.target.value);updateProject('github_repo',e.target.value);if(repo){updateProject('name',projectDraft.name||repo.name);updateProject('repo_path',repo.localPath||'')}}}><option value="">Local repository / no GitHub</option>{githubRepos.map(repo=><option key={repo.nameWithOwner} value={repo.nameWithOwner}>{repo.nameWithOwner}{repo.isPrivate?' · private':''}</option>)}</select></label></div><div className="button-group"><button className="ghost" onClick={async()=>{try{const repos=await api('/github/repos');setGithubRepos(repos)}catch(e){setError(String(e))}}}>Load GitHub repositories</button></div>{projectDraft.github_repo?<p className="muted">DarkFab clones this repository into its own data directory.</p>:textField('Local repository path',projectDraft.repo_path,v=>updateProject('repo_path',v),'false','Path to a repository inside the manager data directory')}{textField('Target branch',projectDraft.target_branch,v=>updateProject('target_branch',v))}<details><summary>Advanced project settings</summary><button className="ghost" onClick={async()=>{try{const info=await api(`/inspect?path=${encodeURIComponent(projectDraft.repo_path)}`);setInspection(info)}catch(e){setError(String(e))}}}>Inspect repository</button>{inspection&&<div className="summary"><strong>{inspection.git?'Git repository found':'No Git repository found'}</strong><p>Suggested values: {JSON.stringify(inspection.suggestions)}</p><button className="ghost" onClick={()=>{setProjectDraft({...projectDraft,definition:{...projectDraft.definition,...inspection.suggestions}});setInspection(null)}}>Apply suggestions</button></div>}<h3>Purpose and scope</h3><div className="form-grid">{['purpose','audience','behavior','scope','boundaries'].map(k=>textField(k[0].toUpperCase()+k.slice(1),projectDraft.definition[k],v=>updateDefinition(k,v),true))}</div><h3>Development and verification</h3><div className="form-grid">{['languages','frameworks','runtime','packageManager','database','architecture','conventions','installCommand','startCommand','buildCommand','testCommand','testEnvironment','qualityRules'].map(k=>textField(k.replace(/([A-Z])/g,' $1'),projectDraft.definition[k],v=>updateDefinition(k,v)))}</div>{textField('Required GitHub checks',(projectDraft.definition.requiredChecks||[]).join(', '),v=>updateDefinition('requiredChecks',v.split(',').map(x=>x.trim()).filter(Boolean)))}<div className="form-grid"><label className="field"><span>Worker limit</span><input type="number" min="1" max="10" value={projectDraft.definition.workerLimit||2} onChange={e=>updateDefinition('workerLimit',Number(e.target.value))}/></label><label className="field"><span>Merge method</span><select value={projectDraft.definition.mergeMethod||'squash'} onChange={e=>updateDefinition('mergeMethod',e.target.value)}><option value="squash">Squash</option><option value="merge">Merge commit</option></select></label></div><label className="checkbox-option"><input type="checkbox" checked={!!projectDraft.definition.mergeAfterReview} onChange={e=>updateDefinition('mergeAfterReview',e.target.checked)}/> Merge after review <small>Unchecked sends an explicit DO NOT MERGE instruction.</small></label>{roles.slice(0,3).map(role=><div className="form-grid" key={role}><label className="field"><span>{roleLabels[role]} provider</span><select value={projectDraft.definition.roleModels?.[role]?.provider||''} onChange={e=>updateDefinition('roleModels',{...projectDraft.definition.roleModels,[role]:{provider:e.target.value,model:projectDraft.definition.roleModels?.[role]?.model||''}})}><option value="">Global default</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="ollama">Ollama</option></select></label><label className="field"><span>{roleLabels[role]} model</span><select value={projectDraft.definition.roleModels?.[role]?.model||''} onChange={e=>updateDefinition('roleModels',{...projectDraft.definition.roleModels,[role]:{provider:projectDraft.definition.roleModels?.[role]?.provider||'codex',model:e.target.value}})}><option value="">Provider default</option>{modelOptions(projectDraft.definition.roleModels?.[role]?.provider||'codex').map((m:string)=><option key={m}>{m}</option>)}</select></label></div>)}{textField('Additional instructions',projectDraft.definition.notes,v=>updateDefinition('notes',v),true)}</details><div className="summary"><strong>Ready to create</strong><p>{projectDraft.name||'Unnamed project'} · {projectDraft.github_repo||'Local only'}</p></div><div className="form-actions"><button className="ghost" onClick={()=>setProjectDraft(null)}>Cancel</button><button className="primary" onClick={saveProject}>Save project</button></div></div>}</section>}
       {selected>0&&<TicketDetails key={selected} id={selected} trigger={trigger.current} editing={!!draft} close={()=>closeTicket()}>
         {dialogError&&<div role="alert" className="alert error">{dialogError}</div>}
@@ -268,7 +275,6 @@ function App(){
       {view==='runs'&&<section className="content narrow"><div className="page-title"><div><div className="eyebrow">AUTOMATION</div><h1>Runs</h1><p>Live agent activity and saved results.</p></div><button className="ghost" onClick={()=>act(()=>api('/settings','PUT',{paused:!state.settings.paused}),state.settings.paused?'Scheduler resumed':'Scheduler paused')}>{state.settings.paused?'Resume scheduler':'Pause scheduler'}</button></div><RunList projectId={projectId} runs={state.runs} selected={expandedRun} events={events} placeholder={placeholder} badge={badge} cancel={id=>act(()=>api(`/runs/${id}/cancel`,'POST'),'Cancellation requested')}/></section>}
       {view==='decisions'&&<section className="content narrow"><div className="page-title"><div><div className="eyebrow">HUMAN INPUT</div><h1>Needs attention</h1><p>Tickets waiting for your decision or an external prerequisite.</p></div></div><div className="list">{state.tickets.filter(t=>t.flag&&t.flag!=='dependency'&&t.flag!=='checks_pending').map(t=><a className="list-row action-row" key={t.id} href={routeHash('ticket',t.project_id,t.id)} data-ticket-id={t.id} onClick={e=>showTicket(e,t)} aria-haspopup="dialog"><div><strong>DF-{t.id} · {t.title}</strong><small>{t.wait_reason||t.flag}</small></div>{badge(t.flag)}</a>)}</div></section>}
       {view==='settings'&&<SettingsPanel state={state} setState={setState} providers={providers} setProviders={setProviders} login={login} setLogin={setLogin} agentDraft={agentDraft} setAgentDraft={setAgentDraft} projectId={projectId} jobDraft={jobDraft} setJobDraft={setJobDraft} act={act} textField={textField} modelOptions={modelOptions} selectedTab={tab}/>}
-      {pendingMove && <MoveTicketDialog ticketId={pendingMove.ticketId} destination={pendingMove.destination} onCancel={() => setPendingMove(null)} onConfirm={confirmMove} />}
     </main></div>;
 }
 const settingsBadge=(status:string)=><span className={'badge '+status.replaceAll('_','-')}>{status.replaceAll('_',' ')}</span>;
