@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 4,
+  "project_id": 1,
+  "title": "Search and link existing tickets from the left column",
+  "description": "Ticket details currently have no Jira-like way to find and link another ticket from the left column.",
+  "acceptance": "1. Search in the left column filters available tickets by key or title and identifies the project. 2. Selecting a result creates a persistent link shown on both relevant ticket views. 3. Linked tickets can be opened and unlinked. 4. Self-links and duplicates are prevented. 5. Ticket links do not alter workflow dependencies unless explicitly requested.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "In the ticket detail view, add a left-column section where a user can search existing tickets by key or title, select a result, and create a visible link to that ticket. Show linked tickets with their key, title, and status; allow navigation and unlinking.",
+  "unacceptable_behavior": "Only numeric ID entry, links that are lost after reload, duplicate or self-links, or silently treating a ticket link as a blocking dependency.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

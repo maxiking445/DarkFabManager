@@ -1,0 +1,80 @@
+import { useState } from 'react';
+import { api } from '../../services/client.ts';
+import { useWorkspace } from '../../context/WorkspaceContext.tsx';
+import { Button, Dialog } from '../../components/ui/index.ts';
+import { TicketDialog } from './TicketDialog.tsx';
+import { TicketForm } from './TicketForm.tsx';
+import { TicketHeader } from './TicketHeader.tsx';
+import { ChecksPanel, DependenciesPanel, DescriptionPanel, DiscussionPanel, InstructionsPanel, LinksPanel, WorkHistoryPanel } from './TicketPanels.tsx';
+import type { TicketSession } from './useTicketSession.ts';
+
+type Props = {
+  /** Ticket id from the URL. */
+  id: number;
+  /** True once the workspace state has been loaded at least once. */
+  loaded: boolean;
+  session: TicketSession;
+};
+
+/** The ticket dialog: details with all their panels, or the edit form. */
+export function TicketView({ id, loaded, session }: Props) {
+  const { state } = useWorkspace();
+  const [deleting, setDeleting] = useState(false);
+  const {
+    act, detail, draft, setDraft, preview, setPreview, comment, setComment, dialogError, setDialogError, dialogNotice,
+    saving, original, trigger, sessionId, ticketProject, closeTicket, followRun, showTicket, saveTicket
+  } = session;
+  const ticketExists = state.tickets.some(t => t.id === id);
+  const sessionAtRender = sessionId.current;
+  const stillCurrent = () => sessionAtRender === sessionId.current;
+  const dependencies = state.tickets.filter(t => t.project_id === ticketProject && t.id !== id);
+
+  return <TicketDialog key={id} id={id} trigger={trigger.current} editing={!!draft} close={() => closeTicket()}
+    actions={draft && <Button variant="primary" onClick={saveTicket}>Save ticket</Button>}>
+    {dialogError && <div role="alert" className="alert error">{dialogError}</div>}
+    {dialogNotice && <div role="status" className="alert success">{dialogNotice}</div>}
+    {draft
+      ? <TicketForm draft={draft} setDraft={setDraft} agents={state.agents} saving={saving} />
+      : detail?.id === id
+        ? <>
+          <TicketHeader ticket={detail} agents={state.agents}
+            onEdit={() => { original.current = detail; setDraft({ ...detail }); }}
+            onDelete={() => setDeleting(true)}
+            onApprove={() => act(() => api.approveTicket(detail.id), 'Ready Check started')}
+            onResume={() => act(() => api.resumeTicket(detail.id), 'Resumed')}
+            onPause={() => act(() => api.pauseTicket(detail.id), 'Paused')} />
+          <div className="detail-grid">
+            <div>
+              <LinksPanel ticket={detail} projectId={ticketProject} projects={state.projects}
+                onLink={target => void act(() => api.linkTicket(detail.id, target.id), 'Ticket linked')}
+                onUnlink={target => void act(() => api.unlinkTicket(detail.id, target.id), 'Ticket unlinked')}
+                onOpen={showTicket} />
+              <DescriptionPanel ticket={detail} />
+              <DiscussionPanel ticket={detail} comment={comment} onChange={setComment}
+                onSubmit={() => act(async () => {
+                  await api.addComment(detail.id, comment);
+                  if (stillCurrent()) setComment(current => current === comment ? '' : current);
+                }, 'Comment added')} />
+            </div>
+            <div>
+              <DependenciesPanel ticket={detail} candidates={dependencies}
+                onChange={ids => void act(() => api.setDependencies(detail.id, ids), 'Dependencies updated')} />
+              <InstructionsPanel preview={preview}
+                onSelectRole={role => void api.previewInstructions(detail.id, role)
+                  .then(value => { if (stillCurrent()) setPreview(value); })
+                  .catch(error => { if (stillCurrent()) setDialogError(String(error)); })} />
+              <ChecksPanel ticket={detail} />
+              <WorkHistoryPanel ticket={detail} projectId={ticketProject} onFollow={followRun} />
+            </div>
+          </div>
+        </>
+        : !dialogError && <p role="status">{loaded && !ticketExists ? `Ticket DF-${id} is unavailable.` : 'Loading ticket…'}</p>}
+    {deleting && detail && <Dialog title="Delete ticket" description={`DF-${detail.id} will be removed.`} onDismiss={() => setDeleting(false)}
+      actions={<Button variant="primary" onClick={() => {
+        setDeleting(false);
+        void act(async () => { await api.deleteTicket(detail.id); if (stillCurrent()) closeTicket(); }, 'Ticket deleted');
+      }}>Delete</Button>}>
+      {comment && <p>The unsent comment will be discarded.</p>}
+    </Dialog>}
+  </TicketDialog>;
+}

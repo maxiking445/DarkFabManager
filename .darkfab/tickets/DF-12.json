@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 12,
+  "project_id": 1,
+  "title": "Manage agents and roles through DarkFab MCP",
+  "description": "DarkFab MCP currently lists projects and tickets and can create tickets and schedules. Agent and role management is only available elsewhere in the app.",
+  "acceptance": "1. tools/list exposes agent and role CRUD operations with accurate input schemas. 2. MCP create, edit and delete calls are reflected in the UI after reload. 3. Invalid input and unknown IDs return clear MCP errors. 4. Deletion of referenced agents or roles is either safely blocked or handled by an explicitly tested rule. 5. Automated tests cover tool discovery and representative JSON-RPC calls.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Expose discoverable MCP tools to list, inspect, create, update and delete agents and roles. Use the same validation and data model as the UI and REST API, including multiple roles per agent. Return stable IDs and useful errors. Define safe behavior when deleting a role that is assigned to an agent or an agent referenced by workflow configuration.",
+  "unacceptable_behavior": "MCP can only create tickets, changes made through MCP differ from the UI, duplicate role fields are introduced, referenced records disappear silently, or errors are reported as successful tool calls.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

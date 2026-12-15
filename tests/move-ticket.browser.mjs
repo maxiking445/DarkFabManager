@@ -12,8 +12,8 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 test('the board confirms single-ticket moves and treats every dismissal as a cancel', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'move-ticket-browser-'));
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
-  const { app } = await import('../server/index.ts');
-  const { run } = await import('../server/db.ts');
+  const { app } = await import('../backend/src/index.ts');
+  const { run } = await import('../backend/src/db.ts');
   t.after(async () => {
     await app.close();
     rmSync(dir, { recursive: true, force: true });
@@ -49,7 +49,7 @@ test('the board confirms single-ticket moves and treats every dismissal as a can
     const { hostname, pathname } = new URL(request.url());
     if (hostname !== 'localhost' || pathname === '/api/events') return route.abort();
     if (!pathname.startsWith('/api/')) {
-      return route.fulfill({ path: 'dist' + (pathname === '/' ? '/index.html' : pathname) });
+      return route.fulfill({ path: 'frontend/dist' + (pathname === '/' ? '/index.html' : pathname) });
     }
     if (pathname === ticketPath + '/move') moveRequests.push(request.postDataJSON());
     const response = await app.inject({ method: request.method(), url: pathname, payload: request.postDataJSON() });

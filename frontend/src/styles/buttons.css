@@ -1,0 +1,8 @@
+.primary,.ghost,.danger{border-radius:8px;padding:10px 15px;font-size:12px;font-weight:700;white-space:nowrap}
+.primary{color:white;background:#7c56e8;border:1px solid #926ef0;box-shadow:0 5px 16px #6844d333}
+.primary:hover{background:#8c68f3}
+.ghost{color:#c3c6d4;background:#1a1d29;border:1px solid #343747}
+.ghost:hover{background:#282b3c}
+.danger{color:#ffb4b4;background:#4b222b;border:1px solid #78404b}
+.icon{border:0;background:none;color:#b1b5c5;font-size:22px}
+.back{display:inline-block;background:none;border:0;color:#a990fb;padding:0;margin-bottom:24px;font-size:12px}

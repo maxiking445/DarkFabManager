@@ -23,7 +23,7 @@ let url;
 
 before(async () => {
   browser = await chromium.launch();
-  server = await preview({ preview: { host: '127.0.0.1', port: 0, proxy: {} } });
+  server = await preview({ root: 'frontend', preview: { host: '127.0.0.1', port: 0, proxy: {} } });
   url = `http://127.0.0.1:${server.httpServer.address().port}`;
 });
 
@@ -76,19 +76,16 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
         if (request.method() !== 'GET') writes.push(path);
         if (path === '/api/events') return route.abort();
         if (path === '/api/state') return route.fulfill({ json: editor.empty ? { ...state, projects: [] } : state });
+        if (path === '/api/mcp/status') return route.fulfill({ json: { internal: { claude: {}, codex: {} }, external: { claude: {}, codex: {} } } });
         if (path === '/api/tickets/1') return route.fulfill({ json: ticket });
         return route.fulfill({ json: {} });
       });
       await page.route('https://fonts.googleapis.com/**', route => route.abort());
-      await page.goto(url);
+      const hash = editor.tab ? `#/settings/${editor.tab.toLowerCase()}?project=1` : editor.section ? '#/projects?project=1' : '';
+      await page.goto(url + '/' + hash);
 
       const byName = (role, name) => page.getByRole(role, { name, exact: typeof name === 'string' });
       const ticketLink = byName('link', /Sample ticket/);
-      if (editor.tab) {
-        await page.locator('.sidebar').getByRole('link', { name: 'Settings' }).click();
-        await byName('link', editor.tab).click();
-      }
-      if (editor.section) await page.locator('.sidebar').getByRole('link', { name: editor.section }).click();
       if (editor.selected) {
         await page.getByRole('checkbox', { name: /Select DF-1/ }).check({ force: true });
         await page.getByRole('checkbox', { name: /Select DF-2/ }).check({ force: true });
@@ -169,7 +166,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
         if (field) await field.fill(`Unsaved after ${label}`);
         await dismiss();
         await dialog.waitFor({ state: 'detached' });
-        const focusTarget = editor.title === 'Edit DF-1' || editor.contextMenu || editor.drag ? ticketLink : opener;
+        const focusTarget = editor.empty ? null : editor.title === 'Edit DF-1' || editor.contextMenu || editor.drag ? ticketLink : opener;
         if (focusTarget) assert.equal(await focusTarget.evaluate(element => element === document.activeElement), true, `${label} restores focus`);
         await open();
         await dialog.waitFor();

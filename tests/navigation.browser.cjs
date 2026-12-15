@@ -32,7 +32,7 @@ async function openWorkspace(t, hash) {
     if (url.pathname.startsWith('/api/')) {
       return url.pathname in fixtures ? route.fulfill({ json: fixtures[url.pathname] }) : route.fulfill({ status: 404, json: {} });
     }
-    return route.fulfill({ path: path.join('dist', url.pathname === '/' ? 'index.html' : url.pathname) });
+    return route.fulfill({ path: path.join('frontend/dist', url.pathname === '/' ? 'index.html' : url.pathname) });
   });
   const page = await context.newPage();
   await page.goto(workspace + hash);
@@ -98,7 +98,6 @@ test('workspace links open independent tabs and ticket history preserves the boa
   await workTab.getByText('Example output', { exact: false }).waitFor();
   assert.equal(await comment.inputValue(), 'Unsaved comment');
   await workTab.close();
-  page.once('dialog', prompt => prompt.accept());
   await dialog.getByRole('button', { name: 'Close' }).click();
   await page.waitForURL(workspace + '#/board?project=2');
   await runs.getByRole('heading', { name: 'Runs', exact: true }).waitFor();
