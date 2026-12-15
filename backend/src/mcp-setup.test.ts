@@ -26,3 +26,18 @@ test('setup never reports success after a failed command or mismatched saved URL
     assert.match(result.message,/MCP setup failed/);
   }
 });
+
+test('an existing registration is replaced instead of failing the setup',async()=>{
+  const calls:string[][]=[];
+  let registered=true;
+  const result=await setupMcp('claude',async(_bin,args)=>{
+    calls.push(args);
+    if(args[1]==='add'&&registered)return {code:1,stderr:'MCP server darkfab-manager already exists in user config',stdout:''};
+    if(args[1]==='remove'){registered=false;return {code:0,stderr:'',stdout:'Removed'};}
+    if(args[1]==='add'){registered=true;return {code:0,stderr:'',stdout:'Added'};}
+    return {code:0,stderr:'',stdout:'darkfab-manager: http://127.0.0.1:3000/mcp'};
+  },{});
+  assert.equal(result.configured,true);
+  assert.deepEqual(calls.map(args=>args[1]),['add','remove','add','get']);
+  assert.deepEqual(calls[1],['mcp','remove','--scope','user','darkfab-manager']);
+});

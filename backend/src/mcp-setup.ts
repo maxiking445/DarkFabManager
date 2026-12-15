@@ -11,7 +11,14 @@ export async function setupMcp(provider: 'codex'|'claude', execute = command, en
   try {
     if(provider==='codex'&&existsSync('/.dockerenv')&&!env.MCP_CODEX_HOME)
       throw Error('Host Codex configuration is not mounted. Set MCP_CODEX_HOME to its mounted directory.');
-    const added=await execute(provider,args,process.cwd(),30000,undefined,undefined,undefined,targetEnv);
+    const run=(commandArgs:string[])=>execute(provider,commandArgs,process.cwd(),30000,undefined,undefined,undefined,targetEnv);
+    let added=await run(args);
+    if(added.code!==0&&/already exists/i.test(added.stderr+added.stdout)) {
+      // An earlier setup left an entry behind (possibly with another URL): replace it so setup is repeatable.
+      const removed=await run(provider==='claude'?['mcp','remove','--scope','user','darkfab-manager']:['mcp','remove','darkfab-manager']);
+      if(removed.code!==0)throw Error(removed.stderr||removed.stdout||'Could not replace the existing MCP registration');
+      added=await run(args);
+    }
     if(added.code!==0)throw Error(added.stderr||added.stdout||'MCP registration failed');
     const checked=await execute(provider,['mcp','get','darkfab-manager',...(provider==='codex'?['--json']:[])],process.cwd(),30000,undefined,undefined,undefined,targetEnv);
     if(checked.code!==0)throw Error(checked.stderr||checked.stdout||'Could not verify MCP registration');
