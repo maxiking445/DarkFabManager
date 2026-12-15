@@ -109,3 +109,93 @@ test('ticket details preserve the board and attention list', async t => {
     await dialog.waitFor({state:'detached'});
   }
 });
+
+test('creating a ticket opens its deep link and shows success while the board refresh is pending', async t => {
+  const server = await createServer({ root: 'frontend', server: { host: '127.0.0.1', port: 0 } });
+  await server.listen();
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+
+  const boardHash = '#/board?project=2';
+  const ticketHash = '#/ticket/37?project=2';
+  const title = 'Newly created ticket';
+  const projects = [{ id: 1, name: 'Default project' }, { id: 2, name: 'Ticket project' }];
+  const { promise: boardRefresh, resolve: releaseBoardRefresh } = Promise.withResolvers();
+  const { promise: createResponse, resolve: releaseCreateResponse } = Promise.withResolvers();
+  let ticket;
+  let attempts = 0;
+  let rejectCreate = false;
+
+  await page.route('https://**', route => route.abort());
+  await page.route('**/api/**', async route => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    if (pathname === '/api/events') return route.fulfill({ status: 204 });
+    if (pathname === '/api/tickets' && request.method() === 'POST') {
+      attempts++;
+      if (rejectCreate) return route.fulfill({ status: 400, json: { error: 'Creation rejected' } });
+      ticket = { ...request.postDataJSON(), id: 37, status: 'draft', revision: 1 };
+      await createResponse;
+      return route.fulfill({ status: 201, json: { id: ticket.id } });
+    }
+    if (pathname === '/api/tickets/37' && ticket) return route.fulfill({ json: ticket });
+    if (pathname === '/api/state') {
+      if (ticket) await boardRefresh;
+      return route.fulfill({ json: { projects, tickets: ticket ? [ticket] : [], agents: [], roles: [], jobs: [], runs: [], settings: {} } });
+    }
+    return route.fulfill({ status: 404, json: { error: 'Not found' } });
+  });
+
+  const workspace = server.resolvedUrls.local[0];
+  const openEditor = () => page.getByRole('button', { name: '+ New ticket', exact: true }).click();
+  const editor = page.locator('.ticket-editor');
+  const titleField = editor.getByRole('textbox', { name: 'Title', exact: true });
+  const save = editor.getByRole('button', { name: 'Create draft' });
+  const dialog = page.getByRole('dialog', { name: 'Ticket DF-37' });
+  const heading = dialog.getByRole('heading', { name: title, exact: true });
+  const success = dialog.getByRole('status').getByText('Ticket saved', { exact: true });
+
+  try {
+    await page.goto(workspace + boardHash);
+    await openEditor();
+    await titleField.fill(title);
+    await editor.getByRole('textbox', { name: 'Desired behavior' }).fill('Open the created ticket.');
+    await editor.getByRole('textbox', { name: 'Unacceptable behavior' }).fill('Require another click.');
+    await save.click();
+    assert.ok(await save.isDisabled(), 'Create draft is disabled while its POST is pending');
+    await save.evaluate(button => button.click());
+    releaseCreateResponse();
+
+    await page.waitForURL(workspace + ticketHash);
+    await editor.waitFor({ state: 'detached' });
+    await success.waitFor();
+    await heading.waitFor();
+    await dialog.getByRole('button', { name: 'Edit', exact: true }).click();
+    assert.equal(await dialog.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), title);
+    assert.equal(attempts, 1);
+  } finally {
+    releaseCreateResponse();
+    releaseBoardRefresh();
+  }
+
+  await page.reload();
+  await heading.waitFor();
+  assert.equal(page.url(), workspace + ticketHash);
+  await dialog.getByRole('button', { name: 'Close ticket' }).click();
+  await page.waitForURL(workspace + boardHash);
+  await dialog.waitFor({ state: 'detached' });
+
+  rejectCreate = true;
+  await openEditor();
+  await titleField.fill('Rejected ticket');
+  await save.click();
+  await editor.getByRole('alert').getByText('Creation rejected').waitFor();
+  assert.equal(await titleField.inputValue(), 'Rejected ticket');
+  assert.ok(await save.isEnabled());
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.equal(page.url(), workspace + boardHash);
+  assert.equal(attempts, 2);
+});

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 37,
+  "project_id": 1,
+  "title": "Fix Notification Banner Preventing Newly Created Ticket Dialog from Opening",
+  "description": "When creating a new ticket, the notification banner displayed after ticket creation prevents the newly created ticket from loading in the Ticket Dialog. This interrupts the ticket creation workflow and prevents the user from immediately accessing the new ticket.",
+  "acceptance": "Successfully creating a ticket automatically opens its Ticket Dialog.\n\nThe success notification banner does not interfere with navigation or dialog rendering.\n\nThe newly created ticket is immediately accessible without additional user interaction.\n\nThe URL is updated with the newly created ticket's ID.\n\nRefreshing the page restores the opened ticket.\n\nFailed ticket creation displays an appropriate error without opening an invalid ticket.\n\nExisting notification and ticket creation functionality remain unaffected.\n\nAn automated regression test covers this scenario.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "After successfully creating a ticket, the application should automatically open the newly created ticket in the Ticket Dialog.\n\nThe success notification banner should be displayed independently of the ticket navigation and must not block, delay, or interfere with opening the dialog.\n\nThe URL should also update to reflect the newly created ticket's deep link, in accordance with the existing deep-linking specification.",
+  "unacceptable_behavior": "The notification banner prevents the Ticket Dialog from opening.\n\nThe user must dismiss the banner before accessing the ticket.\n\nThe Ticket Dialog opens only after the banner disappears.\n\nThe user must manually refresh the page or search for the newly created ticket.\n\nDuplicate tickets are created because of misleading UI feedback.\n\nExisting notification functionality is removed as a workaround.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
