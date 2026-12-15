@@ -21,7 +21,7 @@ test('Claude authorization link, masked code entry, cancellation and retry in Pr
     if (url.href === authorization) return route.fulfill({ body: 'Authorization fixture' });
     if (url.origin !== origin || url.pathname === '/api/events') return route.abort();
     if (!url.pathname.startsWith('/api/')) {
-      return route.fulfill({ path: join('dist', url.pathname === '/' ? 'index.html' : url.pathname) });
+      return route.fulfill({ path: join('frontend/dist', url.pathname === '/' ? 'index.html' : url.pathname) });
     }
     if (url.pathname === '/api/state') return route.fulfill({ json: state });
     if (url.pathname === '/api/providers') {
