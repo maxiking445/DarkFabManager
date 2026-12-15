@@ -48,6 +48,11 @@ const migrations = [
   `ALTER TABLE tickets ADD COLUMN check_config TEXT NOT NULL DEFAULT '{}';`
 ];
 db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+db.exec(`CREATE TABLE IF NOT EXISTS ticket_links (
+  ticket_low INTEGER NOT NULL, ticket_high INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(ticket_low,ticket_high), CHECK(ticket_low < ticket_high)
+)`);
 for (let i = 0; i < migrations.length; i++) {
   if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(i + 1)) {
     db.exec('BEGIN');
