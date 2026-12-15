@@ -516,6 +516,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/{id}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer structured agent questions
+         * @description Validates the answers against the open question set of the given run, stores them and adds one human comment with one line per question (`id | prompt | labels | text`). With `resubmit` all required questions must be answered; the ticket then re-enters Ready Check (clarification) or resumes.
+         */
+        post: operations["answerTicketQuestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets/{id}/move": {
         parameters: {
             query?: never;
@@ -1123,8 +1145,40 @@ export interface components {
             links: components["schemas"]["TicketLink"][];
             comments: components["schemas"]["Comment"][];
             assignment_activity: components["schemas"]["AssignmentActivity"][];
+            /** @description Open structured questions of the latest asking run, or null. */
+            question_set?: null | components["schemas"]["QuestionSet"];
             runs: components["schemas"]["Run"][];
             checks: components["schemas"]["Check"][];
+        };
+        QuestionChoice: {
+            value: string;
+            label: string;
+        };
+        StructuredQuestion: {
+            id: string;
+            prompt: string;
+            choices: components["schemas"]["QuestionChoice"][];
+            /** @enum {string} */
+            mode: "single" | "multiple";
+            allowFreeText: boolean;
+            required: boolean;
+        };
+        QuestionAnswer: {
+            id: string;
+            values: string[];
+            text?: string;
+        };
+        AnswerRequest: {
+            runId: number;
+            answers: components["schemas"]["QuestionAnswer"][];
+            /** @default false */
+            resubmit: boolean;
+        };
+        QuestionSet: {
+            run_id: number;
+            role: string;
+            questions: components["schemas"]["StructuredQuestion"][];
+            answers: components["schemas"]["QuestionAnswer"][];
         };
         TicketLink: {
             id: number;
@@ -2233,6 +2287,27 @@ export interface operations {
         responses: {
             201: components["responses"]["Ok"];
             400: components["responses"]["Error"];
+        };
+    };
+    answerTicketQuestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerRequest"];
+            };
+        };
+        responses: {
+            201: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     moveTicket: {

@@ -1,3 +1,4 @@
+import { QuestionForm, type AnswerSubmit } from './QuestionForm.tsx';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { api } from '../../services/client.ts';
 import type { InstructionSnapshot, Project, Ticket, TicketDetail, TicketLink } from '../../services/types.ts';
@@ -27,9 +28,10 @@ type DiscussionProps = {
   comment: string;
   onChange: (comment: string) => void;
   onSubmit: () => void;
+  onAnswer?: AnswerSubmit;
 };
 
-export function DiscussionPanel({ ticket, comment, onChange, onSubmit }: DiscussionProps) {
+export function DiscussionPanel({ ticket, comment, onChange, onSubmit, onAnswer }: DiscussionProps) {
   const { state: { profile } } = useWorkspace();
   return <Panel>
     <h2>Discussion</h2>
@@ -40,6 +42,7 @@ export function DiscussionPanel({ ticket, comment, onChange, onSubmit }: Discuss
       </div>
       <p>{c.body}</p>
     </div>)}
+    {ticket.question_set && onAnswer && <QuestionForm key={ticket.question_set.run_id} set={ticket.question_set} ticketId={ticket.id} onSubmit={onAnswer} />}
     <textarea placeholder="Add a comment or answer a question…" value={comment} onChange={e => onChange(e.target.value)} />
     <Button variant="primary" onClick={onSubmit}>Comment</Button>
   </Panel>;

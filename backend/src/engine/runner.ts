@@ -1,3 +1,4 @@
+import { normalizeQuestions, describeQuestion } from '../questions.ts';
 import { existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { row, rows, run, json, parse } from '../db.ts';
@@ -109,8 +110,9 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   const author=agent?.name ? `${agent.name} (${roleName})` : `${labels[role] ?? role} agent`;
   const identity={agentId:agent?.id??null,roleKey:role,agentName:agent?.name||'',roleName};
   if(out.conflicts.length) { comment(ticket.id,author,`Conflict: ${out.conflicts.join('\n')}`,identity); update(ticket.id,'draft','conflict','Decision required'); return; }
+  out.questions=normalizeQuestions(out.questions)||[];
   if(out.questions.length || (role==='clarify' && out.outcome==='fail')) {
-    comment(ticket.id,author,[out.summary,...out.questions.map(question=>`- ${question}`)].join('\n'),identity);
+    comment(ticket.id,author,[out.summary,...out.questions.map(describeQuestion)].join('\n'),identity);
     if(role==='clarify') update(ticket.id,'draft','question','Answer questions and run Ready Check again');
     else update(ticket.id,role==='implement'?'progress':'test','question','Answer questions, then resume the ticket');
     return;

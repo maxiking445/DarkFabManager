@@ -9,6 +9,7 @@ import { update } from '../engine/events.ts';
 import { bad, body, params } from '../http.ts';
 import { resumableFlags, ticketSchema } from '../schemas.ts';
 import { runView } from '../serializers.ts';
+import { checkAnswers, formatAnswers, isAnswered, isStructured, normalizeQuestions, type AnswerInput } from '../questions.ts';
 
 const bulkMoveSchema = z.object({
   ids: z.array(z.number().int().positive()).nonempty(),
@@ -22,6 +23,19 @@ const assigneeSchema = z.discriminatedUnion('kind', [
 ]);
 
 const ticket = (id: number) => row('SELECT * FROM tickets WHERE id=?', id);
+
+/** Structured questions of the run that put the ticket into the question state, with the answers saved so far. */
+function questionSet(t: Record<string, any>) {
+  if (t.flag !== 'question') return null;
+  for (const r of rows('SELECT id,role,result FROM runs WHERE ticket_id=? ORDER BY id DESC LIMIT 5', t.id)) {
+    const questions = (normalizeQuestions(parse<any>(r.result, {}).questions) ?? []).filter(isStructured);
+    if (!questions.length) continue;
+    const answers: AnswerInput[] = rows('SELECT question_id,answer_values,answer_text FROM ticket_answers WHERE run_id=?', r.id)
+      .map(a => ({ id: a.question_id, values: parse<string[]>(a.answer_values, []), text: a.answer_text }));
+    return { run_id: r.id as number, role: r.role as string, questions, answers };
+  }
+  return null;
+}
 
 const TICKET_COLUMNS = 'title=?,description=?,acceptance=?,instructions=?,test_instructions=?,role_models=?,check_config=?,ticket_type=?,desired_behavior=?,unacceptable_behavior=?,agent_assignments=?,review_agents=?,required_capabilities=?';
 
@@ -83,6 +97,7 @@ export async function ticketRoutes(app: FastifyInstance) {
       required_capabilities: parse(t.required_capabilities, {}),
       dependencies: rows('SELECT depends_on FROM dependencies WHERE ticket_id=?', id).map(x => x.depends_on),
       links: rows(`SELECT t.id,t.project_id,t.title,t.status,p.name AS project_name FROM ticket_links l JOIN tickets t ON t.id=CASE WHEN l.ticket_low=? THEN l.ticket_high ELSE l.ticket_low END JOIN projects p ON p.id=t.project_id WHERE l.ticket_low=? OR l.ticket_high=? ORDER BY p.name,t.id`, id, id, id),
+      question_set: questionSet(t),
       comments: rows('SELECT * FROM comments WHERE ticket_id=? ORDER BY id', id).map(c => ({ ...c, author_display: commentAuthorDisplay(c) })),
       assignment_activity: rows('SELECT id,description,created_at FROM assignment_activity WHERE ticket_id=? ORDER BY id DESC', id),
       runs: rows('SELECT * FROM runs WHERE ticket_id=? ORDER BY id', id).map(runView),
@@ -167,6 +182,46 @@ export async function ticketRoutes(app: FastifyInstance) {
     if (!ticket(id) || !b.body?.trim()) return bad(reply, 'Ticket and comment required');
     run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", id, 'User', b.body.trim());
     publish('ticket', { ticketId: id });
+    return reply.code(201).send({ ok: true });
+  });
+
+  app.post('/api/tickets/:id/answers', async (req: any, reply) => {
+    const id = params(req), t = ticket(id), b = body(req);
+    if (!t) return bad(reply, 'Ticket not found', 404);
+    if (typeof b.resubmit !== 'undefined' && typeof b.resubmit !== 'boolean') return bad(reply, 'resubmit must be a boolean');
+    const resubmit = b.resubmit === true;
+    const set = questionSet(t);
+    if (!set) return bad(reply, 'Ticket has no open structured questions', 409);
+    if (b.runId !== set.run_id) return bad(reply, 'Questions belong to a different run', 409);
+    const checked = checkAnswers(set.questions, b.answers);
+    if ('error' in checked) return bad(reply, checked.error);
+    const merged = new Map(set.answers.map(a => [a.id, a]));
+    for (const a of checked.answers) merged.set(a.id, a);
+    if (resubmit) {
+      const missing = set.questions.filter(q => q.required && !isAnswered(merged.get(q.id))).map(q => q.id);
+      if (missing.length) return bad(reply, `Answer required questions first: ${missing.join(', ')}`);
+      if (set.role === 'clarify' ? t.status !== 'draft' : t.status === 'draft') return bad(reply, 'Ticket cannot be resubmitted from its current status', 409);
+    }
+    const lines = formatAnswers(set.questions, checked.answers);
+    if (!lines) return bad(reply, 'Provide at least one answer');
+    transaction(() => {
+      for (const a of checked.answers) {
+        if (isAnswered(a)) run("INSERT INTO ticket_answers(ticket_id,run_id,question_id,answer_values,answer_text) VALUES (?,?,?,?,?) ON CONFLICT(run_id,question_id) DO UPDATE SET answer_values=excluded.answer_values,answer_text=excluded.answer_text,updated_at=CURRENT_TIMESTAMP", id, set.run_id, a.id, json(a.values), a.text);
+        else run('DELETE FROM ticket_answers WHERE run_id=? AND question_id=?', set.run_id, a.id);
+      }
+      run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", id, 'User', lines);
+    });
+    publish('ticket', { ticketId: id });
+    if (resubmit) {
+      if (set.role === 'clarify') {
+        transaction(() => {
+          run("UPDATE tickets SET status='ready_check',flag='',wait_reason='',repair_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
+          syncAssignee(id);
+        });
+        publish('ticket', { ticketId: id });
+      } else update(id, t.status === 'progress' ? 'todo' : t.status, resumeFlag(t));
+      void tick();
+    }
     return reply.code(201).send({ ok: true });
   });
 

@@ -182,6 +182,7 @@ if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=4').get()) {
     throw error;
   }
 }
+db.exec(`CREATE TABLE IF NOT EXISTS ticket_answers (ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE, run_id INTEGER NOT NULL, question_id TEXT NOT NULL, answer_values TEXT NOT NULL DEFAULT '[]', answer_text TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(run_id, question_id))`);
 db.exec(`CREATE TABLE IF NOT EXISTS agent_cooldowns (provider TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', until TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(provider, model))`);
 db.exec(`CREATE TABLE IF NOT EXISTS role_catalog (key TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '✦')`);
 for(const role of [['clarify','Clarify','⌕'],['implement','Implement','⚒'],['test','Tester','✓'],['review','Code review','◉'],['ux','UX designer','✦']] as const) db.prepare('INSERT OR IGNORE INTO role_catalog(key,name,icon) VALUES (?,?,?)').run(...role);

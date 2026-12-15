@@ -1,11 +1,12 @@
 import { command, classify } from './process.ts';
+import { normalizeQuestions, type AgentQuestion } from './questions.ts';
 import { codexModels, claudeModels, claudeFallbackModels } from './models.ts';
 import { readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { resolve, relative, isAbsolute, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
 
 export type Role = 'clarify'|'implement'|'test'|'review';
-export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string };
+export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:AgentQuestion[]; conflicts:string[]; errorType?: string };
 export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string;thinkingLevel?:string} };
 export function codexExecArgs(input:Pick<AgentInput,'role'|'cwd'|'model'|'permissions'>,externalSandbox:boolean) {
   const approval=input.permissions?.codexApproval||'never';
@@ -23,8 +24,8 @@ export function codexExecArgs(input:Pick<AgentInput,'role'|'cwd'|'model'|'permis
   args.push('-');
   return args;
 }
-const schema = { type:'object', properties:{outcome:{type:'string',enum:['pass','fail','blocked']},summary:{type:'string'},evidence:{type:'array',items:{type:'string'}},questions:{type:'array',items:{type:'string'}},conflicts:{type:'array',items:{type:'string'}}},required:['outcome','summary','evidence','questions','conflicts'],additionalProperties:false };
-export function valid(value: any): value is AgentOutput { return value && ['pass','fail','blocked'].includes(value.outcome) && typeof value.summary==='string' && ['evidence','questions','conflicts'].every(k=>Array.isArray(value[k])&&value[k].every((x:any)=>typeof x==='string')); }
+const schema = { type:'object', properties:{outcome:{type:'string',enum:['pass','fail','blocked']},summary:{type:'string'},evidence:{type:'array',items:{type:'string'}},questions:{type:'array',items:{anyOf:[{type:'string'},{type:'object',properties:{id:{type:'string'},prompt:{type:'string'},choices:{type:'array',items:{type:'object',properties:{value:{type:'string'},label:{type:'string'}},required:['value','label'],additionalProperties:false}},mode:{type:'string',enum:['single','multiple']},allowFreeText:{type:'boolean'},required:{type:'boolean'}},required:['id','prompt','choices','mode','allowFreeText','required'],additionalProperties:false}]}},conflicts:{type:'array',items:{type:'string'}}},required:['outcome','summary','evidence','questions','conflicts'],additionalProperties:false };
+export function valid(value: any): value is AgentOutput { return value && ['pass','fail','blocked'].includes(value.outcome) && typeof value.summary==='string' && ['evidence','conflicts'].every(k=>Array.isArray(value[k])&&value[k].every((x:any)=>typeof x==='string')) && !!normalizeQuestions(value.questions); }
 function parseOutput(text: string): AgentOutput | undefined { const match=text.match(/\{[\s\S]*\}/); if(!match) return; try { const obj=JSON.parse(match[0]); return valid(obj)?obj:undefined; } catch { return; } }
 export async function availability() {
   const result: Record<string,{available:boolean; authenticated?:boolean; detail:string; models:string[]; paused?:{model:string;until:string;reason:string;attempts:number}[]}> = {};
@@ -80,7 +81,7 @@ async function ollama(input:AgentInput): Promise<AgentOutput> {
 }
 export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
   if(input.provider==='ollama') return ollama(input);
-  const prompt=`${input.prompt}\n\nReturn ONLY a JSON object with keys outcome (pass, fail or blocked), summary (string), evidence (string array), questions (string array), conflicts (string array).`;
+  const prompt=`${input.prompt}\n\nReturn ONLY a JSON object with keys outcome (pass, fail or blocked), summary (string), evidence (string array), questions (array of strings, or objects {id,prompt,choices:[{value,label}],mode:'single'|'multiple',allowFreeText,required} to offer selectable answers), conflicts (string array).`;
   let result;
   if(input.provider==='codex') {
     let args:string[];

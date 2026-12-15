@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 59,
+  "project_id": 1,
+  "title": "Offer selectable answers for agent clarification questions",
+  "description": "Request 7 from the user's feature list. Make agent questions faster to answer in Needs attention and the ticket dialog; relates to DF-52.",
+  "acceptance": "Single and multiple choice questions render appropriate controls and can be submitted. The stored answer is readable by the agent and user. Plain-text questions continue to work.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Allow agents to return a question with optional labeled choices and single- or multiple-selection semantics. Render choices as accessible radio buttons or checkboxes, with optional free text when the agent allows it. Save the selected answer as a normal ticket comment for the next run.",
+  "unacceptable_behavior": "Forcing free text when valid choices exist, accepting multiple choices for a single-select question, or losing the selected options after submission.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
