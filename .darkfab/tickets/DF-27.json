@@ -7,7 +7,6 @@
   "acceptance": "The Tester Agent can identify missing or insufficient test coverage.\n\nThe Tester Agent can create and extend unit tests independently.\n\nTest-related changes are committed and pushed to the existing feature branch.\n\nCommits use the Tester Agent's individual name and role.\n\nThe existing pull request automatically includes the additional tests.\n\nThe updated test suite is executed before the ticket is approved.\n\nImplementation defects are reported to the Implementation Agent.\n\nNewly added tests remain available throughout subsequent implementation and testing cycles.\n\nThe testing report summarizes newly added tests, test results, and remaining issues.\n\nProduction code remains unchanged by the Tester Agent.\n\nExisting workflow transitions and merge requirements remain unaffected.",
   "instructions": "",
   "test_instructions": "",
-  "priority": 2,
   "role_models": {},
   "check_config": {},
   "ticket_type": "feature",

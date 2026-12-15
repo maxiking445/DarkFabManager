@@ -13,6 +13,8 @@
     "@fastify/cors": "^11.1.0",
     "@lezer/common": "^1.5.7",
     "@lezer/python": "^1.1.22",
+    "@fortawesome/free-solid-svg-icons": "^7.3.1",
+    "@fortawesome/react-fontawesome": "^3.5.0",
     "fastify": "^5.6.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
