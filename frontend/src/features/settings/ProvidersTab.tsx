@@ -34,6 +34,11 @@ export function ProvidersTab({ session }: { session: SettingsSession }) {
           {provider?.available && provider?.authenticated === false && <Badge status="login required" />}
           <small>{provider?.detail || 'Checking…'}</small>
           <small>{provider?.models?.join(', ')}</small>
+          {provider?.paused?.map(pause => <div key={pause.model} className="summary">
+            <Badge status="paused" />
+            <small>{pause.model || 'Default model'} is paused until {new Date(pause.until).toLocaleTimeString()} ({pause.attempts}× limit): {pause.reason}</small>
+            <Button onClick={() => act(() => api.resumeModel(name, pause.model), 'Model resumed')}>Resume now</Button>
+          </div>)}
           {name !== 'ollama' && <Button onClick={() => startLogin(name)}>Sign in</Button>}
         </div>;
       })}</div>

@@ -402,6 +402,16 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Ok' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/providers/{provider}/resume:
+    parameters:
+      - { name: provider, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [integrations]
+      operationId: resumeProviderModel
+      summary: End a quota pause early so the model is used again
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { model: { type: string } } } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
   /api/queue:
     get:
       tags: [runs]
@@ -905,7 +915,7 @@ components:
         instructions: { type: string }
     QueueEntry:
       type: object
-      required: [ticket_id, project_id, title, status, role, priority, agent, position, reason]
+      required: [ticket_id, project_id, title, status, role, priority, agent, position, reason, paused_until]
       properties:
         ticket_id: { type: integer }
         project_id: { type: integer }
@@ -916,6 +926,7 @@ components:
         agent: { type: [string, 'null'], description: Name of the assigned agent, if any }
         position: { type: integer, description: Place in the queue of its status column, starting at 1 }
         reason: { type: string, description: Why it is not running yet }
+        paused_until: { type: [string, 'null'], description: ISO time until the assigned agent is paused by a provider limit }
     ScheduledJob:
       type: object
       required: [id, scope, title, instructions, utc_time, timezone, enabled]
@@ -994,6 +1005,17 @@ components:
         authenticated: { type: boolean }
         detail: { type: string }
         models: { type: array, items: { type: string } }
+        paused:
+          type: array
+          description: Models the dispatcher does not use right now because the provider reported a quota or rate limit
+          items:
+            type: object
+            required: [model, until, reason, attempts]
+            properties:
+              model: { type: string, description: Empty for the provider's default model }
+              until: { type: string, description: ISO time when one probe run is allowed again }
+              reason: { type: string }
+              attempts: { type: integer, description: Consecutive limit errors; the pause grows with it }
     Providers:
       type: object
       description: Keyed by provider name (codex, claude, ollama, github)
