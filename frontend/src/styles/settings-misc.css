@@ -1,0 +1,13 @@
+@media(max-width:700px){.ticket-layout{grid-template-columns:1fr}.ticket-sidebar{border-left:0;border-top:1px solid #303342;padding:18px 0 0}}
+/* Keep the job under the pointer as requests start and feedback changes. */
+.settings-feedback {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 5;
+  max-width: min(460px, 100vw);
+  overflow-wrap: anywhere;
+}
+.run-job {
+  width: 8.5em;
+}

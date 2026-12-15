@@ -1,0 +1,5 @@
+.role-selector{display:block;text-transform:none;overflow-wrap:anywhere}
+.role-selector summary{cursor:pointer;padding:10px;border:1px solid #454859;border-radius:8px}
+.role-checks{display:grid;gap:8px;padding:10px;max-height:180px;overflow:auto}
+.role-checks label{font-size:11px;color:#b8bdcb;font-weight:500}
+.role-checks input{width:auto}

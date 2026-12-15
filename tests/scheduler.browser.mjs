@@ -12,8 +12,8 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 test('repeated Play clicks keep targeting the same job across success and rejection', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'scheduler-browser-'));
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
-  const { app } = await import('../server/index.ts');
-  const { run, rows } = await import('../server/db.ts');
+  const { app } = await import('../backend/src/index.ts');
+  const { run, rows } = await import('../backend/src/db.ts');
   t.after(async () => {
     await app.close();
     rmSync(dir, { recursive: true, force: true });
@@ -33,7 +33,7 @@ test('repeated Play clicks keep targeting the same job across success and reject
     const { hostname, pathname } = new URL(route.request().url());
     if (hostname !== 'localhost' || pathname === '/api/events') return route.abort();
     if (!pathname.startsWith('/api/')) {
-      return route.fulfill({ path: 'dist'+(pathname === '/' ? '/index.html' : pathname) });
+      return route.fulfill({ path: 'frontend/dist'+(pathname === '/' ? '/index.html' : pathname) });
     }
     if (pathname.endsWith('/run')) requests.push(pathname);
     const response = await app.inject({ method: route.request().method(), url: pathname });
