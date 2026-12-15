@@ -25,22 +25,35 @@ else if(args[0]==='pr'&&args[1]==='merge'){Atomics.wait(new Int32Array(new Share
 else {console.error('Unsupported fake gh command',args.join(' '));process.exit(1)}
 `);
   chmodSync(join(bin,'codex'),0o755); chmodSync(join(bin,'gh'),0o755);
-  const {db,row,rows,run}=await import('./db.ts');
+  const {db,row,rows,run,json,parse}=await import('./db.ts');
   const {tick}=await import('./engine/index.ts');
+  const {assigneeView,assignManually}=await import('./engine/assignees.ts');
   let pulse:ReturnType<typeof setInterval>|undefined;
   try {
     const project=Number(run('INSERT INTO projects(name,repo_path,github_repo,target_branch,definition) VALUES (?,?,?,?,?)','Demo',repo,'owner/repo','main','{}').lastInsertRowid);
-    const ticket=Number(run("INSERT INTO tickets(project_id,title,description,acceptance,status,approved_revision,approved_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)",project,'Build feature','Create feature.txt','File exists','ready_check',1).lastInsertRowid);
+    const reviewers = ['Second reviewer', 'Final reviewer', 'Replacement reviewer'].map(name =>
+      Number(run(`INSERT INTO agent_profiles(name,role,roles,provider,model)
+        VALUES (?,'review','["review"]','codex','m')`,name).lastInsertRowid));
+    const ticket=Number(run("INSERT INTO tickets(project_id,title,description,acceptance,status,approved_revision,approved_at,review_agents) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP,?)",project,'Build feature','Create feature.txt','File exists','ready_check',1,json([4,...reviewers.slice(0,2)])).lastInsertRowid);
+    const current=()=>row('SELECT * FROM tickets WHERE id=?',ticket)!;
+    assert.equal(assignManually(current(), { kind: 'agent', agent_id: reviewers[2], role: 'review' }), undefined);
     await tick();
     pulse=setInterval(()=>{void tick()},10);
     const deadline=Date.now()+15000;
-    while(Date.now()<deadline) { const state=row('SELECT status,flag,wait_reason FROM tickets WHERE id=?',ticket)!; if(state.status==='done') break; if(state.flag&&state.flag!=='repair') throw Error(`Workflow stopped: ${JSON.stringify(state)}`); await new Promise(resolve=>setTimeout(resolve,100)); }
+    while(Date.now()<deadline) { const state=row('SELECT status,flag,wait_reason FROM tickets WHERE id=?',ticket)!; if(state.status==='done') break; if(state.flag&&!['repair','review_pending'].includes(state.flag)) throw Error(`Workflow stopped: ${JSON.stringify(state)}`); await new Promise(resolve=>setTimeout(resolve,100)); }
     assert.equal(row('SELECT status FROM tickets WHERE id=?',ticket)?.status,'done');
-    assert.deepEqual(rows('SELECT role FROM runs WHERE ticket_id=? ORDER BY id',ticket).map(x=>x.role),['clarify','implement','test']);
+    const runs=rows('SELECT role,snapshot FROM runs WHERE ticket_id=? ORDER BY id',ticket);
+    assert.deepEqual(runs.map(x=>[x.role,parse<any>(x.snapshot,{}).agent.id]),[
+      ['clarify',1], ['implement',2], ['test',3], ['review',reviewers[2]], ['review',reviewers[0]], ['review',reviewers[1]]
+    ]);
+    assert.equal(assigneeView(current()).assignee.agent_id,reviewers[1]);
+    const activity=rows('SELECT description FROM assignment_activity WHERE ticket_id=? ORDER BY id',ticket).map(entry=>entry.description);
+    assert.ok(activity.some(description=>description.endsWith('to Final reviewer (review)')));
     assert.equal(readFileSync(join(dir,'data','worktrees',`ticket-${ticket}`,'feature.txt'),'utf8'),'implemented\n');
     const worktree=join(dir,'data','worktrees',`ticket-${ticket}`);
     assert.equal(JSON.parse(git(['show',`HEAD:.darkfab/tickets/DF-${ticket}.json`],worktree)).title,'Build feature');
     assert.match(git(['log','-1','--format=%s'],worktree),/^feat: DF-1 Build feature \(DarkFab Agent\)$/);
+    assert.equal(git(['log','-1','--format=%an <%ae>'],worktree),'DarkFab Agent <agent@darkfab.local>');
     assert.equal(JSON.parse(readFileSync(process.env.FAKE_GH_STATE!,'utf8')).state,'MERGED');
   } finally { if(pulse)clearInterval(pulse); db.close(); process.env.PATH=oldPath; rmSync(dir,{recursive:true,force:true}); }
 });

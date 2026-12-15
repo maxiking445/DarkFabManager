@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { run, json } from '../db.ts';
-import { tick } from '../engine/index.ts';
+import { run, json, transaction } from '../db.ts';
+import { publish, tick } from '../engine/index.ts';
+import { refreshQueuedAssignees } from '../engine/assignees.ts';
 import { bad, body } from '../http.ts';
 import { settingKeys } from '../schemas.ts';
 import {
@@ -30,6 +31,8 @@ export async function configurationRoutes(app: FastifyInstance) {
       if (!settingKeys.includes(key)) return bad(reply, 'Invalid setting');
       run('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, json(value));
     }
+    if (Object.hasOwn(b, 'autoRetryQuota')) transaction(refreshQueuedAssignees);
+    publish('settings', {});
     void tick();
     return { ok: true };
   });

@@ -4,6 +4,8 @@ import type { InstructionSnapshot, Project, Ticket, TicketDetail, TicketLink } f
 import { Badge, Button, Panel } from '../../components/ui/index.ts';
 import { routeHash } from '../../lib/navigation.ts';
 import { ROLES } from '../../lib/labels.ts';
+import { Avatar } from '../../components/ui/Avatar.tsx';
+import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 
 /** Read-only description of the work. */
 export function DescriptionPanel({ ticket }: { ticket: TicketDetail }) {
@@ -28,10 +30,15 @@ type DiscussionProps = {
 };
 
 export function DiscussionPanel({ ticket, comment, onChange, onSubmit }: DiscussionProps) {
+  const { state: { profile } } = useWorkspace();
   return <Panel>
     <h2>Discussion</h2>
     {ticket.comments?.map(c => <div className="comment" key={c.id}>
-      <strong>{c.author}</strong><small>{c.created_at}</small><p>{c.body}</p>
+      <div className="comment-author">
+        {c.author === 'User' && profile && <Avatar name={profile.name} image={profile.avatar} />}
+        <strong>{c.author === 'User' ? profile?.name ?? c.author : c.author}</strong><small>{c.created_at}</small>
+      </div>
+      <p>{c.body}</p>
     </div>)}
     <textarea placeholder="Add a comment or answer a question…" value={comment} onChange={e => onChange(e.target.value)} />
     <Button variant="primary" onClick={onSubmit}>Comment</Button>
@@ -138,6 +145,11 @@ type WorkHistoryProps = {
 export function WorkHistoryPanel({ ticket, projectId, onFollow }: WorkHistoryProps) {
   return <Panel>
     <h2>Work history</h2>
+    {ticket.assignment_activity?.length > 0 && <ul className="assignment-activity">
+      {ticket.assignment_activity.map(entry => <li key={entry.id}>
+        {entry.description}<small>{entry.created_at}</small>
+      </li>)}
+    </ul>}
     {ticket.runs?.map(r => <a className="run-link" key={r.id} href={routeHash('runs', projectId, r.id)} onClick={onFollow}>
       <span>#{r.id} · {r.snapshot?.agent?.name || 'Default agent'} · {r.role} · {r.provider} {r.model} · {r.started_at}</span>
       <Badge status={r.status} />
