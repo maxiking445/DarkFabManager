@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 30,
+  "project_id": 1,
+  "title": "Add Play Button to Manually Trigger Scheduled Jobs",
+  "description": "Currently, scheduled jobs are executed according to their configured schedule. There is no convenient way to trigger a scheduled job manually from the Scheduler overview.",
+  "acceptance": "Each scheduled job has a Play button in the Scheduler overview.\n\nClicking the Play button immediately triggers the corresponding job.\n\nBoth enabled and disabled jobs can be manually executed.\n\nThe existing job configuration and worker chain are respected.\n\nManually triggered executions are visible in the Runs view.\n\nManual executions can be distinguished from scheduled executions.\n\nExisting concurrency and execution restrictions are respected.\n\nSuccessful and failed execution requests provide appropriate visual feedback.\n\nThe configured schedule and enabled/disabled state remain unchanged.\n\nExisting automatic scheduler functionality remains unaffected.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Add a Play button using the Font Awesome fa-play icon to each job in the Scheduler overview.\n\nClicking the Play button should immediately trigger the corresponding job without waiting for its next scheduled execution.\n\nPosition the Play button next to the existing Edit button.\n\nAllow manual execution of both enabled and disabled scheduled jobs.\n\nExecute the job using its existing configuration and worker chain.\n\nDisplay a tooltip with the text \"Run now\".\n\nProvide immediate visual feedback when the execution is triggered.\n\nDisplay manually triggered executions in the Runs view.\n\nIdentify the execution as manually triggered rather than scheduled.\n\nManual execution must not change the job's configured schedule or its enabled/disabled state.",
+  "unacceptable_behavior": "Requiring users to modify the schedule to trigger an immediate execution.\n\nAutomatically enabling a disabled job when manually executing it.\n\nChanging or resetting the next scheduled execution time.\n\nCreating unintended duplicate executions through repeated clicks.\n\nSilently failing to trigger a job.\n\nUsing a different execution workflow for manually triggered jobs.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
