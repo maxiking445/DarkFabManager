@@ -58,7 +58,7 @@ test('Claude agents get a shell to build and test; an old stored default does no
   const path=process.env.PATH;
   process.env.PATH=dir+':'+path;
   t.after(()=>{process.env.PATH=path;rmSync(dir,{recursive:true,force:true})});
-  writeFileSync(join(dir,'claude'),`#!/bin/sh\necho "$@" > "${dir}/args"\necho '{"structured_output":{"outcome":"pass","summary":"ok","evidence":[],"questions":[],"conflicts":[]}}'\n`,{mode:0o700});
+  writeFileSync(join(dir,'claude'),`#!/bin/sh\ncat >/dev/null\necho "$@" > "${dir}/args"\necho '{"structured_output":{"outcome":"pass","summary":"ok","evidence":[],"questions":[],"conflicts":[]}}'\n`,{mode:0o700});
   const toolsFor=async(role:any,claudeAllowedTools?:string)=>{
     await executeAgent({provider:'claude',model:'',role,cwd:dir,prompt:'x',timeout:5000,signal:t.signal,log:()=>{},permissions:{claudeAllowedTools}});
     return readFileSync(join(dir,'args'),'utf8').match(/--tools (\S+) --allowedTools (\S+)/)!.slice(1);

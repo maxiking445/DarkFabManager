@@ -20,6 +20,8 @@ test('ticket details preserve the board and attention list', async t => {
   tickets.splice(13,0,{...tickets[0],id:21,project_id:2,title:'Ticket from another project',
     status:'draft',flag:'blocked',needs_attention:true});
   let rejectSave = true;
+  const prompts = [];
+  page.on('dialog', prompt => { prompts.push(prompt.type()); void prompt.dismiss(); });
   await page.route('https://**', route=>route.abort());
   await page.route('**/api/**', route=>{
     const request=route.request();
@@ -41,13 +43,13 @@ test('ticket details preserve the board and attention list', async t => {
   });
   await page.goto(server.resolvedUrls.local[0]+'#/board?project=1');
   const dialog=page.getByRole('dialog');
-  const close=dialog.getByRole('button',{name:'Close ticket'});
+  const close=dialog.getByRole('button',{name:'Close'});
   const position=()=>page.evaluate(()=>[scrollY,document.querySelector('.board')?.scrollLeft]);
   await page.getByRole('button',{name:'+ New ticket'}).click();
-  const createForm=page.locator('.ticket-editor');
-  await createForm.getByLabel('Title',{exact:true}).waitFor();
-  assert.equal(await createForm.getByLabel('Priority',{exact:true}).count(),0);
-  await createForm.getByRole('button',{name:'Cancel'}).click();
+  const createDialog=page.getByRole('dialog',{name:'New ticket',exact:true});
+  await createDialog.getByLabel('Title',{exact:true}).waitFor();
+  assert.equal(await createDialog.getByLabel('Priority',{exact:true}).count(),0);
+  await createDialog.getByRole('button',{name:'Cancel',exact:true}).click();
   for(const selector of ['.ticket-card','.action-row']){
     const board=selector==='.ticket-card';
     const view=board?'board':'decisions';
@@ -65,21 +67,14 @@ test('ticket details preserve the board and attention list', async t => {
     await dialog.getByText('Discussion').waitFor();
     assert.equal(await dialog.getByText(/Priority/).count(),0);
     assert.ok(await close.evaluate(el=>el===document.activeElement));
-    assert.ok(await dialog.evaluate(el=>el.scrollHeight>el.clientHeight&&el.scrollWidth===el.clientWidth));
+    assert.ok(await dialog.locator('.dialog-body').evaluate(el=>el.scrollHeight>el.clientHeight&&el.scrollWidth===el.clientWidth));
     await page.keyboard.press('Tab');
     assert.ok(await dialog.evaluate(el=>el.contains(document.activeElement)));
     await dialog.getByText('Edit',{exact:true}).click();
     const field=dialog.getByLabel('Title',{exact:true});
     assert.equal(await dialog.getByLabel('Priority',{exact:true}).count(),0);
-    assert.ok(await field.evaluate(el=>el===document.activeElement));
+    assert.ok(await close.evaluate(el=>el===document.activeElement));
     await field.fill('Changed '+selector);
-    for(const action of [()=>page.keyboard.press('Escape'),()=>close.click(),()=>page.mouse.click(1,1)]){
-      const prompt=page.waitForEvent('dialog');
-      const pending=action();
-      await (await prompt).dismiss();
-      await pending;
-      assert.equal(await field.inputValue(),'Changed '+selector);
-    }
     await dialog.getByText('Save ticket').click();
     if(board){
       await dialog.getByRole('alert').getByText(/Save rejected/).waitFor();
@@ -97,13 +92,7 @@ test('ticket details preserve the board and attention list', async t => {
     assert.deepEqual(await position(),before);
     const comment=dialog.getByPlaceholder(/Add a comment/);
     await comment.fill('pending');
-    const confirmation=page.waitForEvent('dialog');
-    const back=page.goBack();
-    await (await confirmation).dismiss();
-    await back;
-    assert.equal(await comment.inputValue(),'pending');
-    page.once('dialog',prompt=>prompt.accept());
-    await page.keyboard.press('Escape');
+    await page.goBack();
     await dialog.waitFor({state:'detached'});
     await page.goForward();
     await dialog.getByRole('heading',{name:'Changed '+selector}).waitFor();
@@ -111,6 +100,7 @@ test('ticket details preserve the board and attention list', async t => {
     await close.click();
     await dialog.waitFor({state:'detached'});
   }
+  assert.deepEqual(prompts,[]);
 });
 
 test('creating a ticket opens its deep link and shows success while the board refresh is pending', async t => {
@@ -154,7 +144,7 @@ test('creating a ticket opens its deep link and shows success while the board re
 
   const workspace = server.resolvedUrls.local[0];
   const openEditor = () => page.getByRole('button', { name: '+ New ticket', exact: true }).click();
-  const editor = page.locator('.ticket-editor');
+  const editor = page.getByRole('dialog', { name: 'New ticket' });
   const titleField = editor.getByRole('textbox', { name: 'Title', exact: true });
   const save = editor.getByRole('button', { name: 'Create draft' });
   const dialog = page.getByRole('dialog', { name: 'Ticket DF-37' });
@@ -177,7 +167,8 @@ test('creating a ticket opens its deep link and shows success while the board re
     await success.waitFor();
     await heading.waitFor();
     await dialog.getByRole('button', { name: 'Edit', exact: true }).click();
-    assert.equal(await dialog.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), title);
+    const edit = page.getByRole('dialog', { name: 'Edit DF-37' });
+    assert.equal(await edit.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), title);
     assert.equal(attempts, 1);
   } finally {
     releaseCreateResponse();
@@ -187,7 +178,7 @@ test('creating a ticket opens its deep link and shows success while the board re
   await page.reload();
   await heading.waitFor();
   assert.equal(page.url(), workspace + ticketHash);
-  await dialog.getByRole('button', { name: 'Close ticket' }).click();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await page.waitForURL(workspace + boardHash);
   await dialog.waitFor({ state: 'detached' });
 
@@ -198,7 +189,7 @@ test('creating a ticket opens its deep link and shows success while the board re
   await editor.getByRole('alert').getByText('Creation rejected').waitFor();
   assert.equal(await titleField.inputValue(), 'Rejected ticket');
   assert.ok(await save.isEnabled());
-  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.equal(await dialog.count(), 0);
   assert.equal(page.url(), workspace + boardHash);
   assert.equal(attempts, 2);
 });
@@ -284,7 +275,7 @@ test('profile, ticket assignees and attention notifications share the board and 
   await details.getByText('Kara (implement)', { exact: true }).waitFor();
   await details.getByRole('button', { name: 'Retry / resume' }).click();
   await details.locator('.ticket-assignee').getByText('Kara', { exact: true }).waitFor();
-  await details.getByRole('button', { name: 'Close ticket' }).click();
+  await details.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Notifications (0)' }).waitFor();
   await humanCard.waitFor({ state: 'detached' });
   await filter.selectOption({ label: agent.name });

@@ -30,6 +30,7 @@ export function App() {
   const [notice, setNotice] = useState('');
   const [projectDraft, setProjectDraft] = useState<ProjectDraft | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [dismissedProfileSetup, setDismissedProfileSetup] = useState(false);
 
   const runEvents = useRunEvents(selectedRun);
   const { state, setState, loaded, refresh } = useWorkspaceData({
@@ -76,10 +77,12 @@ export function App() {
         {view === 'runs' && <RunsView queue={queue} expandedRun={expandedRun} events={runEvents.events} placeholder={runEvents.placeholder} />}
         {view === 'decisions' && <DecisionsView onOpenTicket={session.showTicket} />}
         {view === 'settings' && <SettingsView tab={tab} session={settingsSession} />}
-        {loaded && (state.profile === null || editingProfile) && <ProfileDialog profile={state.profile}
-          onClose={() => setEditingProfile(false)} onSave={profile => {
-            setState(current => ({ ...current, profile }));
+        {loaded && (editingProfile || (state.profile === null && !dismissedProfileSetup)) && <ProfileDialog profile={state.profile}
+          onClose={() => {
+            setDismissedProfileSetup(true);
             setEditingProfile(false);
+          }} onSave={profile => {
+            setState(current => ({ ...current, profile }));
             void refresh();
           }} />}
       </main>

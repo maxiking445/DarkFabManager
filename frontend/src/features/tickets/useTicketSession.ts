@@ -46,7 +46,7 @@ export function useTicketSession(options: Options) {
   const dirty = !!draft?.id && JSON.stringify(original.current) !== JSON.stringify(draft);
   const hasUnsavedTicket = !!selected && (dirty || !!comment);
   const isNewlyCreated = selected === createdTicketId;
-  const confirmDiscard = () => !saving && (!hasUnsavedTicket || window.confirm('Discard unsaved changes and comments?'));
+  const confirmNavigation = () => !saving && (!hasUnsavedTicket || window.confirm('Discard unsaved changes and comments?'));
 
   const ticketProject = ticket?.project_id ?? (parseRoute(hash).projectId || projectId);
 
@@ -62,12 +62,12 @@ export function useTicketSession(options: Options) {
     setCreatedTicketId(null);
   }
 
-  // Back/forward and typed URLs: ask before discarding unsaved ticket work.
+  // Discard the ticket draft on history navigation once any pending save has finished.
   useEffect(() => {
     const restore = () => {
       const next = readLocation();
       const same = sameDestination(hash, next.hash, defaultProject);
-      if (!same && selected && !navigating.current && !confirmDiscard()) {
+      if (!same && selected && !navigating.current && saving) {
         history.pushState({ ticketOrigin: origin }, '', hash || location.pathname + location.search);
         return;
       }
@@ -80,7 +80,7 @@ export function useTicketSession(options: Options) {
     };
     window.addEventListener('hashchange', restore);
     return () => window.removeEventListener('hashchange', restore);
-  }, [hash, origin, selected, defaultProject, hasUnsavedTicket, saving]);
+  }, [hash, origin, selected, defaultProject, saving]);
 
   useEffect(() => {
     if (!hasUnsavedTicket && !(selected && saving)) return;
@@ -130,8 +130,8 @@ export function useTicketSession(options: Options) {
     openTicket(target.id, target.project_id, event.currentTarget);
   }
 
-  function closeTicket(deleted = false) {
-    if (navigating.current || saving || (!deleted && !confirmDiscard())) return;
+  function closeTicket() {
+    if (navigating.current || saving) return;
     if (origin !== null) {
       navigating.current = true;
       history.back();
@@ -145,7 +145,7 @@ export function useTicketSession(options: Options) {
   /** Click handler for links leaving the dialog (work history): confirms unsaved work first. */
   function followRun(event: MouseEvent<HTMLAnchorElement>) {
     if (!isPlainClick(event)) return;
-    if (navigating.current || !confirmDiscard()) {
+    if (navigating.current || !confirmNavigation()) {
       event.preventDefault();
       return;
     }

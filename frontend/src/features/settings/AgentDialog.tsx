@@ -1,7 +1,7 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { api } from '../../services/client.ts';
 import type { AgentDraft } from '../../services/types.ts';
-import { Alert, Button, CheckboxOption, CloseButton, FormActions, FormGrid, Modal, PanelHead, SelectField, TextField } from '../../components/ui/index.ts';
+import { Button, CheckboxOption, Dialog, FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { AVATAR_CHOICES, PROVIDERS, avatarGlyph } from '../../lib/labels.ts';
 import { modelOptions } from '../../lib/models.ts';
@@ -36,11 +36,9 @@ export function AgentDialog({ draft, setDraft }: Props) {
     }
   };
 
-  return <Modal>
-    <div className="panel-head">
-      <div><h2>{draft.id ? 'Edit agent' : 'New agent'}</h2><p className="muted">A worker is a named profile with its own model and prompt.</p></div>
-      <CloseButton disabled={saving} onClick={() => setDraft(null)} />
-    </div>
+  return <Dialog title={draft.id ? 'Edit agent' : 'New agent'} description="A worker is a named profile with its own model and prompt."
+    onDismiss={() => { if (!saving) setDraft(null); }} error={error}
+    actions={<Button variant="primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save agent'}</Button>}>
     <TextField label="Name" value={draft.name} onChange={name => update({ name })} />
     <FormGrid>
       <RoleSelector catalog={state.roleCatalog || []} selected={draft.roles} onChange={roles => update({ roles })} />
@@ -83,10 +81,5 @@ export function AgentDialog({ draft, setDraft }: Props) {
       </SelectField>
     </FormGrid>
     <CheckboxOption checked={draft.enabled !== false} onChange={enabled => update({ enabled })}>Agent enabled</CheckboxOption>
-    {error && <Alert kind="error">{error}</Alert>}
-    <FormActions>
-      <Button disabled={saving} onClick={() => setDraft(null)}>Cancel</Button>
-      <Button variant="primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save agent'}</Button>
-    </FormActions>
-  </Modal>;
+  </Dialog>;
 }

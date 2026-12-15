@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { AgentProfile, TicketDraft, TicketType } from '../../services/types.ts';
-import { Alert, Button, CloseButton, FormActions, Modal, SelectField, TextField } from '../../components/ui/index.ts';
+import { Button, Dialog, SelectField, TextField } from '../../components/ui/index.ts';
 import { assignableAgents } from '../../lib/agents.ts';
 
 type Props = {
@@ -18,11 +18,9 @@ const WORKER_ROLES = ['clarify', 'implement', 'test'];
 export function TicketEditorDialog({ draft, setDraft, agents, saving, error, onSave }: Props) {
   const update = (patch: Partial<TicketDraft>) => setDraft({ ...draft, ...patch });
   const reviewers = draft.review_agents || [];
-  return <Modal className="form ticket-editor">
-    <div className="panel-head">
-      <div><h2>{draft.id ? 'Edit ticket' : 'New ticket'}</h2><p className="muted">Define the work in the main area and the worker chain on the right.</p></div>
-      <CloseButton disabled={saving} onClick={() => setDraft(null)} />
-    </div>
+  return <Dialog title={draft.id ? 'Edit ticket' : 'New ticket'} description="Define the work in the main area and the worker chain on the right."
+    onDismiss={() => { if (!saving) setDraft(null); }} error={error} wide bodyClassName="form ticket-editor"
+    actions={<Button disabled={saving} variant="primary" onClick={onSave}>{draft.id ? 'Save ticket' : 'Create draft'}</Button>}>
     <div className="ticket-layout">
       <div>
         <TextField label="Title" value={draft.title} onChange={title => update({ title })} />
@@ -52,10 +50,5 @@ export function TicketEditorDialog({ draft, setDraft, agents, saving, error, onS
         </label>
       </aside>
     </div>
-    {error && <Alert kind="error">{error}</Alert>}
-    <FormActions>
-      <Button disabled={saving} onClick={() => setDraft(null)}>Cancel</Button>
-      <Button disabled={saving} variant="primary" onClick={onSave}>{draft.id ? 'Save ticket' : 'Create draft'}</Button>
-    </FormActions>
-  </Modal>;
+  </Dialog>;
 }
