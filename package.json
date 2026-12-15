@@ -9,6 +9,7 @@
     "frontend"
   ],
   "scripts": {
+    "test:theme": "node --test tests/theme.test.mjs",
     "dev": "concurrently -k \"tsx watch backend/src/index.ts\" \"npm run dev -w frontend\"",
     "build": "npm run contract:check && npm run build -w backend && npm run build -w frontend",
     "start": "tsx backend/src/index.ts",

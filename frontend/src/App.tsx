@@ -57,7 +57,7 @@ export function App() {
       <Sidebar view={view} projectId={projectId} settingsTab={tab} />
       <main>
         <Header view={view} projects={state.projects} projectId={projectId}
-          onSelectProject={id => goTo('board', 0, id)} onRefresh={() => void refresh()} />
+          onSelectProject={id => goTo('board', 0, id)} />
         {loaded && requested > 0 && !selected && requested !== projectId && <Alert kind="warning">Project unavailable. Showing the default workspace.</Alert>}
         {invalid && <Alert kind="warning">Unknown link. Showing the board.</Alert>}
         <Notices pinned={view === 'settings'} error={error} notice={notice} onDismissError={() => setError('')} onDismissNotice={() => setNotice('')} />
