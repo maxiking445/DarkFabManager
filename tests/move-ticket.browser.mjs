@@ -70,11 +70,8 @@ test('the board confirms single-ticket moves and treats every dismissal as a can
     assert.deepEqual(ticket.comments.map(comment => comment.body), comments);
   }
   async function dispatchDrop(status) {
-    const dataTransfer = await page.evaluateHandle(id => {
-      const data = new DataTransfer();
-      data.setData('ticket-id', String(id));
-      return data;
-    }, id);
+    const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+    await card.dispatchEvent('dragstart', { dataTransfer });
     await column(status).dispatchEvent('drop', { dataTransfer });
     await dataTransfer.dispose();
   }

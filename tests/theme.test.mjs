@@ -126,11 +126,21 @@ test('theme follows the system until a keyboard choice and survives automatic up
       });
       assertContrast(...badgeColors, 4.5, `${theme} board status at ${width}px`);
 
-      const dataTransfer = await page.evaluateHandle(() => {
-        const data = new DataTransfer();
-        data.setData('ticket-id', '1');
-        return data;
+      await page.getByRole('checkbox', { name: /Theme test ticket/ }).focus();
+      await page.keyboard.press('Space');
+      await page.getByRole('button', { name: 'Move selected to…' }).click();
+      const moveMenu = page.getByRole('dialog', { name: 'Move selected to' });
+      const menuColors = await moveMenu.evaluate(el => {
+        const style = getComputedStyle(el);
+        return [style.color, style.backgroundColor];
       });
+      assertContrast(...menuColors, 4.5, `${theme} board move menu at ${width}px`);
+      await page.keyboard.press('Escape');
+      await moveMenu.waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Clear selection' }).click();
+
+      const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+      await card.dispatchEvent('dragstart', { dataTransfer });
       await page.locator('.column').filter({
         has: page.getByText('Ready Check', { exact: true }),
       }).dispatchEvent('drop', { dataTransfer });
@@ -156,7 +166,13 @@ test('theme follows the system until a keyboard choice and survives automatic up
       await dialog.waitFor({ state: 'hidden' });
 
       await card.click();
-      await page.getByRole('heading', { name: 'Theme test ticket' }).waitFor();
+      const details = page.getByRole('dialog', { name: 'Ticket DF-1' });
+      const title = details.getByRole('heading', { name: 'Theme test ticket' });
+      await title.waitFor();
+      const titleColor = await title.evaluate(el => getComputedStyle(el).color);
+      const detailsBackground = await details.evaluate(el => getComputedStyle(el).backgroundColor);
+      assertContrast(titleColor, detailsBackground, 4.5, `${theme} ticket details at ${width}px`);
+      await details.getByRole('button', { name: 'Close ticket' }).click();
       await page.getByRole('link', { name: 'Runs', exact: true }).click();
       await page.getByRole('heading', { name: 'Runs', exact: true }).waitFor();
       await page.getByRole('link', { name: 'Needs attention', exact: true }).click();

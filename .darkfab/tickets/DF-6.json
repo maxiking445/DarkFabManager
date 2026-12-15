@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 6,
+  "project_id": 1,
+  "title": "Open ticket details in a dialog instead of a new page",
+  "description": "Opening a ticket currently replaces the current view with a separate ticket page.",
+  "acceptance": "1. Clicking a ticket in the board or list opens a dialog without replacing the current page. 2. Existing ticket actions and details remain available in the dialog. 3. Close, Escape and backdrop interaction behave consistently; unsaved edits are protected. 4. Focus moves into the dialog and returns to the triggering ticket on close. 5. The dialog remains usable on narrow screens and long ticket content scrolls within it.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Selecting a ticket opens its existing details and editing controls in a dialog over the current view. Closing the dialog returns to the same board or list position, filters and scroll state.",
+  "unacceptable_behavior": "Navigating to a separate ticket page, losing the underlying view state, an inaccessible dialog, or accidental loss of unsaved edits.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
