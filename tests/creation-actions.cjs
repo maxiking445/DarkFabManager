@@ -36,7 +36,10 @@ async function openPage(t, viewport) {
     if (hostname !== 'localhost' || pathname === '/api/events') return route.abort();
     if (pathname === '/api/state') return route.fulfill({ json: state });
     if (pathname === '/api/tickets/9') return route.fulfill({ json: ticket });
-    if (pathname === '/api/mcp/status') return route.fulfill({ json: { internal: {}, docker: false } });
+    if (pathname === '/api/mcp/status') return route.fulfill({ json: {
+      internal: { codex: { configured: false, message: '' }, claude: { configured: false, message: '' } },
+      docker: false,
+    } });
     if (pathname.startsWith('/api/')) return route.fulfill({ json: {} });
     return route.fulfill({ path: path.join('frontend/dist', pathname === '/' ? 'index.html' : pathname) });
   });
@@ -72,7 +75,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 568 
 
       await page.keyboard.press('Enter');
       await heading.waitFor();
-      const close = page.locator('.modal .icon');
+      const close = page.getByRole('button', { name: 'Close', exact: true });
       await close.click();
       await heading.waitFor({ state: 'hidden' });
 

@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { api } from '../../services/client.ts';
 import type { JobDraft } from '../../services/types.ts';
-import { Button, CheckboxOption, CloseButton, FormActions, FormGrid, Panel, PanelHead, SelectField, TextField } from '../../components/ui/index.ts';
+import { Button, CheckboxOption, Dialog, FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 
 type Props = {
@@ -24,8 +24,8 @@ export function JobForm({ draft, setDraft }: Props) {
     setState(await api.state());
   }, 'Schedule saved');
 
-  return <Panel className="form">
-    <PanelHead title={draft.id ? 'Edit job' : 'New scheduled job'} action={<CloseButton onClick={() => setDraft(null)} />} />
+  return <Dialog title={draft.id ? 'Edit job' : 'New scheduled job'} onDismiss={() => setDraft(null)} bodyClassName="form"
+    actions={<Button variant="primary" onClick={save}>Save job</Button>}>
     <TextField label="Title" value={draft.title} onChange={title => update({ title })} />
     <TextField multiline label="Instructions" value={draft.instructions} onChange={instructions => update({ instructions })} />
     <FormGrid>
@@ -48,9 +48,5 @@ export function JobForm({ draft, setDraft }: Props) {
       <TextField label="Timezone" value={draft.timezone} onChange={timezone => update({ timezone })} />
     </FormGrid>
     <CheckboxOption checked={!!draft.enabled} onChange={enabled => update({ enabled: enabled ? 1 : 0 })}>Enabled</CheckboxOption>
-    <FormActions>
-      <Button onClick={() => setDraft(null)}>Cancel</Button>
-      <Button variant="primary" onClick={save}>Save job</Button>
-    </FormActions>
-  </Panel>;
+  </Dialog>;
 }

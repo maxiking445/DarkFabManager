@@ -1,7 +1,7 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { api } from '../../services/client.ts';
 import type { GithubRepo, Inspection, ModelChoice, ProjectDefinition, ProjectDraft } from '../../services/types.ts';
-import { Button, CheckboxOption, CloseButton, FormActions, FormGrid, Panel, PanelHead, SelectField, TextField } from '../../components/ui/index.ts';
+import { Button, CheckboxOption, Dialog, FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { MODEL_ROLES, ROLE_LABELS } from '../../lib/labels.ts';
 import { modelOptions } from '../../lib/models.ts';
@@ -40,9 +40,9 @@ export function ProjectForm({ draft, setDraft, onSave }: Props) {
     update({ github_repo: nameWithOwner, ...(repo ? { name: draft.name || repo.name || '', repo_path: repo.localPath || '' } : {}) });
   };
 
-  return <Panel className="form">
-    <PanelHead title={draft.id ? 'Edit project' : 'New project'} description="The quick start needs only a name and a repository."
-      action={<CloseButton onClick={() => setDraft(null)} />} />
+  return <Dialog title={draft.id ? 'Edit project' : 'New project'} description="The quick start needs only a name and a repository."
+    onDismiss={() => setDraft(null)} wide bodyClassName="form"
+    actions={<Button variant="primary" onClick={onSave}>Save project</Button>}>
     <FormGrid>
       <label className="field"><span>Project name</span>
         <input value={draft.name} onChange={e => update({ name: e.target.value })} placeholder="My project" />
@@ -106,9 +106,5 @@ export function ProjectForm({ draft, setDraft, onSave }: Props) {
       <TextField multiline label="Additional instructions" value={definition.notes} onChange={notes => updateDefinition({ notes })} />
     </details>
     <div className="summary"><strong>Ready to create</strong><p>{draft.name || 'Unnamed project'} · {draft.github_repo || 'Local only'}</p></div>
-    <FormActions>
-      <Button onClick={() => setDraft(null)}>Cancel</Button>
-      <Button variant="primary" onClick={onSave}>Save project</Button>
-    </FormActions>
-  </Panel>;
+  </Dialog>;
 }

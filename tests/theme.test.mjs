@@ -154,10 +154,10 @@ test('theme follows the system until a keyboard choice and survives automatic up
       const destinationColor = await destination.evaluate(el => getComputedStyle(el).color);
       assertContrast(destinationColor, dialogBackground, 4.5, `${theme} move dialog at ${width}px`);
 
-      await page.keyboard.press('Tab');
-      const cancel = dialog.getByRole('button', { name: 'Cancel' });
-      assert.ok(await cancel.evaluate(el => el === document.activeElement));
-      const outline = await cancel.evaluate(el => {
+      await dialog.getByRole('textbox', { name: 'Comment (optional)' }).press('Shift+Tab');
+      const close = dialog.getByRole('button', { name: 'Close', exact: true });
+      assert.ok(await close.evaluate(el => el === document.activeElement));
+      const outline = await close.evaluate(el => {
         const style = getComputedStyle(el);
         return { color: style.outlineColor, style: style.outlineStyle };
       });
@@ -173,7 +173,7 @@ test('theme follows the system until a keyboard choice and survives automatic up
       const titleColor = await title.evaluate(el => getComputedStyle(el).color);
       const detailsBackground = await details.evaluate(el => getComputedStyle(el).backgroundColor);
       assertContrast(titleColor, detailsBackground, 4.5, `${theme} ticket details at ${width}px`);
-      await details.getByRole('button', { name: 'Close ticket' }).click();
+      await details.getByRole('button', { name: 'Close', exact: true }).click();
       await page.getByRole('link', { name: /Runs$/ }).click();
       await page.getByRole('heading', { name: 'Runs', exact: true }).waitFor();
       await page.getByRole('link', { name: /Needs attention$/ }).click();

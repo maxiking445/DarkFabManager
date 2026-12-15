@@ -41,16 +41,16 @@ test('profile setup, live avatars, Board filters and ticket notifications work t
   await setup.getByLabel('Name', { exact: true }).fill('Taylor Chen');
   await setup.getByRole('button', { name: 'Save profile' }).click();
   const profileButton = page.getByRole('button', { name: 'Profile menu' });
-  await profileButton.waitFor();
+  await profileButton.getByText('TC', { exact: true }).waitFor();
   assert.equal(await profileButton.textContent(), 'TC');
   await page.reload();
-  await profileButton.waitFor();
+  await profileButton.getByText('TC', { exact: true }).waitFor();
   assert.equal(await setup.count(), 0);
 
   const second = await context.newPage();
   await second.route('https://**', route => route.abort());
   await second.goto(root);
-  await second.getByRole('button', { name: 'Profile menu' }).waitFor();
+  await second.getByRole('button', { name: 'Profile menu' }).getByText('TC', { exact: true }).waitFor();
 
   await profileButton.click();
   await page.getByRole('button', { name: 'Edit profile' }).click();
@@ -82,7 +82,7 @@ test('profile setup, live avatars, Board filters and ticket notifications work t
   await ticket.getByText('Named agent (clarify)', { exact: true }).waitFor();
   await ticket.getByRole('button', { name: 'Approve for Ready Check' }).click();
   await ticket.locator('.ticket-assignee').getByText('Lee "Apollo" Adama', { exact: true }).waitFor();
-  await ticket.getByRole('button', { name: 'Close ticket' }).click();
+  await ticket.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Notifications (0)' }).waitFor();
   assert.equal(await cards.count(), 0);
 
@@ -95,7 +95,7 @@ test('profile setup, live avatars, Board filters and ticket notifications work t
   await open.getByText(/Assignee changed from Unassigned to Kara/).waitFor();
   await second.locator('.ticket-card').filter({ hasText: 'Open task' })
     .getByRole('img', { name: 'Kara "Starbuck" Thrace · Implement' }).waitFor();
-  await open.getByRole('button', { name: 'Close ticket' }).click();
+  await open.getByRole('button', { name: 'Close', exact: true }).click();
   await filter.selectOption({ label: 'Kara "Starbuck" Thrace' });
   assert.equal(await cards.count(), 2);
   assert.equal(await cards.getByRole('img', { name: 'Kara "Starbuck" Thrace · Implement' }).count(), 2);

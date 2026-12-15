@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { api } from '../../services/client.ts';
 import type { RoleDraft } from '../../services/types.ts';
-import { Button, CloseButton, FormActions, FormGrid, Modal, SelectField, TextField } from '../../components/ui/index.ts';
+import { Button, Dialog, FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 
 type Props = {
@@ -23,8 +23,11 @@ export function RoleDialog({ draft, setDraft }: Props) {
     }
   }, 'Role saved');
 
-  return <Modal>
-    <div className="panel-head"><h2>{title}</h2><CloseButton onClick={() => setDraft(null)} /></div>
+  return <Dialog title={title} onDismiss={() => setDraft(null)}
+    actions={<>
+      <Button onClick={() => act(() => api.resetRolePrompt(draft.role, draft.scope), 'Defaults restored')}>Restore default</Button>
+      <Button variant="primary" onClick={() => { void save(); setDraft(null); }}>Save role</Button>
+    </>}>
     {draft.newRole && <FormGrid>
       <TextField label="Role name" value={draft.name} onChange={name => update({ name })} />
       <TextField label="Role key" value={draft.role} onChange={value => update({ role: value.toLowerCase().replace(/[^a-z0-9_-]+/g, '-') })} />
@@ -38,9 +41,5 @@ export function RoleDialog({ draft, setDraft }: Props) {
     <label className="field"><span>Role prompt</span>
       <textarea value={draft.instructions} onChange={e => update({ instructions: e.target.value })} />
     </label>
-    <FormActions>
-      <Button onClick={() => act(() => api.resetRolePrompt(draft.role, draft.scope), 'Defaults restored')}>Restore default</Button>
-      <Button variant="primary" onClick={() => { void save(); setDraft(null); }}>Save role</Button>
-    </FormActions>
-  </Modal>;
+  </Dialog>;
 }

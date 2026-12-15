@@ -33,7 +33,7 @@ export function SettingsView({ tab, session }: Props) {
     <Tabs active={tab} tabs={settingsTabs.map(id => ({ id, label: TAB_LABELS[id], href: routeHash('settings', projectId, id) }))} />
     {tab === 'providers' && <ProvidersTab session={session} />}
     {(tab === 'agents' || tab === 'roles') && <div className="creation-actions">
-      <Button type="button" variant="primary" disabled={!!agentDraft || !!roleDraft}
+      <Button type="button" variant="primary"
         aria-label={tab === 'agents' ? 'Create agent' : 'Create role'}
         onClick={() => tab === 'agents'
           ? setAgentDraft(emptyAgent())

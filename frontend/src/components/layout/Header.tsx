@@ -50,15 +50,15 @@ export function Header({ view, projects, projectId, onSelectProject, profile, at
           </a>
         ) : <p className="muted">No tickets need your attention.</p>}
       </div>
-      {profile && <>
-        <button type="button" className="header-icon profile-trigger" popoverTarget="profile-menu" aria-label="Profile menu" title={profile.name}>
-          <Avatar name={profile.name} image={profile.avatar} />
-        </button>
-        <div id="profile-menu" className="panel header-menu" popover="auto" ref={profileMenu}>
-          <strong>{profile.name}</strong>
-          <Button onClick={() => { profileMenu.current?.hidePopover(); onEditProfile(); }}>Edit profile</Button>
-        </div>
-      </>}
+      <button type="button" className="header-icon profile-trigger" popoverTarget="profile-menu" aria-label="Profile menu" title={profile?.name}>
+        <Avatar name={profile?.name ?? ''} image={profile?.avatar} />
+      </button>
+      <div id="profile-menu" className="panel header-menu" popover="auto" ref={profileMenu}>
+        {profile && <strong>{profile.name}</strong>}
+        <Button onClick={() => { profileMenu.current?.hidePopover(); onEditProfile(); }}>
+          {profile ? 'Edit profile' : 'Set up your profile'}
+        </Button>
+      </div>
     </div>
   </header>;
 }

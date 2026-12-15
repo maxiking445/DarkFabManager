@@ -45,7 +45,7 @@ test('agent saves report results and mark unassigned profiles as broken', async 
   await page.getByText('Settings', { exact: true }).click();
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
   await page.getByRole('button', { name: 'Create agent', exact: true }).click();
-  const modal = page.locator('.modal');
+  const modal = page.getByRole('dialog');
   const name = modal.getByRole('textbox', { name: 'Name', exact: true });
   const save = modal.getByRole('button', { name: 'Save agent', exact: true });
   await save.click();

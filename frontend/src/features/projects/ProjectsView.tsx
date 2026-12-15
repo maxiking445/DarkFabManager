@@ -25,7 +25,7 @@ export function ProjectsView({ draft, setDraft }: Props) {
   return <Page>
     <PageTitle eyebrow="WORKSPACE SETUP" title="Projects" description="Start with a repository, then add detail only when you need it."
       actions={<Button variant="primary" onClick={() => setDraft(emptyProject())}>+ New project</Button>} />
-    {!draft && <div className="list">{state.projects.map(project =>
+    <div className="list">{state.projects.map(project =>
       <div className="list-row" key={project.id}>
         <div><strong>{project.name}</strong><small>{project.repo_path} · {project.github_repo || 'Local project'}</small></div>
         <div className="button-group">
@@ -35,7 +35,7 @@ export function ProjectsView({ draft, setDraft }: Props) {
           <Button onClick={() => setDraft(structuredClone(project))}>Edit</Button>
         </div>
       </div>)}
-    </div>}
+    </div>
     {draft && <ProjectForm draft={draft} setDraft={setDraft} onSave={save} />}
   </Page>;
 }

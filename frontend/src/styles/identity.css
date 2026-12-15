@@ -50,13 +50,10 @@
 #profile-menu strong { display: block; margin-bottom: 12px; overflow-wrap: anywhere; }
 .header-menu a { display: grid; gap: 5px; padding: 12px 0; border-top: 1px solid var(--line); }
 .header-menu small, .assignment-activity small { display: block; color: var(--muted); }
-.profile-dialog { width: min(420px, calc(100vw - 32px)); color: var(--text); }
-.profile-dialog::backdrop { background: #05060acc; }
 .profile-picture, .assignee-identity, .comment-author { display: flex; align-items: center; gap: 8px; }
 .profile-picture .person-avatar { width: 52px; height: 52px; font-size: 18px; }
 .profile-picture .field { min-width: 0; }
 .profile-picture input { width: 100%; }
-.profile-actions { justify-content: flex-end; margin-top: 16px; }
 .ticket-assignee {
   display: flex;
   flex-wrap: wrap;

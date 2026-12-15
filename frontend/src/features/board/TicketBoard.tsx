@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { manualMoveError, ticketColumns, type BulkMoveResult } from '@darkfab/contract/ticket-status';
+import { Dialog } from '../../components/ui/Dialog.tsx';
 import { MoveTicketDialog } from './MoveTicketDialog.tsx';
 import { routeHash } from '../../lib/navigation.ts';
 
 type BoardTicket = { id: number; project_id: number; status: string; title: string };
 type Move = { ids: number[]; selected: boolean };
 type PendingMove = Move & { status: string; destination: string };
-type StatusMenu = Move & { source: HTMLElement; x: number; y: number };
+type StatusMenu = Move & { source: HTMLElement };
 
 type Props<T extends BoardTicket> = {
   tickets: T[];
@@ -28,7 +29,6 @@ export function TicketBoard<T extends BoardTicket>({ tickets, onOpenTicket, rend
   const [target, setTarget] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingMove | null>(null);
   const [menu, setMenu] = useState<StatusMenu | null>(null);
-  const popover = useRef<HTMLDivElement>(null);
   const selectionStatus = useRef<HTMLSpanElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -38,13 +38,6 @@ export function TicketBoard<T extends BoardTicket>({ tickets, onOpenTicket, rend
   const selectedIds = new Set(selected);
   const draggedIds = new Set(drag?.ids);
   const dragCount = drag ? drag.ids.length - countAtDestination(drag, target) : 0;
-
-  useLayoutEffect(() => {
-    if (!menu || !popover.current) return;
-    menu.source.focus({ preventScroll: true });
-    popover.current.showPopover();
-    popover.current.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-  }, [menu]);
 
   function moveFor(id: number): Move {
     return selectedIds.has(id) ? { ids: selected, selected: true } : { ids: [id], selected: false };
@@ -135,9 +128,7 @@ export function TicketBoard<T extends BoardTicket>({ tickets, onOpenTicket, rend
         disabled={!selected.length || busy}
         aria-haspopup="dialog"
         onClick={event => {
-          const source = event.currentTarget;
-          const bounds = source.getBoundingClientRect();
-          setMenu({ ids: selected, selected: true, source, x: bounds.left, y: bounds.bottom + 4 });
+          setMenu({ ids: selected, selected: true, source: event.currentTarget });
         }}
       >Move selected to…</button>
       <button type="button" className="ghost" disabled={!selected.length || busy} onClick={() => setSelected([])}>
@@ -189,13 +180,7 @@ export function TicketBoard<T extends BoardTicket>({ tickets, onOpenTicket, rend
                   if (busy) return;
                   event.preventDefault();
                   const source = event.currentTarget.querySelector('a')!;
-                  const bounds = source.getBoundingClientRect();
-                  setMenu({
-                    ...moveFor(ticket.id),
-                    source,
-                    x: event.clientX || bounds.left,
-                    y: event.clientY || bounds.top,
-                  });
+                  setMenu({ ...moveFor(ticket.id), source });
                 }}
               >
                 <a
@@ -224,31 +209,25 @@ export function TicketBoard<T extends BoardTicket>({ tickets, onOpenTicket, rend
       })}
     </div>
 
-    {menu && <div
-      ref={popover}
-      popover="auto"
-      role="dialog"
-      aria-label={menu.selected ? 'Move selected to' : `Move DF-${menu.ids[0]} to`}
-      className="board-move-menu"
-      style={{ '--menu-x': `${menu.x}px`, '--menu-y': `${menu.y}px` } as CSSProperties}
-      onToggle={event => {
-        if (event.newState === 'closed') setMenu(null);
-      }}
+    {menu && <Dialog
+      title={menu.selected ? 'Move selected to' : `Move DF-${menu.ids[0]} to`}
+      description={menu.selected ? `Choose a status for ${ticketCount(menu.ids.length)}.` : undefined}
+      onDismiss={() => setMenu(null)}
+      restoreFocus={() => menu.source}
+      bodyClassName="board-move-options"
+      error=""
     >
-      <strong>{menu.selected ? `Move ${ticketCount(menu.ids.length)} to` : `Move DF-${menu.ids[0]} to`}</strong>
       {ticketColumns.map(([status, title]) => <button
         type="button"
         key={status}
         disabled={!!manualMoveError(status) || inDestination(menu, status)}
         onClick={() => {
-          popover.current?.hidePopover();
-          menu.source.focus({ preventScroll: true });
           setMenu(null);
           requestMove(menu, status, title);
         }}
       >{title}</button>)}
       <small>{manualMoveError('done')}</small>
-    </div>}
+    </Dialog>}
 
     {pending && <MoveTicketDialog
       ticketIds={pending.ids}

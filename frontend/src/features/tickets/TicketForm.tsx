@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { AgentProfile, CheckConfig, TicketDraft, TicketType } from '../../services/types.ts';
-import { Button, FormActions, FormGrid, PanelHead, SelectField, TextField } from '../../components/ui/index.ts';
+import { FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
 import { assignableAgents } from '../../lib/agents.ts';
 import { MODEL_ROLES, ROLES } from '../../lib/labels.ts';
 import { ProviderOptions } from '../shared/ProviderOptions.tsx';
@@ -10,15 +10,12 @@ type Props = {
   setDraft: Dispatch<SetStateAction<TicketDraft | null>>;
   agents: AgentProfile[];
   saving: boolean;
-  /** True when an existing ticket was changed. */
-  dirty: boolean;
-  onSave: () => void;
 };
 
 const splitList = (value: string) => value.split(',').map(x => x.trim()).filter(Boolean);
 
 /** Full ticket editor shown inside the ticket dialog. */
-export function TicketForm({ draft, setDraft, agents, saving, dirty, onSave }: Props) {
+export function TicketForm({ draft, setDraft, agents, saving }: Props) {
   const update = (patch: Partial<TicketDraft>) => setDraft({ ...draft, ...patch });
   const http = draft.check_config?.http?.[0];
   const updateHttp = (patch: Partial<NonNullable<CheckConfig['http']>[number]>) =>
@@ -26,8 +23,7 @@ export function TicketForm({ draft, setDraft, agents, saving, dirty, onSave }: P
   const updateModel = (role: string, patch: { provider?: string; model?: string }) =>
     update({ role_models: { ...draft.role_models, [role]: { provider: draft.role_models?.[role]?.provider || 'codex', ...patch, model: patch.model ?? (draft.role_models?.[role]?.model || '') } } });
 
-  return <fieldset disabled={saving} className="panel form">
-    <PanelHead heading="h1" title={draft.id ? `Edit DF-${draft.id}` : 'New ticket'} />
+  return <fieldset disabled={saving} className="form">
     <TextField label="Title" value={draft.title} onChange={title => update({ title })} />
     <SelectField label="Type" value={draft.ticket_type} onChange={e => update({ ticket_type: e.target.value as TicketType })}>
       <option value="feature">Feature</option>
@@ -70,9 +66,5 @@ export function TicketForm({ draft, setDraft, agents, saving, dirty, onSave }: P
           onChange={e => updateModel(role, { model: e.target.value })} />
       </div>)}
     </FormGrid>
-    <FormActions>
-      <Button onClick={() => { if (!dirty || window.confirm('Discard unsaved edits?')) setDraft(null); }}>Cancel</Button>
-      <Button variant="primary" onClick={onSave}>Save ticket</Button>
-    </FormActions>
   </fieldset>;
 }

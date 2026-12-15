@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { Avatar } from '../../components/ui/Avatar.tsx';
-import { Button } from '../../components/ui/index.ts';
+import { Button, Dialog } from '../../components/ui/index.ts';
 import { api } from '../../services/client.ts';
 import type { UserProfile } from '../../services/types.ts';
 
@@ -30,34 +30,28 @@ export function ProfileDialog({ profile, onSave, onClose }: {
   const [avatar, setAvatar] = useState(profile?.avatar ?? '');
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const formId = useId();
 
-  useLayoutEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
-
-  async function save(event: FormEvent) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!name.trim() || working) return;
+    const form = event.currentTarget;
     setWorking(true);
     setError('');
     try {
       onSave(await api.saveProfile({ name: name.trim(), avatar }));
+      if (form.isConnected) onClose();
     } catch (error) {
       setError(String(error));
       setWorking(false);
     }
   }
 
-  return <dialog ref={dialog} className="panel profile-dialog" aria-labelledby="profile-title" onCancel={event => {
-    event.preventDefault();
-    if (profile && !working) onClose();
-  }}>
-    <h2 id="profile-title">{profile ? 'Edit profile' : 'Set up your profile'}</h2>
-    <form onSubmit={save}>
-      <label className="field"><span>Name</span><input autoFocus required maxLength={80} value={name} onChange={event => setName(event.target.value)} /></label>
+  return <Dialog title={profile ? 'Edit profile' : 'Set up your profile'} onDismiss={onClose} error={error}
+    restoreFocus={() => document.querySelector<HTMLElement>('[popovertarget="profile-menu"]')}
+    actions={<Button type="submit" form={formId} variant="primary" disabled={!name.trim() || working}>Save profile</Button>}>
+    <form id={formId} onSubmit={save}>
+      <label className="field"><span>Name</span><input required maxLength={80} value={name} onChange={event => setName(event.target.value)} /></label>
       <div className="profile-picture">
         <Avatar name={name} image={avatar} />
         <label className="field"><span>Profile picture (optional)</span>
@@ -78,11 +72,6 @@ export function ProfileDialog({ profile, onSave, onClose }: {
         </label>
       </div>
       {avatar && <Button type="button" disabled={working} onClick={() => setAvatar('')}>Remove picture</Button>}
-      {error && <div className="alert error" role="alert">{error}</div>}
-      <div className="button-group profile-actions">
-        {profile && <Button type="button" disabled={working} onClick={onClose}>Cancel</Button>}
-        <Button type="submit" variant="primary" disabled={!name.trim() || working}>Save profile</Button>
-      </div>
     </form>
-  </dialog>;
+  </Dialog>;
 }
