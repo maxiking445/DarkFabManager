@@ -65,3 +65,12 @@ test('longer fences, indented code and shortcut reference links stay untouched',
   assert.deepEqual(refs('Not defined [DF-10] and DF-10'), ['DF-10', 'DF-10']);
   assert.equal(joined('````\n```\nDF-10\n```\n````\n    DF-10\n[DF-10]\n[DF-10]: x'), '````\n```\nDF-10\n```\n````\n    DF-10\n[DF-10]\n[DF-10]: x');
 });
+
+test('fences inside blockquotes and lists and nested-bracket links stay untouched', () => {
+  for (const text of ['> ~~~\n> DF-10\n> ~~~', '- ~~~\n  DF-10\n  ~~~', '1. ```\n   DF-10\n   ```', '> - ~~~\n>   DF-10\n>   ~~~', '[see [DF-10]](https://example.com)', '![a [DF-10]](x.png)']) {
+    assert.deepEqual(refs(text), [], text);
+    assert.equal(joined(text), text);
+  }
+  assert.deepEqual(refs('> ~~~\n> x\n> ~~~\n> DF-10'), ['DF-10']);
+  assert.deepEqual(refs('[a](u) DF-10'), ['DF-10']);
+});

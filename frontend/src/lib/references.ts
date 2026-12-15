@@ -9,9 +9,12 @@ export type Resolver = (key: string, id: number) => ResolvedReference | undefine
 // inline code, link reference definitions, Markdown links and images, autolinks and bare URLs.
 // A bare "[label]" only counts as a shortcut reference link when that label has a definition.
 const PATTERN = new RegExp([
-  '((?:^|\\n)[ ]{0,3}\\[[^\\]\\n]+\\]:[^\\n]*|```[\\s\\S]*?(?:```|$)|`+[^`\\n]*`+|!?\\[[^\\]\\n]*\\](?:\\([^)\\n]*\\)|\\[[^\\]\\n]*\\])|!?\\[[^\\]\\n]+\\]|<[A-Za-z][A-Za-z0-9+.-]*:[^>\\s]*>|(?:https?:\\/\\/|www\\.)\\S+)',
+  '((?:^|\\n)[ ]{0,3}\\[[^\\]\\n]+\\]:[^\\n]*|```[\\s\\S]*?(?:```|$)|`+[^`\\n]*`+|!?\\[(?:[^\\[\\]\\n]|\\[[^\\[\\]\\n]*\\])*\\](?:\\([^)\\n]*\\)|\\[[^\\]\\n]*\\])|!?\\[[^\\]\\n]+\\]|<[A-Za-z][A-Za-z0-9+.-]*:[^>\\s]*>|(?:https?:\\/\\/|www\\.)\\S+)',
   '(?<![A-Za-z0-9_\\-/.#@])([A-Za-z]{2,5})-([1-9]\\d{0,14})(?![A-Za-z0-9_]|-\\d|\\.\\d)'
 ].join('|'), 'g');
+
+// Optional blockquote markers, indentation and list markers that may precede a fence.
+const CONTAINER = '(?:[ \\t]*>)*[ \\t]*(?:(?:[-*+]|\\d+[.)])[ \\t]+)*';
 
 const normalizeLabel = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -28,10 +31,10 @@ function splitCodeBlocks(text: string): { text: string; code: boolean }[] {
     let code = false;
     if (fence) {
       code = true;
-      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+      const close = new RegExp('^' + CONTAINER + '(`{3,}|~{3,})[ \\t]*$').exec(line);
       if (close && close[1][0] === fence.char && close[1].length >= fence.length) fence = undefined;
     } else {
-      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      const open = new RegExp('^' + CONTAINER + '(`{3,}|~{3,})(.*)$').exec(line);
       if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
         fence = { char: open[1][0], length: open[1].length };
         code = true;
