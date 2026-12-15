@@ -56,39 +56,4 @@ test('repeated Play clicks keep targeting the same job across success and reject
   assert.deepEqual(rows('SELECT job_id FROM runs').map(row => row.job_id), [1]);
   await page.getByText('Runs', { exact: true }).click();
   await page.getByText(/Manual · Example0/).waitFor();
-
-  await page.getByText('Settings', { exact: true }).click();
-  const actionPositions = [];
-  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) {
-    await page.setViewportSize(viewport);
-    const agentAction = page.getByRole('button', { name: 'Create agent' });
-    await page.getByRole('button', { name: 'Agents', exact: true }).click();
-    await agentAction.waitFor();
-    await page.locator('main').evaluate(el => { el.scrollTop = el.scrollHeight; });
-    const agentBox = await agentAction.boundingBox();
-    assert.ok(agentBox.x >= 0 && agentBox.y >= 0);
-    assert.ok(agentBox.x + agentBox.width <= viewport.width);
-    assert.ok(agentBox.y + agentBox.height <= viewport.height);
-    await agentAction.focus();
-    await page.keyboard.press('Enter');
-    await page.getByRole('heading', { name: 'New agent' }).waitFor();
-    await page.getByRole('button', { name: 'Cancel' }).click();
-
-    const roleAction = page.getByRole('button', { name: 'Create role' });
-    await page.getByRole('button', { name: 'Roles', exact: true }).click();
-    await roleAction.waitFor();
-    await page.locator('main').evaluate(el => { el.scrollTop = el.scrollHeight; });
-    const roleBox = await roleAction.boundingBox();
-    assert.ok(roleBox.x >= 0 && roleBox.y >= 0);
-    assert.ok(roleBox.x + roleBox.width <= viewport.width);
-    assert.ok(roleBox.y + roleBox.height <= viewport.height);
-    assert.ok(Math.abs((agentBox.x + agentBox.width) - (roleBox.x + roleBox.width)) < 1);
-    assert.ok(Math.abs((agentBox.y + agentBox.height) - (roleBox.y + roleBox.height)) < 1);
-    await roleAction.focus();
-    await page.keyboard.press('Enter');
-    await page.getByRole('heading', { name: 'New role' }).waitFor();
-    await page.locator('.modal .icon').click();
-    actionPositions.push({ agentBox, roleBox });
-  }
-  assert.ok(actionPositions.length === 2);
 });

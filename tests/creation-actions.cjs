@@ -1,52 +1,109 @@
-// Run with Vite running and Playwright installed locally with Chromium.
-const { chromium } = require('playwright')
-const assert = require('node:assert/strict')
+// After npm run build, with Playwright and Chromium available:
+// node --test tests/creation-actions.cjs
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const test = require('node:test');
+const { chromium } = require('playwright');
 
-async function test() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
-  try {
-    const entries = Array.from({length: 50}, (_, id) => ({id, roles: [], key: String(id), name: 'Entry ' + id}))
-    for (const [width, height] of [[1280,800], [320,568], [568,320]]) {
-      const page = await browser.newPage({viewport: {width, height}})
-      page.setDefaultTimeout(4000)
-      await page.route("https://fonts.googleapis.com/**", route => route.abort())
-      await page.route('**/api/**', route => route.fulfill({json: {
-        projects: [], tickets: [], runs: [], settings: {}, roles: [], agents: entries, roleCatalog: entries
-      }}))
-      await page.goto(process.env.APP_URL || 'http://localhost:5173')
-      await page.locator('.sidebar button').filter({hasText:'Settings'}).click()
-      let position
-      for (const name of ['Agent','Role']) {
-        await page.getByRole('button', {name: name+'s', exact:true}).click()
-        const action = page.getByRole('button', {name:'+ '+name, exact:true})
-        await page.getByText('Scheduler', {exact:true}).focus()
-        await page.keyboard.press('Tab')
-        assert(await action.evaluate(el => el.matches(':focus-visible')))
-        const box = await action.boundingBox()
-        assert.equal(box.x+box.width, width-18)
-        assert.equal(box.y+box.height, height-16)
-        assert.deepEqual(box, position ?? box)
-        position = box
-        const top = await page.locator('main').evaluate(el => {
-          if (el.scrollWidth > el.clientWidth) throw Error("Horizontal overflow")
-          el.scrollTop = el.scrollHeight
-          return el.scrollTop
-        })
-        assert(top > 0)
-        assert.deepEqual(await action.boundingBox(), box)
-        const last = await page.locator('.agent-tile, .role-tile').last().boundingBox()
-        assert(last.y+last.height <= box.y)
-        await action.click()
-        const heading = page.getByRole('heading', {name:'New '+name.toLowerCase()})
-        await heading.waitFor()
-        await page.locator('.modal .icon').click()
-        await action.press('Enter')
-        await heading.waitFor()
-        await page.locator('.modal .icon').click()
-        console.log(width, name, box)
-      }
-      await page.close()
-    }
-  } finally { await browser.close() }
+const project = { id: 2, name: 'Example Workspace' };
+const ticket = { id: 9, project_id: project.id, title: 'Linked ticket', status: 'draft', priority: 2, revision: 1 };
+const entries = Array.from({ length: 50 }, (_, id) => ({
+  id,
+  key: String(id),
+  name: `Entry ${id}`,
+  roles: ['implement'],
+  provider: 'codex',
+  model: 'example-model',
+}));
+const state = {
+  projects: [project],
+  tickets: [ticket],
+  runs: [],
+  settings: {},
+  roles: [],
+  agents: entries,
+  roleCatalog: entries,
+};
+
+async function openPage(t, viewport) {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport });
+  page.setDefaultTimeout(5000);
+  await page.route('**/*', route => {
+    const { hostname, pathname } = new URL(route.request().url());
+    if (hostname !== 'localhost' || pathname === '/api/events') return route.abort();
+    if (pathname === '/api/state') return route.fulfill({ json: state });
+    if (pathname === '/api/tickets/9') return route.fulfill({ json: ticket });
+    if (pathname.startsWith('/api/')) return route.fulfill({ json: {} });
+    return route.fulfill({ path: path.join('dist', pathname === '/' ? 'index.html' : pathname) });
+  });
+  return page;
 }
-test()
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 568 }, { width: 568, height: 320 }]) {
+  test(`creation actions stay visible and operable at ${viewport.width}×${viewport.height}`, async t => {
+    const page = await openPage(t, viewport);
+    await page.goto('http://localhost/#/settings?project=2');
+    const main = page.locator('main');
+    let sharedPosition;
+    for (const { tab, name, field } of [
+      { tab: 'Agents', name: 'agent', field: 'Name' },
+      { tab: 'Roles', name: 'role', field: 'Role name' },
+    ]) {
+      await page.getByRole('button', { name: tab, exact: true }).click();
+      const lastCard = page.locator('.agent-tile, .role-tile').last();
+      await lastCard.waitFor();
+      const action = page.getByRole('button', { name: `Create ${name}`, exact: true });
+      const heading = page.getByRole('heading', { name: `New ${name}`, exact: true });
+
+      await page.getByRole('button', { name: 'Scheduler', exact: true }).focus();
+      await page.keyboard.press('Tab');
+      assert.ok(await action.evaluate(el => el === document.activeElement && el.matches(':focus-visible')));
+      const position = await action.boundingBox();
+      assert.ok(position.x >= 0 && position.y >= 0);
+      assert.equal(position.x + position.width, viewport.width - 12);
+      assert.equal(position.y + position.height, viewport.height - 12);
+      assert.ok(position.height >= 44);
+      if (sharedPosition) assert.deepEqual(position, sharedPosition);
+      sharedPosition = position;
+
+      await page.keyboard.press('Enter');
+      await heading.waitFor();
+      const close = page.locator('.modal .icon');
+      await close.click();
+      await heading.waitFor({ state: 'hidden' });
+
+      const scroll = await main.evaluate(el => {
+        el.scrollTop = el.scrollHeight;
+        return { top: el.scrollTop, width: el.scrollWidth, clientWidth: el.clientWidth };
+      });
+      assert.ok(scroll.top > 0, 'Fixture must scroll');
+      assert.equal(scroll.width, scroll.clientWidth);
+      assert.deepEqual(await action.boundingBox(), position);
+      const card = await lastCard.boundingBox();
+      assert.ok(card.y >= 0 && card.y + card.height <= position.y, 'Last card must fit above the action');
+      await lastCard.click({ trial: true });
+      await action.click();
+      await heading.waitFor();
+      await page.getByRole('textbox', { name: field, exact: true }).fill('Sample name');
+      await page.getByRole('button', { name: `Save ${name}`, exact: true }).click({ trial: true });
+      await close.click();
+    }
+  });
+}
+
+test('ticket links restore selection after reload and browser history navigation', async t => {
+  const page = await openPage(t, { width: 1280, height: 800 });
+  await page.goto('http://localhost/#/ticket/9?project=2');
+  const title = page.getByRole('heading', { name: ticket.title, exact: true });
+  await title.waitFor();
+  await page.reload();
+  await title.waitFor();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.waitForURL('**/#/settings?project=2');
+  await page.goBack();
+  await title.waitFor();
+  await page.goForward();
+  await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+});
