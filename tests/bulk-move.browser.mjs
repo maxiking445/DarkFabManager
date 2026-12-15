@@ -150,7 +150,7 @@ test('board selection, group drag, keyboard and touch moves share the same workf
   await confirm.getByText('Destination Todo').waitFor();
   await confirm.getByRole('button', { name: 'Confirm' }).click();
   await column('Todo').getByRole('link', { name: /Beta/ }).waitFor();
-  await selection(0).waitFor();
+  await page.getByRole('button', { name: 'Clear selection' }).waitFor({ state: 'detached' });
   assert.equal(requests[0].pathname, '/api/tickets/3/move');
   assert.deepEqual(requests.slice(1).map(request => request.body.ids), [[1, 2], [1, 2], [2]]);
 
@@ -166,7 +166,7 @@ test('board selection, group drag, keyboard and touch moves share the same workf
   await touch.getByRole('button', { name: 'Move selected to…' }).tap();
   await touch.getByRole('dialog', { name: 'Move selected to' }).getByRole('button', { name: 'Draft' }).tap();
   await touch.getByRole('dialog', { name: 'Move DF-1' }).getByRole('button', { name: 'Confirm' }).tap();
-  await touch.getByRole('status').getByText('0 selected').waitFor();
+  await touch.getByRole('button', { name: 'Clear selection' }).waitFor({ state: 'detached' });
   assert.deepEqual(await statuses(), ['draft', 'todo', 'todo']);
 
   await touchCheckbox.tap();

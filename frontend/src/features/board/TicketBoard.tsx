@@ -123,7 +123,8 @@ export function TicketBoard<T extends BoardTicket>({ tickets, onOpenTicket, rend
   }
 
   return <>
-    <div className="board-selection">
+    {/* The toolbar only exists while a multi-selection is active. The status element stays as a focus target and live region. */}
+    {selected.length || drag || busy ? <div className="board-selection">
       <span ref={selectionStatus} role="status" tabIndex={-1}>
         {selected.length} selected{drag && ` · Moving ${ticketCount(dragCount)}`}{busy && ' · Moving tickets…'}
       </span>
@@ -141,7 +142,7 @@ export function TicketBoard<T extends BoardTicket>({ tickets, onOpenTicket, rend
       <button type="button" className="ghost" disabled={!selected.length || busy} onClick={() => setSelected([])}>
         Clear selection
       </button>
-    </div>
+    </div> : <span ref={selectionStatus} role="status" tabIndex={-1} className="board-selection-idle" />}
 
     {error && <div className="board-feedback alert error" role="alert">{error}</div>}
     {notice && <div className="board-feedback alert success" role="status">{notice}</div>}

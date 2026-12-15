@@ -69,3 +69,4 @@
 }
 .board-move-menu button:enabled:hover, .board-move-menu button:focus-visible { background: #352a51; }
 .move-ticket-ids { color: #c5bfd5; font-size: 13px; overflow-wrap: anywhere; }
+.board-selection-idle { position: absolute; width: 1px; height: 1px; overflow: hidden; outline: none; }
