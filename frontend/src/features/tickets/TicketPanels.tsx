@@ -36,7 +36,7 @@ export function DiscussionPanel({ ticket, comment, onChange, onSubmit }: Discuss
     {ticket.comments?.map(c => <div className="comment" key={c.id}>
       <div className="comment-author">
         {c.author === 'User' && profile && <Avatar name={profile.name} image={profile.avatar} />}
-        <strong>{c.author === 'User' ? profile?.name ?? c.author : c.author}</strong><small>{c.created_at}</small>
+        <strong>{c.author === 'User' ? profile?.name ?? c.author : c.author_display ?? c.author}</strong><small>{c.created_at}</small>
       </div>
       <p>{c.body}</p>
     </div>)}

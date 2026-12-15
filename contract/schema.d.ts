@@ -1159,7 +1159,21 @@ export interface components {
         Comment: {
             id: number;
             ticket_id: number;
+            /** @description Stored author label */
             author: string;
+            /** @description Label to show. Agent comments resolve to "Agent Name (Role)" from the current configuration; others equal author. */
+            author_display?: string;
+            /**
+             * @description Empty for legacy comments with unproven identity
+             * @enum {string}
+             */
+            author_kind?: "" | "human" | "agent" | "system";
+            agent_id?: number | null;
+            role_key?: string;
+            /** @description Name snapshot used if the agent was removed */
+            agent_name?: string;
+            /** @description Role label snapshot used if the role was removed */
+            role_name?: string;
             body: string;
             created_at: string;
         };
