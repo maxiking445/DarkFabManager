@@ -58,7 +58,7 @@ test('profile, manual assignment, notification ownership and historical authorsh
   assert.equal((await detail()).flag, 'question');
   assert.equal((await state()).tickets[0].needs_attention, true);
   assert.equal((await detail()).assignee.kind, 'human');
-  assert.equal((await detail()).comments[1].author, 'Avery (clarify)');
+  assert.equal((await detail()).comments[1].author, 'Avery (Clarify)');
   assert.equal((await setAssignee({ kind: 'agent', agent_id: 1, role: 'clarify' })).statusCode, 200);
   assert.equal((await detail()).assignee.kind, 'human');
   assert.equal((await detail()).flag, 'question');
@@ -136,7 +136,7 @@ test('profile, manual assignment, notification ownership and historical authorsh
   assert.equal(restarted.ticket.assignee.agent_id, 4);
   assert.equal(restarted.legacy.assignee.agent_id, 4);
   assert.deepEqual(restarted.ticket.assignment_activity, activity);
-  assert.deepEqual(restarted.ticket.comments.map((comment: { author: string }) => comment.author), ['User', 'Avery (clarify)', 'User']);
+  assert.deepEqual(restarted.ticket.comments.map((comment: { author: string }) => comment.author), ['User', 'Avery (Clarify)', 'User']);
 
   run('UPDATE agent_profiles SET enabled=0');
   run("INSERT INTO tickets(project_id,title) VALUES (1,'Role-only fallback')");

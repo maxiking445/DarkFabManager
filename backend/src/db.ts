@@ -185,6 +185,32 @@ if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=4').get()) {
 db.exec(`CREATE TABLE IF NOT EXISTS agent_cooldowns (provider TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', until TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(provider, model))`);
 db.exec(`CREATE TABLE IF NOT EXISTS role_catalog (key TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '✦')`);
 for(const role of [['clarify','Clarify','⌕'],['implement','Implement','⚒'],['test','Tester','✓'],['review','Code review','◉'],['ux','UX designer','✦']] as const) db.prepare('INSERT OR IGNORE INTO role_catalog(key,name,icon) VALUES (?,?,?)').run(...role);
+
+// Comment authorship: explicit kind plus agent identity (id, execution role, name/role snapshots).
+// Legacy rows keep author_kind='' and display their stored label unchanged.
+for (const [col, ddl] of [['author_kind',"TEXT NOT NULL DEFAULT ''"],['agent_id','INTEGER'],['role_key',"TEXT NOT NULL DEFAULT ''"],['agent_name',"TEXT NOT NULL DEFAULT ''"],['role_name',"TEXT NOT NULL DEFAULT ''"]] as const)
+  if(!(db.prepare('PRAGMA table_info(comments)').all() as any[]).some(x=>x.name===col)) db.exec(`ALTER TABLE comments ADD COLUMN ${col} ${ddl}`);
+/** Backfill legacy agent comments only when the run snapshots of the ticket prove one unambiguous identity for the stored label. */
+for (const c of db.prepare("SELECT id,ticket_id,author FROM comments WHERE author_kind='' AND author LIKE '% (%)'").all() as any[]) {
+  const matches = new Map<string, any>();
+  for (const r of db.prepare('SELECT role,snapshot FROM runs WHERE ticket_id=?').all(c.ticket_id) as any[]) {
+    const agent = parse<any>(r.snapshot, {}).agent;
+    if (agent?.id && agent.name && `${agent.name} (${r.role})` === c.author) matches.set(`${agent.id}:${r.role}`, { agent, role: r.role });
+  }
+  if (matches.size !== 1) continue;
+  const { agent, role } = [...matches.values()][0];
+  db.prepare("UPDATE comments SET author_kind='agent',agent_id=?,role_key=?,agent_name=?,role_name=? WHERE id=?")
+    .run(agent.id, role, agent.name, (db.prepare('SELECT name FROM role_catalog WHERE key=?').get(role) as any)?.name ?? role, c.id);
+}
+
+/** Author label for display: agents resolve from current configuration, everything else keeps its stored label. */
+export function commentAuthorDisplay(c: Record<string, any>): string {
+  if (c.author_kind !== 'agent') return c.author;
+  const agent = c.agent_id == null ? undefined : db.prepare('SELECT name FROM agent_profiles WHERE id=?').get(c.agent_id) as any;
+  const name = agent?.name || c.agent_name;
+  const role = (c.role_key && (db.prepare('SELECT name FROM role_catalog WHERE key=?').get(c.role_key) as any)?.name) || c.role_name || c.role_key;
+  return name && role ? `${name} (${role})` : c.author;
+}
 db.exec(`CREATE TABLE IF NOT EXISTS scheduled_jobs (
   id INTEGER PRIMARY KEY, project_id INTEGER, agent_id INTEGER,
   title TEXT NOT NULL, instructions TEXT NOT NULL, utc_time TEXT NOT NULL,
@@ -267,7 +293,7 @@ export function moveTicket(ticket: { id: number; status: string }, status: strin
       const waitReason = status === 'todo' && ticket.status === 'done' ? 'Returned to Todo' : '';
       db.prepare("UPDATE tickets SET status=?,flag='',wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status, waitReason, ticket.id);
     }
-    if (comment) run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)', ticket.id, 'User', comment);
+    if (comment) run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", ticket.id, 'User', comment);
     synchronize();
     // Persist only this ticket's runtime state. An I/O failure rolls back the database update.
     const updated = row('SELECT * FROM tickets WHERE id=?', ticket.id)!;

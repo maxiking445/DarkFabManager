@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { row, rows, run, json, parse, transaction, moveTicket } from '../db.ts';
+import { commentAuthorDisplay, row, rows, run, json, parse, transaction, moveTicket } from '../db.ts';
 import { manualMoveError, type BulkMoveResult } from '@darkfab/contract/ticket-status';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
@@ -83,7 +83,7 @@ export async function ticketRoutes(app: FastifyInstance) {
       required_capabilities: parse(t.required_capabilities, {}),
       dependencies: rows('SELECT depends_on FROM dependencies WHERE ticket_id=?', id).map(x => x.depends_on),
       links: rows(`SELECT t.id,t.project_id,t.title,t.status,p.name AS project_name FROM ticket_links l JOIN tickets t ON t.id=CASE WHEN l.ticket_low=? THEN l.ticket_high ELSE l.ticket_low END JOIN projects p ON p.id=t.project_id WHERE l.ticket_low=? OR l.ticket_high=? ORDER BY p.name,t.id`, id, id, id),
-      comments: rows('SELECT * FROM comments WHERE ticket_id=? ORDER BY id', id),
+      comments: rows('SELECT * FROM comments WHERE ticket_id=? ORDER BY id', id).map(c => ({ ...c, author_display: commentAuthorDisplay(c) })),
       assignment_activity: rows('SELECT id,description,created_at FROM assignment_activity WHERE ticket_id=? ORDER BY id DESC', id),
       runs: rows('SELECT * FROM runs WHERE ticket_id=? ORDER BY id', id).map(runView),
       checks: rows('SELECT * FROM checks WHERE ticket_id=? ORDER BY id DESC', id)
@@ -165,7 +165,7 @@ export async function ticketRoutes(app: FastifyInstance) {
   app.post('/api/tickets/:id/comments', async (req: any, reply) => {
     const id = params(req), b = body(req);
     if (!ticket(id) || !b.body?.trim()) return bad(reply, 'Ticket and comment required');
-    run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)', id, 'User', b.body.trim());
+    run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", id, 'User', b.body.trim());
     publish('ticket', { ticketId: id });
     return reply.code(201).send({ ok: true });
   });

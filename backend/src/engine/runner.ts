@@ -105,10 +105,12 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   const latest=row('SELECT * FROM tickets WHERE id=?',ticket.id)!;
   const { agent }=parse<any>(row('SELECT snapshot FROM runs WHERE id=?',id)?.snapshot||'{}',{});
   const labels: Record<string,string> = { clarify: 'Clarification', implement: 'Implementation', test: 'Test', review: 'Review' };
-  const author=agent?.name ? `${agent.name} (${role})` : `${labels[role] ?? role} agent`;
-  if(out.conflicts.length) { comment(ticket.id,author,`Conflict: ${out.conflicts.join('\n')}`); update(ticket.id,'draft','conflict','Decision required'); return; }
+  const roleName=row('SELECT name FROM role_catalog WHERE key=?',role)?.name||labels[role]||role;
+  const author=agent?.name ? `${agent.name} (${roleName})` : `${labels[role] ?? role} agent`;
+  const identity={agentId:agent?.id??null,roleKey:role,agentName:agent?.name||'',roleName};
+  if(out.conflicts.length) { comment(ticket.id,author,`Conflict: ${out.conflicts.join('\n')}`,identity); update(ticket.id,'draft','conflict','Decision required'); return; }
   if(out.questions.length || (role==='clarify' && out.outcome==='fail')) {
-    comment(ticket.id,author,[out.summary,...out.questions.map(question=>`- ${question}`)].join('\n'));
+    comment(ticket.id,author,[out.summary,...out.questions.map(question=>`- ${question}`)].join('\n'),identity);
     if(role==='clarify') update(ticket.id,'draft','question','Answer questions and run Ready Check again');
     else update(ticket.id,role==='implement'?'progress':'test','question','Answer questions, then resume the ticket');
     return;
@@ -121,7 +123,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   }
   if(out.outcome==='blocked') { const reason=out.errorType||classify(out.summary); if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; } update(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
   if(role==='implement') {
-    if(out.outcome==='fail') { comment(ticket.id,author,out.summary); update(ticket.id,'draft','needs_human','Implementation could not complete'); return; }
+    if(out.outcome==='fail') { comment(ticket.id,author,out.summary,identity); update(ticket.id,'draft','needs_human','Implementation could not complete'); return; }
     const ticketPath=`.darkfab/tickets/DF-${ticket.id}.json`;
     const currentChanges=(await git(['status','--porcelain','--untracked-files=all'],cwd)).split('\n').filter(Boolean).map(line=>line.slice(3));
     const branchChanges=(await git(['diff','--name-only',`${p.target_branch}...HEAD`],cwd)).split('\n').filter(Boolean);
@@ -150,7 +152,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   if(out.outcome==='fail') {
     finishAgentAssignment(ticket.id,role);
     if(role==='review') run("DELETE FROM checks WHERE ticket_id=? AND kind='review'",ticket.id);
-    comment(ticket.id,author,`${out.summary}\n${out.evidence.join('\n')}`);
+    comment(ticket.id,author,`${out.summary}\n${out.evidence.join('\n')}`,identity);
     update(ticket.id,latest.repair_count>=3?'draft':'todo',latest.repair_count>=3?'needs_human':'repair',latest.repair_count>=3?'Three repair rounds failed':'Repair requested'); return;
   }
   finishAgentAssignment(ticket.id,role);
