@@ -1,6 +1,6 @@
 import { row, rows, run, json, parse, transaction } from '../db.ts';
 import type { Role } from '../agents.ts';
-import { effective, missingCapabilities, project, roleSettings } from './context.ts';
+import { assignedAgent, effective, missingCapabilities, project, roleSettings } from './context.ts';
 import { pauseReason } from './cooldown.ts';
 import { publish, setting, update } from './events.ts';
 import { activeTicketRun, syncAssignee } from './assignees.ts';
@@ -43,6 +43,7 @@ export function dispatchWorkers() {
         if(activeTicketRun(ticket.id)) continue;
         if(ticket.flag&&!['dependency','repair'].includes(ticket.flag)) continue;
         const role:Role=baseRole;
+        if(role==='review'&&!assignedAgent(ticket,role)) continue;
         const missing=missingCapabilities(ticket,role);
         if(missing.length){update(ticket.id,status,'capability',`Assign an agent with: ${missing.join(', ')}`);continue;}
         if(role==='implement'&&!requiredDone(ticket.id)) {

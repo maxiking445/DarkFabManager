@@ -37,6 +37,13 @@ export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
   comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}`);
   return `\n\nMERGE CONFLICT TASK: The latest ${p.target_branch} was merged into this branch and left conflicts in: ${files.join(', ')}. First resolve every conflict so that both the ticket's changes and the changes already on ${p.target_branch} keep working, and remove all conflict markers (<<<<<<<, =======, >>>>>>>). Then run the build and tests. Do not run git commit or git push; the manager commits.`;
 }
+const TEST_PATH=/(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$|(^|\/)\.darkfab\//;
+/** Paths the tester changed (committed or not) since the run started that are not test files. */
+export async function nonTestChanges(cwd:string,since:string) {
+  const committed=(await git(['diff','--name-only',since,'HEAD'],cwd)).split('\n');
+  const working=(await git(['status','--porcelain','--untracked-files=all'],cwd)).split('\n').map(line=>line.slice(3));
+  return [...new Set([...committed,...working].filter(Boolean))].filter(path=>!TEST_PATH.test(path));
+}
 export async function perform(id:number) {
   const controller=new AbortController(); controllers.set(id,controller);
   const record=row('SELECT * FROM runs WHERE id=?',id)!; const ticket=row('SELECT * FROM tickets WHERE id=?',record.ticket_id)!; const p=project(ticket); const role=record.role as Role;
@@ -68,6 +75,7 @@ export async function perform(id:number) {
         await git(['push','origin',ticket.branch],cwd);
       }
     }
+    const headBefore=role==='test'?await git(['rev-parse','HEAD'],cwd):'';
     let extraPrompt='';
     if(role==='implement') extraPrompt=await syncTargetBranch(ticket,p,cwd);
     run('UPDATE runs SET worktree=? WHERE id=?',cwd,id);
@@ -76,6 +84,15 @@ export async function perform(id:number) {
     const overrides=Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null));
     const output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
     if(controller.signal.aborted) throw Error('Run cancelled by user');
+    if(role==='test'&&output.outcome==='pass') {
+      const violations=await nonTestChanges(cwd,headBefore);
+      if(violations.length) {
+        await command('git',['reset','--hard',headBefore],cwd);
+        output.outcome='fail';
+        output.summary=`Tester changed production files, which only the implementer may change: ${violations.join(', ')}`;
+        output.evidence.push(output.summary);
+      }
+    }
     if(role==='test'&&output.outcome==='pass') {
       const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
       const checks=await structuredChecks(ticket,p,cwd,id,head,base);

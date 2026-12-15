@@ -32,7 +32,8 @@ export function queue(): QueueEntry[] {
       const agent = assignedAgent(ticket, role)?.name ?? null;
       const projectLimit = Number(parse<any>(project(ticket).definition, {}).workerLimit || 2);
       let reason = 'Next in line, starts within seconds';
-      if (paused) reason = 'Scheduler is paused';
+      if (role === 'review' && !agent) reason = 'Waiting for an available reviewer agent';
+      else if (paused) reason = 'Scheduler is paused';
       else if (pause) reason = `${agent || provider} is paused: ${pause.reason}`;
       else if (free <= 0) reason = limit ? `Waiting for a free ${baseRole === 'review' ? 'reviewer' : baseRole} worker (${busy}/${limit} busy)` : `No ${baseRole} worker slots configured`;
       else if (role === 'implement' && Number(row("SELECT COUNT(*) AS n FROM runs r JOIN tickets t ON t.id=r.ticket_id WHERE r.status='running' AND r.role='implement' AND t.project_id=?", ticket.project_id)?.n || 0) >= projectLimit) reason = `Project worker limit reached (${projectLimit})`;

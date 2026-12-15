@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+test('Code Review waits for a reviewer agent and the tester may only change tests', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'darkfab-review-guards-'));
+  Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
+  const { app } = await import('./index.ts');
+  const { run, row } = await import('./db.ts');
+  const { queue } = await import('./engine/index.ts');
+  const { dispatchWorkers } = await import('./engine/dispatch.ts');
+  const { nonTestChanges } = await import('./engine/runner.ts');
+  t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+
+  run("INSERT INTO projects(name,repo_path) VALUES ('Example',?)", dir);
+  const id = Number(run("INSERT INTO tickets(project_id,title,status,approved_revision,revision) VALUES (1,'T','review',1,1)").lastInsertRowid);
+  run("DELETE FROM agent_profiles");
+  assert.equal(queue().find(e => e.ticket_id === id)?.reason, 'Waiting for an available reviewer agent');
+  dispatchWorkers();
+  assert.equal(row("SELECT COUNT(*) AS n FROM runs WHERE ticket_id=?", id)!.n, 0, 'no review run is reserved without a reviewer');
+
+  const cwd = join(dir, 'wt'); mkdirSync(cwd);
+  const git = (...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a]);
+  git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'x');
+  const since = String(git('rev-parse', 'HEAD')).trim();
+  mkdirSync(join(cwd, 'src')); writeFileSync(join(cwd, 'src', 'a.test.ts'), ''); writeFileSync(join(cwd, 'src', 'a.ts'), '');
+  assert.deepEqual(await nonTestChanges(cwd, since), ['src/a.ts']);
+  git('add', '-A'); git('commit', '-q', '-m', 'y');
+  assert.deepEqual(await nonTestChanges(cwd, since), ['src/a.ts'], 'committed production changes are detected too');
+});
