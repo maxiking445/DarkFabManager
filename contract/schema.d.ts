@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notifications/runs/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a failed ticketless run as resolved so it stops counting */
+        post: operations["resolveRunNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/providers": {
         parameters: {
             query?: never;
@@ -1393,6 +1410,36 @@ export interface components {
             jobs: components["schemas"]["ScheduledJob"][];
             /** @description The latest 100 runs */
             runs: components["schemas"]["Run"][];
+            notifications: components["schemas"]["Notifications"];
+        };
+        /** @description Unresolved issues that need a human, across all projects. Derived from live state, never from what was viewed. */
+        Notifications: {
+            count: number;
+            /**
+             * @description Highest active severity
+             * @enum {string}
+             */
+            severity: "none" | "yellow" | "red";
+            items: components["schemas"]["Notification"][];
+        };
+        Notification: {
+            /** @description Stable key: ticket:<id>, run:<id> or provider:<name>:<model> */
+            id: string;
+            /** @enum {string} */
+            severity: "red" | "yellow";
+            /** @enum {string} */
+            kind: "ticket" | "run" | "provider";
+            type: string;
+            title: string;
+            reasons: string[];
+            project_id: number;
+            project_name: string;
+            ticket_id: number;
+            run_id: number;
+            agent: string;
+            created_at: string;
+            /** @description Hash route of the ticket */
+            link: string;
         };
         ProviderStatus: {
             available: boolean;
@@ -1543,6 +1590,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["State"];
+                };
+            };
+        };
+    };
+    resolveRunNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resolved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
                 };
             };
         };

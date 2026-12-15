@@ -203,6 +203,7 @@ if(scheduledInfo.some(x=>x.name==='project_id'&&x.notnull===1)) {
       SELECT id,project_id,agent_id,title,instructions,utc_time,timezone,enabled,last_date FROM scheduled_jobs_legacy;
     DROP TABLE scheduled_jobs_legacy;`);
 }
+if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='resolved_at'))db.exec('ALTER TABLE runs ADD COLUMN resolved_at TEXT');
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='timezone'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'");
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='scope'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN scope TEXT NOT NULL DEFAULT 'project'");
 

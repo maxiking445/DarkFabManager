@@ -38,6 +38,11 @@
   color: white;
   font-size: 10px;
 }
+.notification-count.red { background: #d93025; color: white; }
+.notification-count.yellow { background: #f5b800; color: #1a1a1a; }
+.notification-item { border-top: 1px solid var(--line); border-left: 3px solid #f5b800; padding-left: 8px; }
+.notification-item.red { border-left-color: #d93025; }
+.notification-item a { border-top: 0; }
 .header-menu {
   inset: 62px 24px auto auto;
   margin: 0;

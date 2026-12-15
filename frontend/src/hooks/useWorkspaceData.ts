@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../services/client.ts';
 import type { LiveEvent, RunEvent, State } from '../services/types.ts';
 
-const EMPTY_STATE: State = { projects: [], tickets: [], roles: [], roleCatalog: [], agents: [], jobs: [], runs: [], settings: {}, profile: null };
+const EMPTY_STATE: State = { projects: [], tickets: [], roles: [], roleCatalog: [], agents: [], jobs: [], runs: [], settings: {}, profile: null, notifications: { count: 0, severity: 'none', items: [] } };
 
 type Options = {
   /** Run whose console is open, if any. Changing it re-subscribes and refreshes. */

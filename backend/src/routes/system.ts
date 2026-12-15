@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { rows } from '../db.ts';
+import { rows, run } from '../db.ts';
 import { listAgents } from '../profiles.ts';
 import { availability } from '../agents.ts';
 import { listeners, tick } from '../engine/index.ts';
@@ -7,6 +7,7 @@ import { clearCooldown, cooldowns } from '../engine/cooldown.ts';
 import { bad, body } from '../http.ts';
 import { projectView, runView, settings, ticketListView } from '../serializers.ts';
 import { saveUserProfile, userProfile, userProfileSchema } from '../user-profile.ts';
+import { notificationSummary } from '../engine/notifications.ts';
 import { publish } from '../engine/events.ts';
 
 export async function systemRoutes(app: FastifyInstance) {
@@ -21,6 +22,7 @@ export async function systemRoutes(app: FastifyInstance) {
     roleCatalog: rows('SELECT * FROM role_catalog ORDER BY key'),
     agents: listAgents(),
     jobs: rows('SELECT * FROM scheduled_jobs ORDER BY id'),
+    notifications: notificationSummary(),
     // The latest 100 runs plus the run named by ?run=, so a link to an older run can show it.
     runs: rows('SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE id=? ORDER BY id DESC', Number(req.query.run) || 0).map(runView)
   }));
@@ -32,6 +34,12 @@ export async function systemRoutes(app: FastifyInstance) {
     saveUserProfile(profile);
     publish('profile', {});
     return profile;
+  });
+
+  app.post('/api/notifications/runs/:id/resolve', async (req: any) => {
+    run("UPDATE runs SET resolved_at=CURRENT_TIMESTAMP WHERE id=? AND ticket_id=0 AND resolved_at IS NULL", Number(req.params.id));
+    publish('ticket', {});
+    return { ok: true };
   });
 
   app.get('/api/providers', async () => {
