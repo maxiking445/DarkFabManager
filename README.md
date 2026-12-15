@@ -30,6 +30,19 @@ The app listens on `127.0.0.1:3000` by default. `npm run dev` starts the API and
 
 Run `npm test` for API, persistence and a complete simulated workflow using local Git and fake provider/GitHub CLIs. Run `npm run build` for TypeScript and frontend checks.
 
+## Continuous integration
+
+CI runs on pull requests and pushes to `main`. Open the **verify** check in the pull request to see the first failing step and its logs.
+
+To reproduce the checks from the repository root on Linux, use Node.js 24, npm, Git and a running Docker engine. No production credentials are required.
+
+```sh
+npm ci --include=dev &&
+npm test &&
+npm run build &&
+docker build --tag darkfabmanager:ci .
+```
+
 ## Workflow
 
 Select an existing GitHub repository to create a project; DarkFab clones it into its data directory. Then use **Initialize** to create `.darkfab/`. If `.darkfab/tickets/` already exists, adding the repository imports its tickets into a fresh manager; tracked ticket files are treated as completed. **Analyze & create drafts** reads the README and top-level layout, updates `.darkfab/project.json`, and creates provisional draft tickets; review them before approval. Draft ticket files are excluded through the repository's local Git exclude file. Add a Story or Bugfix ticket with desired and unacceptable behavior, acceptance criteria, agent assignments and dependencies. **Approve for Ready Check** starts the automatic workflow. An unambiguous ticket moves to Todo, then an implementation agent works in a dedicated Git worktree. The manager commits the ticket file together with the code, pushes the branch, creates a pull request, asks a separate test agent to verify the result, waits for configured GitHub checks, and merges only after checking the PR head, target branch and ticket revision. Failed verification requests repair; three unsuccessful repair rounds return the ticket to Draft.
