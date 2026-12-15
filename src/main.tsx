@@ -27,7 +27,7 @@ function App(){
   const openTicket=async(id:number)=>{setSelected(id);setView('ticket');setDetail(await api(`/tickets/${id}`));setDraft(null);setPreview(null)};
   const p=state.projects.find(x=>x.id===projectId), tickets=state.tickets.filter(t=>t.project_id===projectId);
   const roleLabels:any={clarify:'Clarify',implement:'Implement',test:'Tester',review:'Code review',ux:'UX designer'};
-  const modelOptions=(provider:string)=>({codex:['GPT-6.2 Astra','GPT-6.2 Sol','GPT-6 Astra','GPT-6.1 Sol','GPT-6.1 Terra','GPT-6 Luna'],claude:['claude-sonnet-4-5','claude-opus-4-5','claude-haiku-4-5'],ollama:(providers.ollama?.models?.length?providers.ollama.models:['llama3.2','qwen2.5-coder','deepseek-coder-v2'])}[provider]||[]);
+  const modelOptions=(provider:string)=>({codex:['gpt-6.3-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna','gpt-5.6-luna'],claude:['claude-sonnet-4-5','claude-opus-4-5','claude-haiku-4-5'],ollama:(providers.ollama?.models?.length?providers.ollama.models:['llama3.2','qwen2.5-coder','deepseek-coder-v2'])}[provider]||[]);
   const avatar=(name:string)=>({fox:'🦊',owl:'🦉',wolf:'🐺',cat:'🐱',bear:'🐻',rabbit:'🐰',otter:'🦦',raven:'🐦‍⬛'} as Record<string,string>)[name]||'🐾';
   const currentAgent=(t:Ticket)=>{if(t.status==='done'||t.status==='draft')return undefined;const role=t.status==='ready_check'?'clarify':t.status==='test'?'test':'implement';return state.agents.find(a=>a.id===t.agent_assignments?.[role])||state.agents.find(a=>a.enabled!==false&&(a.roles||[a.role]).includes(role));};
   const saveProject=()=>act(async()=>{if(!projectDraft)return;const d=projectDraft;const result=await api(d.id?`/projects/${d.id}`:'/projects',d.id?'PUT':'POST',d);if(!d.id)setProjectId(result.id);setProjectDraft(null);setView('board')},'Project saved');
