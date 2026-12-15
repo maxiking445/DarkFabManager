@@ -9,13 +9,16 @@ type Props = {
   onEdit: () => void;
   onDelete: () => void;
   onApprove: () => void;
+  onMoveToTop: () => void;
   onResume: () => void;
   onPause: () => void;
 };
 
 /** Title, status line and the actions that apply to the ticket's current state. */
-export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, onResume, onPause }: Props) {
+export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, onMoveToTop, onResume, onPause }: Props) {
   const resumable = RESUMABLE_FLAGS.includes(ticket.flag) || (ticket.flag === 'question' && ticket.status !== 'draft');
+  const waiting = ['ready_check', 'todo', 'test'].includes(ticket.status)
+    && (!ticket.flag || ['dependency', 'repair', 'review_pending'].includes(ticket.flag));
   return <>
     <PageTitle
       eyebrow={`TICKET DF-${ticket.id} · REVISION ${ticket.revision}`}
@@ -24,6 +27,7 @@ export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, 
         <Button onClick={onEdit}>Edit</Button>
         <Button variant="danger" onClick={onDelete}>Delete</Button>
         {ticket.status === 'draft' && <Button variant="primary" onClick={onApprove}>Approve for Ready Check</Button>}
+        {waiting && <Button onClick={onMoveToTop} disabled={ticket.assignment_locked}>Move to top of queue</Button>}
         {ticket.flag === 'paused'
           ? <Button variant="primary" onClick={onResume}>Resume</Button>
           : resumable

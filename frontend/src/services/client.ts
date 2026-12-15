@@ -49,6 +49,7 @@ export const api = {
   moveTickets: (projectId: number, ids: number[], status: string, comment: string) =>
     unwrap(client.POST('/api/projects/{id}/tickets/move', { params: { path: { id: projectId } }, body: { ids, status, comment } })),
   approveTicket: (id: number) => unwrap(client.POST('/api/tickets/{id}/approve', { params: { path: { id } } })),
+  moveTicketToTop: (id: number) => unwrap(client.POST('/api/tickets/{id}/move-to-top', { params: { path: { id } } })),
   resumeTicket: (id: number) => unwrap(client.POST('/api/tickets/{id}/resume', { params: { path: { id } } })),
   pauseTicket: (id: number) => unwrap(client.POST('/api/tickets/{id}/pause', { params: { path: { id } } })),
   addComment: (id: number, body: string) => unwrap(client.POST('/api/tickets/{id}/comments', { params: { path: { id } }, body: { body } })),

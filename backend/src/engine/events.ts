@@ -16,7 +16,8 @@ export function comment(ticketId:number,author:string,body:string,agent?:Comment
 export function update(ticketId:number,status:string,flag='',waitReason='') {
   transaction(() => {
     const before = row('SELECT id,status,flag FROM tickets WHERE id=?',ticketId);
-    run('UPDATE tickets SET status=?,flag=?,wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',status,flag,waitReason,ticketId);
+    // Entering another status group joins that queue at its end, so an explicit position is dropped.
+    run('UPDATE tickets SET queue_order=CASE WHEN status=? THEN queue_order ELSE NULL END,status=?,flag=?,wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',status,status,flag,waitReason,ticketId);
     syncAssignee(ticketId, undefined, before);
   });
   publish('ticket',{ticketId});

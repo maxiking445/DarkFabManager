@@ -371,6 +371,16 @@ paths:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/move-to-top:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: moveTicketToTop
+      summary: Move a waiting ticket ahead of all other waiting tickets in its status group and project
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/tickets/{id}/resume:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:

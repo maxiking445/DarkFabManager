@@ -22,7 +22,7 @@ function reserve(ticket:any,role:Role): number | undefined {
       id=Number(run(`INSERT INTO runs(role,provider,model,snapshot,ticket_id,job_id,job_title,trigger_source,status,started_at)
         VALUES (?,?,?,?,?,?,?,?,'running',CURRENT_TIMESTAMP)`,...values,ticket.id,origin?.job_id??null,origin?.job_title??null,origin?.trigger_source??null).lastInsertRowid);
     }
-    if(role==='implement') run("UPDATE tickets SET status='progress',flag='',wait_reason='',updated_at=CURRENT_TIMESTAMP WHERE id=?",ticket.id);
+    if(role==='implement') run("UPDATE tickets SET queue_order=NULL,status='progress',flag='',wait_reason='',updated_at=CURRENT_TIMESTAMP WHERE id=?",ticket.id);
     syncAssignee(ticket.id,{ role, agentId: snapshot.agent?.id });
     return id;
   });
@@ -30,7 +30,7 @@ function reserve(ticket:any,role:Role): number | undefined {
 export function requiredDone(ticketId:number) { return !row("SELECT 1 FROM dependencies d JOIN tickets t ON t.id=d.depends_on WHERE d.ticket_id=? AND t.status!='done'",ticketId); }
 export function active(role:Role) { return Number(row("SELECT COUNT(*) AS n FROM runs WHERE status='running' AND role=?",role)?.n||0); }
 export function workerCandidates(status: string) {
-  return rows('SELECT * FROM tickets WHERE status=? ORDER BY approved_at ASC, id ASC', status);
+  return rows('SELECT * FROM tickets WHERE status=? ORDER BY queue_order IS NULL, queue_order ASC, approved_at ASC, id ASC', status);
 }
 export function dispatchWorkers() {
     const limits=parse<any>(setting('limits'),{clarify:1,implement:2,test:1});

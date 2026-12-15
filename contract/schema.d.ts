@@ -579,6 +579,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/{id}/move-to-top": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a waiting ticket ahead of all other waiting tickets in its status group and project */
+        post: operations["moveTicketToTop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets/{id}/resume": {
         parameters: {
             query?: never;
@@ -2305,6 +2324,22 @@ export interface operations {
             200: components["responses"]["Ok"];
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    moveTicketToTop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Ok"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     resumeTicket: {

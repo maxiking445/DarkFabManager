@@ -81,7 +81,7 @@ for (let i = 0; i < migrations.length; i++) {
 
 const dataDir=process.env.DATA_DIR||'./data';
 const ticketColumns=['id','project_id','title','description','acceptance','instructions','test_instructions','role_models','check_config','ticket_type','desired_behavior','unacceptable_behavior','agent_assignments','review_agents','required_capabilities'];
-const runtimeColumns=['status','flag','wait_reason','revision','approved_revision','branch','pr_number','pr_url','repair_count','approved_at','created_at','updated_at','retry_at','retry_count'];
+const runtimeColumns=['status','flag','wait_reason','revision','approved_revision','branch','pr_number','pr_url','repair_count','approved_at','created_at','updated_at','retry_at','retry_count','queue_order'];
 function ticketPaths(project:any,id:number) { return {spec:join(project.repo_path,'.darkfab','tickets',`DF-${id}.json`),state:join(dataDir,'ticket-state',`DF-${id}.json`)}; }
 function writeIfChanged(path:string,value:string) { if(existsSync(path)&&readFileSync(path,'utf8')===value)return; mkdirSync(dirname(path),{recursive:true}); const temp=`${path}.${process.pid}.tmp`; writeFileSync(temp,value); renameSync(temp,path); }
 function persistTicket(ticket:any,dependencies:number[]) {
@@ -117,8 +117,8 @@ db.exec(`CREATE TEMP TABLE tickets (
   revision INTEGER NOT NULL DEFAULT 1, approved_revision INTEGER, branch TEXT NOT NULL DEFAULT '',
   pr_number INTEGER, pr_url TEXT NOT NULL DEFAULT '', repair_count INTEGER NOT NULL DEFAULT 0,
   approved_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  retry_at TEXT NOT NULL DEFAULT '', retry_count INTEGER NOT NULL DEFAULT 0
-); CREATE INDEX temp.tickets_queue ON tickets(status,approved_at,id);`);
+  retry_at TEXT NOT NULL DEFAULT '', retry_count INTEGER NOT NULL DEFAULT 0, queue_order INTEGER
+); CREATE INDEX temp.tickets_queue ON tickets(status,queue_order,approved_at,id);`);
 if(!(db.prepare('PRAGMA table_info(tickets)').all() as any[]).some(x=>x.name==='review_agents'))db.exec("ALTER TABLE tickets ADD COLUMN review_agents TEXT NOT NULL DEFAULT '[]'");
 export function importProjectTickets(projectId:number) {
   const project=db.prepare('SELECT * FROM projects WHERE id=?').get(projectId) as any;
@@ -284,10 +284,10 @@ export function transaction<T>(callback: () => T): T {
 export function moveTicket(ticket: { id: number; status: string }, status: string, comment: string, synchronize: () => void) {
   transaction(() => {
     if (status === 'ready_check') {
-      db.prepare("UPDATE tickets SET status='ready_check',flag='',wait_reason='',approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(ticket.id);
+      db.prepare("UPDATE tickets SET queue_order=NULL,status='ready_check',flag='',wait_reason='',approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(ticket.id);
     } else {
       const waitReason = status === 'todo' && ticket.status === 'done' ? 'Returned to Todo' : '';
-      db.prepare("UPDATE tickets SET status=?,flag='',wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status, waitReason, ticket.id);
+      db.prepare("UPDATE tickets SET queue_order=CASE WHEN status=? THEN queue_order ELSE NULL END,status=?,flag='',wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status, status, waitReason, ticket.id);
     }
     if (comment) run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", ticket.id, 'User', comment);
     synchronize();
