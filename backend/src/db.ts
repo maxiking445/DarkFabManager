@@ -213,6 +213,11 @@ export const defaults: Record<string, string> = {
   ux: 'Check usability, information hierarchy, accessibility and interaction quality. Report concrete improvements.'
 };
 for (const [role, instructions] of Object.entries(defaults)) db.prepare('INSERT OR IGNORE INTO role_profiles(role,project_id,instructions) VALUES (?,0,?)').run(role, instructions);
+// Rename the original five seeded profiles in place. Restrict this migration to
+// their old labels so user-edited profile names remain untouched on later starts.
+const pilotNames=['Lee "Apollo" Adama','Kara "Starbuck" Thrace','Karl "Helo" Agathon','Sharon "Boomer" Valerii','Brendan "Hot Dog" Costanza'];
+const legacyNames=['Number Six','Number Eight','Number Three','Number One','Number Five'];
+for(let i=0;i<pilotNames.length;i++) db.prepare('UPDATE agent_profiles SET name=? WHERE id=? AND name=?').run(pilotNames[i],i+1,legacyNames[i]);
 for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringify({clarify:1, implement:2, test:1}),autoRetryQuota:'false',retryMinutes:'30',agentPermissions:JSON.stringify({codexApproval:'never',claudeMode:'acceptEdits',claudeAllowedTools:'Read,Glob,Grep,Edit,Write,Bash'})})) db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)').run(key,value);
 
 export function rows(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).all(...args) as Record<string, any>[]; }
