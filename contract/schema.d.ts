@@ -1001,7 +1001,7 @@ export interface components {
         /** @enum {string} */
         TicketType: "story" | "bugfix" | "feature";
         /** @enum {string} */
-        Provider: "codex" | "claude" | "ollama";
+        Provider: "codex" | "claude" | "ollama" | "gemini" | "opencode";
         /** @description Role key from the role catalog (clarify, implement, test, review, ux, or a custom role) */
         Role: string;
         ModelChoice: {
@@ -1265,7 +1265,7 @@ export interface components {
             role?: string;
             roles?: string[];
             /** @enum {string} */
-            provider: "" | "codex" | "claude" | "ollama";
+            provider: "" | "codex" | "claude" | "ollama" | "gemini" | "opencode";
             model?: string;
             /** @enum {string} */
             avatar?: "fox" | "owl" | "wolf" | "cat" | "bear" | "rabbit" | "otter" | "raven";
@@ -1424,7 +1424,7 @@ export interface components {
                 attempts: number;
             }[];
         };
-        /** @description Keyed by provider name (codex, claude, ollama, github) */
+        /** @description Keyed by provider name (codex, claude, ollama, gemini, opencode, github) */
         Providers: {
             [key: string]: components["schemas"]["ProviderStatus"];
         };
@@ -1570,7 +1570,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Providers by name (codex, claude, ollama, github) */
+            /** @description Providers by name (codex, claude, ollama, gemini, opencode, github) */
             200: {
                 headers: {
                     [name: string]: unknown;

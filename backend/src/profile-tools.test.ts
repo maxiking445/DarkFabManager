@@ -74,7 +74,7 @@ test('MCP manages the agent and role profiles used by the UI and REST API', asyn
     assert.equal(tools.get_agent.properties.id.exclusiveMinimum, 0);
     assert.equal(tools.get_role.properties.key.type, 'string');
     assert.equal(tools.create_agent.properties.roles.items.type, 'string');
-    assert.deepEqual(tools.update_agent.properties.provider.enum, ['', 'codex', 'claude', 'ollama']);
+    assert.deepEqual(tools.update_agent.properties.provider.enum, ['', 'codex', 'claude', 'ollama', 'gemini', 'opencode']);
     assert.equal(tools.update_agent.properties.role, undefined);
     assert.equal(tools.update_role.properties.project_id.type, 'integer');
     for (const tool of ['list_projects', 'list_tickets', 'create_ticket', 'create_schedule']) assert.ok(tools[tool]);

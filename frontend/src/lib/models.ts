@@ -10,7 +10,10 @@ export function modelOptions(provider: string, providers: Providers): string[] {
   const options: Record<string, string[]> = {
     codex: providers.codex?.models?.length ? providers.codex.models : CODEX_MODELS,
     claude: providers.claude?.models?.length ? providers.claude.models : CLAUDE_MODELS,
-    ollama: installed?.length ? installed : OLLAMA_FALLBACK
+    ollama: installed?.length ? installed : OLLAMA_FALLBACK,
+    // No hardcoded names: lists come from the CLI when available; otherwise users type a model ID.
+    gemini: providers.gemini?.models || [],
+    opencode: providers.opencode?.models || []
   };
   return options[provider] || [];
 }

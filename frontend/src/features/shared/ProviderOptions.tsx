@@ -4,5 +4,7 @@ export function ProviderOptions() {
     <option value="codex">Codex</option>
     <option value="claude">Claude</option>
     <option value="ollama">Ollama</option>
+    <option value="gemini">Gemini CLI</option>
+    <option value="opencode">OpenCode</option>
   </>;
 }

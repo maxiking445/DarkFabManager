@@ -30,7 +30,7 @@ export const agentSchema = z.object({
   name: z.string().trim().min(1).max(80),
   role: z.string().trim().max(40).optional(),
   roles: z.array(z.string().trim().min(1).max(40)).default([]),
-  provider: z.enum(['', 'codex', 'claude', 'ollama']),
+  provider: z.enum(['', 'codex', 'claude', 'ollama', 'gemini', 'opencode']),
   model: z.string().max(100).default(''),
   avatar: z.enum(['fox', 'owl', 'wolf', 'cat', 'bear', 'rabbit', 'otter', 'raven']).default('fox'),
   instructions: z.string().default(''),

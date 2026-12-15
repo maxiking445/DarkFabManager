@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 31,
+  "project_id": 1,
+  "title": "Gemini CLI and OpenCode Integration",
+  "description": "Darkfab currently supports Claude Code, Codex, and Ollama as agent providers. Extend the existing provider architecture to support Gemini CLI and OpenCode, allowing users to choose from a wider range of coding agents and AI models.\n\nBoth integrations should be treated as first-class providers and offer the same workflow integration as existing providers wherever technically supported.\n\n\nGemini CLI: https://github.com/google-gemini/gemini-cli\n\nGemini CLI documentation: https://geminicli.com/docs/\n\nOpenCode: https://github.com/anomalyco/opencode\n\nOpenCode documentation: https://opencode.ai/docs/",
+  "acceptance": "Gemini CLI and OpenCode are available in the agent provider selection.\n\nBoth providers can be configured and authenticated independently.\n\nAvailable models can be selected in the agent configuration.\n\nOpenCode supports selecting its underlying model provider.\n\nBoth providers successfully execute tasks in headless mode.\n\nBoth providers can participate in existing worker chains.\n\nAgents can read and modify repository files, execute commands, and run tests according to their assigned role and permissions.\n\nExecution output is displayed live in the Runs view.\n\nErrors, quota limits, and authentication issues are correctly classified and reported.\n\nGit commits use the responsible agent's configured name and role.\n\nExecution cancellation and timeout handling work correctly.\n\nCredentials are stored securely and isolated between configurations.\n\nAutomated integration tests cover successful execution and relevant failure scenarios for both providers.\n\nExisting provider integrations remain fully functional.\n\n",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Add Gemini CLI as a selectable agent provider.\n\nSupport non-interactive, headless execution.\n\nSupport officially available authentication methods suitable for automated execution.\n\nAllow users to select available Gemini models.\n\nCapture structured execution output, errors, and usage information where available.",
+  "unacceptable_behavior": "Requiring manual terminal interaction during automated agent execution.\n\nHardcoding model names or provider credentials.\n\nExposing API keys or authentication tokens in logs, console output, or error messages.\n\nSilently failing when authentication, quota, or execution errors occur.\n\nBypassing existing agent role restrictions or workflow validation.\n\nIntroducing separate workflow logic for each provider when existing abstractions can be reused.\n\nBreaking existing Claude Code, Codex, or Ollama integrations.\n\nSilently substituting another provider or model when the selected one is unavailable.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

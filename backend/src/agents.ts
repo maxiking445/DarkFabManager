@@ -3,6 +3,7 @@ import { codexModels, claudeModels, claudeFallbackModels } from './models.ts';
 import { readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { resolve, relative, isAbsolute, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
+import { runCliProvider, geminiStatus, opencodeStatus } from './cli-providers.ts';
 
 export type Role = 'clarify'|'implement'|'test'|'review';
 export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string };
@@ -42,6 +43,8 @@ export async function availability() {
   if(result.claude) result.claude.models=result.claude.available?await claudeModels():claudeFallbackModels;
   try { const response=await fetch(`${process.env.OLLAMA_URL||'http://127.0.0.1:11434'}/api/tags`,{signal:AbortSignal.timeout(3000)}); const body=await response.json() as any; result.ollama={available:response.ok,detail:response.ok?'Connected':`HTTP ${response.status}`,models:(body.models||[]).map((m:any)=>m.name)}; }
   catch(e) { result.ollama={available:false,detail:String(e),models:[]}; }
+  result.gemini=await geminiStatus();
+  result.opencode=await opencodeStatus();
   try { const gh=await command('gh',['auth','status'],process.cwd(),10000); result.github={available:gh.code===0,authenticated:gh.code===0,detail:gh.code===0?'Authenticated':'Login required',models:[]}; }
   catch { result.github={available:false,authenticated:false,detail:'GitHub CLI unavailable',models:[]}; }
   if(result.codex?.available) result.codex.models=[...new Set([...codexFallback,...await codexModels()])];
@@ -98,7 +101,8 @@ export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
     const args=['--print','--output-format','json','--json-schema',JSON.stringify(schema),'--permission-mode',mode,'--tools',allowed,'--allowedTools',allowed,'--permission-prompts','none']; if(input.model) args.push('--model',input.model);
     result=await command('claude',args,input.cwd,input.timeout,prompt,undefined,input.signal);
     try { const response=JSON.parse(result.stdout); const parsed=response.structured_output&&valid(response.structured_output)?response.structured_output:parseOutput(response.result||''); if(parsed) return parsed; } catch { /* classified below */ }
-  } else throw Error(`Unknown provider: ${input.provider}`);
+  } else if(input.provider==='gemini'||input.provider==='opencode') return runCliProvider(input.provider,input,prompt,parseOutput,classify);
+  else throw Error(`Unknown provider: ${input.provider}`);
   const message=(result.stderr||result.stdout).slice(-2000);
   return {outcome:'blocked',summary:result.code===0?'Agent returned an invalid result':message||'Agent failed',evidence:[],questions:[],conflicts:[],errorType:classify(message)};
 }

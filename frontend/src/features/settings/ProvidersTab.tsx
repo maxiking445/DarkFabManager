@@ -6,8 +6,8 @@ import { McpPanel } from './McpPanel.tsx';
 import { LoginPanel } from './LoginPanel.tsx';
 import type { SettingsSession } from '../../hooks/useSettingsSession.ts';
 
-const PROVIDER_CARDS = ['codex', 'claude', 'ollama', 'github'];
-const LIMITED_PROVIDERS = ['codex', 'claude', 'ollama'];
+const PROVIDER_CARDS = ['codex', 'claude', 'ollama', 'gemini', 'opencode', 'github'];
+const LIMITED_PROVIDERS = ['codex', 'claude', 'ollama', 'gemini', 'opencode'];
 
 export function ProvidersTab({ session }: { session: SettingsSession }) {
   const { state, setState, providers, setProviders, act } = useWorkspace();
@@ -39,7 +39,7 @@ export function ProvidersTab({ session }: { session: SettingsSession }) {
             <small>{pause.model || 'Default model'} is paused until {new Date(pause.until).toLocaleTimeString()} ({pause.attempts}× limit): {pause.reason}</small>
             <Button onClick={() => act(() => api.resumeModel(name, pause.model), 'Model resumed')}>Resume now</Button>
           </div>)}
-          {name !== 'ollama' && <Button onClick={() => startLogin(name)}>Sign in</Button>}
+          {!['ollama', 'gemini', 'opencode'].includes(name) && <Button onClick={() => startLogin(name)}>Sign in</Button>}
         </div>;
       })}</div>
       {login && <LoginPanel login={login} setLogin={setLogin} onRetry={startLogin} />}
