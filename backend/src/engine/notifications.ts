@@ -49,7 +49,7 @@ export function notifications(): NotificationItem[] {
     if (ticket.flag === 'quota' && latest) quotaAgents.push({ provider: String(latest.provider || ''), model: String(latest.model || '') });
     // An unresolved failure stays active while a retry is queued or running, so judge by the last finished run.
     const finished = row("SELECT * FROM runs WHERE ticket_id=? AND status NOT IN ('queued','running','pending') AND resolved_at IS NULL ORDER BY id DESC LIMIT 1", ticket.id);
-    const failed = !!finished && failedRun.has(finished.status) && stoppedByFailure.has(ticket.flag);
+    const failed = !!finished && (failedRun.has(finished.status) || (finished.status === 'blocked' && !!parse<any>(finished.result, {}).error)) && stoppedByFailure.has(ticket.flag);
     const red = failureFlags.has(ticket.flag) || failed;
     const reasons = [flagLabels[ticket.flag] || ticket.flag];
     for (const extra of [oneLine(ticket.wait_reason), finished && (failed || red) ? runError(finished) : '']) {

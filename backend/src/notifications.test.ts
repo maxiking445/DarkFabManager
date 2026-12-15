@@ -85,5 +85,11 @@ test('old failures do not revive, retries keep failures, unrelated providers sti
   assert.equal(notifications().find(i => i.ticket_id === 10)!.severity, 'yellow');
   for (let i = 0; i < 60; i++) run("INSERT INTO runs(ticket_id,role,provider,status,snapshot,result,job_id) VALUES (0,'implement','codex','failed','{}','{}',?)", 100 + i);
   assert.equal(notifications().filter(i => i.kind === 'run').length, 60);
+  run("INSERT INTO tickets(id,project_id,title) VALUES (30,1,'Blocked run')");
+  run("INSERT INTO runs(ticket_id,role,provider,status,snapshot,result) VALUES (30,'implement','codex','blocked','{}',?)", JSON.stringify({ error: 'tool crashed' }));
+  update(30, 'progress', 'blocked', 'stuck');
+  const item = notifications().find(i => i.ticket_id === 30)!;
+  assert.equal(item.severity, 'red');
+  assert.ok(item.reasons.includes('tool crashed'));
   await app.close(); db.close(); rmSync(dir, { recursive: true, force: true });
 });
