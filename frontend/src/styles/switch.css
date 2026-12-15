@@ -1,0 +1,7 @@
+.switch{position:relative;display:inline-flex;align-items:center;cursor:pointer}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.switch-track{width:38px;height:22px;border-radius:11px;background:#3a3f50;transition:background .15s;position:relative}
+.switch-track::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#b8bdcb;transition:transform .15s,background .15s}
+.switch input:checked+.switch-track{background:#2f9e63}
+.switch input:checked+.switch-track::after{transform:translateX(16px);background:#fff}
+.switch input:focus-visible+.switch-track{outline:2px solid #7aa2ff;outline-offset:2px}

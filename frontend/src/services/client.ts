@@ -66,6 +66,7 @@ export const api = {
   createJob: (body: Body<'JobInput'>) => unwrap(client.POST('/api/jobs', { body })),
   updateJob: (id: number, body: Body<'JobInput'>) => unwrap(client.PUT('/api/jobs/{id}', { params: { path: { id } }, body })),
   queue: () => unwrap(client.GET('/api/queue')),
+  setJobEnabled: (id: number, enabled: boolean) => unwrap(client.PATCH('/api/jobs/{id}/enabled', { params: { path: { id } }, body: { enabled } })),
   runJob: (id: number) => unwrap(client.POST('/api/jobs/{id}/run', { params: { path: { id } } })),
 
   // agents, roles, settings
