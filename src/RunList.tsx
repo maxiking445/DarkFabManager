@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
+import { routeHash } from './navigation';
 
 export type Run = {
   id: number;
@@ -18,26 +19,26 @@ export function mergeEvents(saved: RunEvent[], live: RunEvent[]) {
 }
 
 type Props = {
+  projectId: number;
   runs: Run[];
   selected: Run | null;
   events: RunEvent[];
   placeholder: string;
-  select: (run: Run | null) => void;
   cancel: (id: number) => void;
   badge: (status: string) => ReactNode;
 };
 
-export function RunList({runs, selected, events, placeholder, select, cancel, badge}: Props) {
+export function RunList({projectId, runs, selected, events, placeholder, cancel, badge}: Props) {
   // Work history can link to runs outside the latest 100 returned by /state.
   const entries = selected && !runs.some(run => run.id === selected.id) ? [selected, ...runs] : runs;
   return <div className="list">{entries.map(run => {
     const expanded = run.id === selected?.id;
     return <Fragment key={run.id}>
       <div className="run-row">
-        <button aria-expanded={expanded} onClick={() => select(expanded ? null : run)}>
+        <a aria-expanded={expanded} href={routeHash('runs', projectId, expanded ? 0 : run.id)}>
           <strong>#{run.id} · {run.ticket_id?`DF-${run.ticket_id}`:'Global'}{run.trigger_source&&` · ${run.trigger_source==='manual'?'Manual':'Scheduled'} · ${run.job_title}`} · {run.role}</strong>
           <span>{run.provider} {run.model}</span>{badge(run.status)}
-        </button>
+        </a>
         {run.status === 'running' && <button className="danger" onClick={() => cancel(run.id)}>Cancel</button>}
       </div>
       {expanded && <div className="panel">

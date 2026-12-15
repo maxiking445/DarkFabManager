@@ -51,13 +51,13 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 568 
       { tab: 'Agents', name: 'agent', field: 'Name' },
       { tab: 'Roles', name: 'role', field: 'Role name' },
     ]) {
-      await page.getByRole('button', { name: tab, exact: true }).click();
+      await page.getByRole('link', { name: tab, exact: true }).click();
       const lastCard = page.locator('.agent-tile, .role-tile').last();
       await lastCard.waitFor();
       const action = page.getByRole('button', { name: `Create ${name}`, exact: true });
       const heading = page.getByRole('heading', { name: `New ${name}`, exact: true });
 
-      await page.getByRole('button', { name: 'Scheduler', exact: true }).focus();
+      await page.getByRole('link', { name: 'Scheduler', exact: true }).focus();
       await page.keyboard.press('Tab');
       assert.ok(await action.evaluate(el => el === document.activeElement && el.matches(':focus-visible')));
       const position = await action.boundingBox();
@@ -100,8 +100,8 @@ test('ticket links restore selection after reload and browser history navigation
   await title.waitFor();
   await page.reload();
   await title.waitFor();
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.waitForURL('**/#/settings?project=2');
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.waitForURL('**/#/settings/providers?project=2');
   await page.goBack();
   await title.waitFor();
   await page.goForward();

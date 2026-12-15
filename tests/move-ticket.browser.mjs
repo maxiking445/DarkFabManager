@@ -59,7 +59,7 @@ test('the board confirms single-ticket moves and treats every dismissal as a can
   const column = status => page.locator('.column').filter({
     has: page.getByText(status, { exact: true }),
   });
-  const card = page.getByRole('button', { name: /Movable ticket/ });
+  const card = page.getByRole('link', { name: /Movable ticket/ });
   const dialog = page.getByRole('dialog', { name: 'Move DF-' + id });
   const comment = dialog.getByRole('textbox', { name: 'Comment (optional)' });
   const close = dialog.getByRole('button', { name: 'Close move dialog' });
@@ -100,7 +100,7 @@ test('the board confirms single-ticket moves and treats every dismissal as a can
 
   await card.dragTo(column('Ready Check'));
   await confirm.click();
-  await column('Ready Check').getByRole('button', { name: /Movable ticket/ }).waitFor();
+  await column('Ready Check').getByRole('link', { name: /Movable ticket/ }).waitFor();
   await checkTicket('ready_check', []);
 
   await page.setViewportSize({ width: 320, height: 568 });
@@ -115,7 +115,7 @@ test('the board confirms single-ticket moves and treats every dismissal as a can
   const message = 'Ready to start.\nKeep the existing checks.';
   await comment.fill(message);
   await confirm.click();
-  await column('Todo').getByRole('button', { name: /Movable ticket/ }).waitFor();
+  await column('Todo').getByRole('link', { name: /Movable ticket/ }).waitFor();
   await checkTicket('todo', [message]);
 
   await dispatchDrop('Done');
