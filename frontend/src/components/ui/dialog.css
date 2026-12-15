@@ -1,0 +1,126 @@
+.editor-dialog {
+  position: fixed;
+  width: min(720px, calc(100% - 24px));
+  max-width: none;
+  max-height: min(90dvh, calc(100dvh - 24px));
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 25px 80px #0008;
+}
+
+.editor-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-dialog-wide {
+  width: min(1120px, calc(100% - 24px));
+}
+
+.editor-dialog::backdrop {
+  background: #05060acc;
+}
+
+html:has(.editor-dialog[open]) {
+  overflow: hidden;
+}
+
+.dialog-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.dialog-heading h2 {
+  margin: 6px 0 0;
+}
+
+.dialog-heading p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+.dialog-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--secondary);
+  border-radius: 8px;
+}
+
+.dialog-close:hover {
+  background: var(--highlight);
+  color: var(--accent);
+}
+
+.editor-dialog :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.dialog-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 20px;
+  scroll-padding: 8px;
+}
+
+.dialog-body .panel {
+  background: var(--card);
+  border-color: var(--line);
+}
+
+.dialog-body :is(input, select, textarea) {
+  color: var(--text);
+  background: var(--input);
+  border-color: var(--control);
+}
+
+.dialog-body :is(h3, .field, .checkbox-list label, .prose, .move-ticket-ids, .comment p, .run-link, .linked-search-row, .linked-ticket-open) {
+  color: var(--secondary);
+}
+
+.dialog-body .muted {
+  color: var(--muted) !important;
+}
+
+.board-move-options button:disabled {
+  color: var(--muted);
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 12px 20px;
+}
+
+.dialog-error {
+  max-height: 20dvh;
+  overflow: auto;
+  padding: 8px 20px;
+  background: var(--error-bg);
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .dialog-heading,
+  .dialog-body,
+  .dialog-actions {
+    padding-inline: 14px;
+  }
+}

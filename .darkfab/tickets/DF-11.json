@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 11,
+  "project_id": 1,
+  "title": "Replace the browser move prompt with an optional comment dialog",
+  "description": "Moving a ticket to a new status currently opens the browser’s native prompt asking for a comment.",
+  "acceptance": "1. A styled dialog replaces the browser prompt for single-ticket status moves. 2. It shows the destination status and offers an optional multiline comment, Confirm and Cancel. 3. Cancel leaves ticket statuses and comments unchanged. 4. A bulk move from the multi-select board flow opens exactly one dialog; after confirmation, every successfully moved ticket receives the same comment when provided. 5. Empty comments create no comment entries. 6. Focus, Escape, close button placement and narrow-screen layout are accessible and consistent with other dialogs.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "When a ticket is moved to another status, show a DarkFab-styled confirmation dialog with the destination status and an optional comment field. The user can confirm without text or cancel without moving. When several selected tickets are moved together, show one dialog and append the same entered comment to every moved ticket.",
+  "unacceptable_behavior": "Using window.prompt or another browser-native dialog, requiring a comment, moving tickets after Cancel, prompting once per selected ticket, or writing the comment to only one ticket in a bulk move.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

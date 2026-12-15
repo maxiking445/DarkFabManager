@@ -26,9 +26,48 @@ npm run build
 npm start
 ```
 
-The app listens on `127.0.0.1:3000` by default. `npm run dev` starts the API and Vite development server; open the Vite URL. Set `DATA_DIR` for persistent data and `PROJECT_ROOT` to restrict project paths. The Docker configuration uses `/data/repos` as that root. `HOST` and `PORT` control the bind address.
+The app listens on `127.0.0.1:3000` by default. `npm run dev` starts the API and the Vite development server (`frontend`); open the Vite URL. Set `DATA_DIR` for persistent data and `PROJECT_ROOT` to restrict project paths. The Docker configuration uses `/data/repos` as that root. `HOST` and `PORT` control the bind address.
 
 Run `npm test` for API, persistence and a complete simulated workflow using local Git and fake provider/GitHub CLIs. Run `npm run build` for TypeScript and frontend checks.
+Run `npx playwright install chromium` to install the test browser, then run `npm run test:dialogs` to check dialog placement and dismissal at desktop and narrow widths.
+
+## Continuous integration
+
+CI runs on pull requests and pushes to `main`. Open the **verify** check in the pull request to see the first failing step and its logs.
+
+To reproduce the checks from the repository root on Linux, use Node.js 24, npm, Git and a running Docker engine. No production credentials are required.
+
+```sh
+npm ci --include=dev &&
+npm test &&
+npm run build &&
+docker build --tag darkfabmanager:ci .
+```
+
+## Project layout
+
+The repository is an npm workspace with three packages that only meet at the API contract.
+
+```
+contract/   openapi.yaml (the contract), schema.d.ts (generated types), ticket-status.ts (code both sides share)
+backend/    Fastify API, SQLite, ticket engine and agent runners   (backend/src)
+frontend/   React + Vite single page app                            (frontend/src)
+tests/      Playwright browser tests (need Chromium: npx playwright install chromium)
+```
+
+**Backend** (`backend/src`): `routes/` has one file per API area, `schemas.ts` validates requests, `serializers.ts` shapes responses, `services/` holds logic that is not HTTP (repository files, MCP server), and `engine/` is the ticket workflow split by concern (dispatch, runner, git, pull requests, verification, scheduler).
+
+**Frontend** (`frontend/src`): `App.tsx` wires the URL, workspace data and the ticket dialog to the views. `features/<area>/` holds one folder per screen (board, tickets, projects, runs, decisions, settings, agents), `components/ui` has the shared building blocks (Button, Modal, TextField, Badge, ...), `components/layout` the shell, `hooks/` the data hooks, `services/` the typed API client and `styles/` the CSS in small files imported in order by `styles/index.css`.
+
+### Changing the API
+
+1. Edit `contract/openapi.yaml`.
+2. Run `npm run contract:generate` to update `contract/schema.d.ts`.
+3. Change backend and frontend; both are type-checked against the generated types.
+
+`backend/src/contract.test.ts` fails when a route exists only in the contract or only in the server, and when real responses no longer match their schemas. `npm run build` fails when `schema.d.ts` is out of date.
+
+Tests: `npm test` runs backend and frontend unit tests. Browser tests: `node --import tsx --test tests/<file>` after `npm run build` (see the header of each file).
 
 ## Workflow
 
@@ -47,3 +86,7 @@ The end-to-end GitHub flow needs a valid authenticated `gh` session, reachable G
 In Settings → Providers, use **Set up application MCP**. Codex registration is read back and verified; restart Codex afterwards so existing sessions load `darkfab-manager`. Docker Compose mounts `${CODEX_HOME:-$HOME/.codex}` at `/host-codex` so the button updates the host user’s Codex configuration. This mount grants the trusted local manager access to that Codex directory; the container user needs write permission. Worker credentials continue to use `/data/home`. Recreate older containers with `docker compose up -d --build` to apply the mount. For a custom deployment, mount the host Codex directory and set `MCP_CODEX_HOME` to its container path.
 
 Claude registration uses user scope for the account running the manager. In Docker that is the container account; the UI displays the command to run on the host for desktop Claude. Setup errors are displayed instead of reporting successful registration.
+
+Use MCP's `list_agents`, `get_agent`, `create_agent`, `update_agent` and `delete_agent` to manage worker profiles. Agent IDs are numeric and the `roles` array uses role catalog keys. Use `list_roles`, `get_role`, `create_role`, `update_role` and `delete_role` to manage the catalog. A role's key is fixed at creation. Use `project_id` on `update_role` to save a project's instructions for that role. Omit it to edit global instructions.
+
+DarkFab blocks agent deletion while any ticket assignment, reviewer chain or schedule refers to the agent. Built-in roles and roles assigned to any agent are protected. Deleting an unassigned custom role also removes its global and project instructions.

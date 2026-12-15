@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 14,
+  "project_id": 1,
+  "title": "Add GitHub CI pipeline and verify a successful run",
+  "description": "The repository needs an automated GitHub Actions quality gate for changes and main.",
+  "acceptance": "1. The workflow runs on a pull request and a main push. 2. Dependency installation, tests, production build and Docker image build pass on GitHub Actions. 3. A deliberately failing check makes the job fail. 4. The completed successful run is linked in the ticket or PR as evidence.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Add a GitHub Actions CI workflow for pull requests and pushes to main. Install dependencies reproducibly, run the project test suite and production build, and check that the container image builds. Make failures visible in the pull request and document how to run the same checks locally.",
+  "unacceptable_behavior": "A green workflow that skips tests or build, reliance on production secrets for pull-request checks, or an unverified workflow file that has never completed on GitHub.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

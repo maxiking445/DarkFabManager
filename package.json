@@ -3,29 +3,25 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "contract",
+    "backend",
+    "frontend"
+  ],
   "scripts": {
-    "dev": "concurrently -k \"tsx watch server/index.ts\" \"vite --host 127.0.0.1\"",
-    "build": "tsc --noEmit && vite build",
-    "start": "tsx server/index.ts",
-    "test": "node --import tsx --test server/*.test.ts"
-  },
-  "dependencies": {
-    "@fastify/cors": "^11.1.0",
-    "@fortawesome/free-solid-svg-icons": "^7.3.1",
-    "@fortawesome/react-fontawesome": "^3.5.0",
-    "fastify": "^5.6.0",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "zod": "^4.1.0"
+    "test:theme": "node --test tests/theme.test.mjs",
+    "dev": "concurrently -k \"tsx watch backend/src/index.ts\" \"npm run dev -w frontend\"",
+    "build": "npm run contract:check && npm run build -w backend && npm run build -w frontend",
+    "start": "tsx backend/src/index.ts",
+    "test": "npm run test -w backend && npm run test -w frontend",
+    "contract:generate": "npm run generate -w contract",
+    "contract:check": "npm run check -w contract",
+    "test:dialog": "node --test tests/ticket-dialog.mjs",
+    "test:dialogs": "npm run build -w frontend && node --test test/dialogs.test.mjs"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
-    "@vitejs/plugin-react": "^5.1.0",
     "concurrently": "^9.2.0",
-    "tsx": "^4.20.0",
     "typescript": "^5.9.0",
-    "vite": "^7.2.0"
+    "playwright": "^1.66.0"
   }
 }
