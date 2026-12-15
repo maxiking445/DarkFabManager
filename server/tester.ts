@@ -1,0 +1,48 @@
+import { command } from './process.ts';
+
+export const testerInstructions = `Compare the implementation and existing tests with every acceptance criterion. Fill coverage gaps yourself by creating or extending unit tests, including edge cases, regressions, fixtures and mocks. Never return a ticket solely for missing tests. Use conventional test directories or filenames such as tests/, __mocks__/, *.test.ts or *_test.py. Extend existing tests additively. Edit only test files in the assigned worktree. Never change production code, remove, skip or weaken tests, or ignore known defects. Leave changes uncommitted. The manager commits and pushes tests to the existing PR branch even for failing tests. Do not run Git mutations, create branches or PRs, or merge.
+Run the updated suite after your last edit. If permissions prevent execution, the manager can run a configured testCommand. Report coverage assessed, tests added, results and remaining issues. Include an evidence entry starting with "Suite:" giving the command and actual result when you ran it. Fail for implementation defects with failing test names, expected and actual behavior and reproduction steps. Block if coverage remains insufficient or verification is unavailable. Pass only with sufficient coverage and successful verification.`;
+
+export function isTestPath(path:string) {
+  return !path.split('/').includes('..') &&
+    /(?:^|\/)(?:tests?|fixtures?|mocks?|__tests__|specs?|__mocks__|__fixtures__)\/|(?:^|\/)(?:test_[^/]+\.py|conftest\.py)$|(?:[._-](?:test|spec|mock|fixture)|Tests?)\.[^/.]+$/.test(path);
+}
+
+type Git = (args:string[],cwd:string)=>Promise<string>;
+
+export async function beginTesting(git:Git,cwd:string,branch:string,target:string) {
+  if(!branch || branch===target || await git(['branch','--show-current'],cwd)!==branch)
+    throw Error('Testing requires the existing feature branch');
+  if(await git(['status','--porcelain'],cwd)) throw Error('Testing requires a clean worktree');
+  const head=await git(['rev-parse','HEAD'],cwd);
+  const remote=await git(['ls-remote','origin',`refs/heads/${branch}`],cwd);
+  if(remote.split(/\s/)[0]!==head) throw Error('Feature branch differs from origin. Synchronize before testing.');
+  return head;
+}
+
+export async function publishTests(git:Git,cwd:string,branch:string,head:string,id:number,name?:string) {
+  if(await git(['branch','--show-current'],cwd)!==branch || await git(['rev-parse','HEAD'],cwd)!==head)
+    throw Error('Tester changed the branch or HEAD. Inspect the worktree before retrying.');
+  await git(['add','-A'],cwd);
+  const paths=(await git(['diff','--cached','--no-renames','--name-only','-z'],cwd)).split('\0').filter(Boolean);
+  if(!paths.length) return;
+  const invalid=paths.filter(path=>!isTestPath(path));
+  const unsafe=await git(['diff','--cached','--no-renames','--diff-filter=DT','--name-only'],cwd);
+  const modes=await git(['diff','--cached','--summary'],cwd);
+  const patch=await git(['diff','--cached','--no-ext-diff','-U0'],cwd);
+  if(invalid.length || unsafe || /create mode (120000|160000)|mode change/.test(modes) ||
+    /^-(?!-- ).*\b(?:test|it|describe|expect|assert\w*|def test_\w+|func Test\w+)\b/m.test(patch) ||
+    /^\+.*(?:\b(?:test|it|describe)\.(?:skip|only|todo)\b|@(?:pytest\.mark\.(?:skip|xfail)|unittest\.skip|Disabled|Ignore)\b)/m.test(patch)) {
+    await git(['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local','stash','push','-m',`Rejected tester edits DF-${id}`],cwd);
+    throw Error(`Tester edits outside permitted scope or disabling tests were stashed: ${invalid.join(', ')||unsafe||paths.join(', ')}`);
+  }
+  const author=`${name?.trim()||'DarkFab Agent'} (Tester)`;
+  const result=await command('git',['commit','-m',`test: DF-${id} extend unit coverage`],cwd,120000,undefined,undefined,undefined,{
+    ...process.env,GIT_AUTHOR_NAME:author,GIT_COMMITTER_NAME:author,
+    GIT_AUTHOR_EMAIL:'agent@darkfab.local',GIT_COMMITTER_EMAIL:'agent@darkfab.local'
+  });
+  if(result.code) throw Error(result.stderr||result.stdout);
+  const sha=await git(['rev-parse','HEAD'],cwd);
+  await git(['push','origin',`${sha}:refs/heads/${branch}`],cwd);
+  return `Tests pushed by ${author} at ${sha}: ${paths.join(', ')}`;
+}

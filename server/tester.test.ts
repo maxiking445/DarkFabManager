@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { codexExecArgs } from './agents.ts';
+import { beginTesting, isTestPath, publishTests } from './tester.ts';
+
+test('tester can edit while reviewer remains read-only',()=>{
+  const args=(role:'test'|'review')=>codexExecArgs({role,cwd:'.',model:''},false);
+  assert.ok(args('test').includes('workspace-write'));
+  assert.ok(args('review').includes('read-only'));
+  for(const file of ['tests/fixtures/a.json','__mocks__/service.js','src/a.spec.ts','test_a.py','a_test.go','AccountTest.java'])
+    assert.ok(isTestPath(file),file);
+  for(const file of ['src/service.ts','tests/../src/a.ts','package.json','contest/main.js'])
+    assert.equal(isTestPath(file),false,file);
+});
+
+test('tester cannot publish production edits, deleted tests or skipped assertions',async t=>{
+  const cwd=mkdtempSync(join(tmpdir(),'darkfab-tester-'));
+  t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  const git=async(args:string[],dir=cwd)=>execFileSync('git',args,{cwd:dir,stdio:'pipe'}).toString().trim();
+  const write=(path:string,value:string)=>writeFileSync(join(cwd,path),value);
+  await git(['init','-b','feature']);
+  write('main.js','original');
+  write('main.test.js',"test('feature', check)");
+  await git(['add','.']);
+  await git(['-c','user.name=Setup','-c','user.email=setup@example.org','commit','-m','start']);
+  await git(['remote','add','origin','.']);
+  const head=await beginTesting(git,cwd,'feature','main');
+  await assert.rejects(beginTesting(git,cwd,'feature','feature'),/feature branch/);
+  for(const edit of [
+    ()=>write('main.js','changed'),
+    ()=>rmSync(join(cwd,'main.test.js')),
+    ()=>write('main.test.js',"test.skip('feature', check)"),
+    ()=>write('main.test.js','')
+  ]) {
+    edit();
+    await assert.rejects(beginTesting(git,cwd,'feature','main'),/clean worktree/);
+    await assert.rejects(publishTests(git,cwd,'feature',head,27,'Test Agent'),/stashed/);
+    assert.equal(await git(['status','--porcelain']),'');
+    assert.equal(await git(['rev-parse','HEAD']),head);
+  }
+  assert.equal(await publishTests(git,cwd,'feature',head,27,'Test Agent'),undefined);
+});
