@@ -63,6 +63,7 @@ export async function ticketRoutes(app: FastifyInstance) {
       review_agents: parse(t.review_agents, '[]'),
       required_capabilities: parse(t.required_capabilities, {}),
       dependencies: rows('SELECT depends_on FROM dependencies WHERE ticket_id=?', id).map(x => x.depends_on),
+      links: rows(`SELECT t.id,t.project_id,t.title,t.status,p.name AS project_name FROM ticket_links l JOIN tickets t ON t.id=CASE WHEN l.ticket_low=? THEN l.ticket_high ELSE l.ticket_low END JOIN projects p ON p.id=t.project_id WHERE l.ticket_low=? OR l.ticket_high=? ORDER BY p.name,t.id`, id, id, id),
       comments: rows('SELECT * FROM comments WHERE ticket_id=? ORDER BY id', id),
       runs: rows('SELECT * FROM runs WHERE ticket_id=? ORDER BY id', id).map(runView),
       checks: rows('SELECT * FROM checks WHERE ticket_id=? ORDER BY id DESC', id)
@@ -78,8 +79,36 @@ export async function ticketRoutes(app: FastifyInstance) {
       run('DELETE FROM dependencies WHERE ticket_id=? OR depends_on=?', id, id);
       run('DELETE FROM checks WHERE ticket_id=?', id);
       run('DELETE FROM runs WHERE ticket_id=?', id);
+      run('DELETE FROM ticket_links WHERE ticket_low=? OR ticket_high=?', id, id);
       run('DELETE FROM tickets WHERE id=?', id);
     });
+    return { ok: true };
+  });
+
+  // Ticket links are informational only: they never touch the `dependencies` table.
+  app.get('/api/tickets/search', async (req: any) => {
+    const query = String(req.query?.q || '').trim(), projectFilter = Number(req.query?.project_id) || 0, current = Number(req.query?.current_project_id) || 0;
+    if (!query) return [];
+    const escape = (s: string) => s.replace(/[\\%_]/g, '\\$&');
+    const like = `%${escape(query)}%`, idQuery = query.replace(/^DF-/i, ''), idLike = `%${escape(idQuery)}%`;
+    return rows(`SELECT t.id,t.project_id,t.title,t.status,p.name AS project_name FROM tickets t JOIN projects p ON p.id=t.project_id
+      WHERE (?=0 OR t.project_id=?) AND (CAST(t.id AS TEXT) LIKE ? ESCAPE '\\' OR t.title LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\')
+      ORDER BY CASE WHEN t.project_id=? THEN 0 ELSE 1 END, CASE WHEN CAST(t.id AS TEXT)=? THEN 0 ELSE 1 END, p.name,t.id LIMIT 30`,
+    projectFilter, projectFilter, idLike, like, like, current, idQuery);
+  });
+
+  app.post('/api/tickets/:id/links', async (req: any, reply) => {
+    const id = params(req), other = Number(body(req).ticket_id);
+    if (!ticket(id) || !Number.isInteger(other) || other <= 0 || !ticket(other)) return bad(reply, 'Ticket not found', 404);
+    if (id === other) return bad(reply, 'A ticket cannot link to itself');
+    run('INSERT OR IGNORE INTO ticket_links(ticket_low,ticket_high) VALUES (?,?)', Math.min(id, other), Math.max(id, other));
+    return reply.code(201).send({ ok: true });
+  });
+
+  app.delete('/api/tickets/:id/links/:otherId', async (req: any, reply) => {
+    const id = params(req), other = Number(req.params.otherId);
+    if (!ticket(id) || !Number.isInteger(other) || !ticket(other)) return bad(reply, 'Ticket not found', 404);
+    run('DELETE FROM ticket_links WHERE ticket_low=? AND ticket_high=?', Math.min(id, other), Math.max(id, other));
     return { ok: true };
   });
 

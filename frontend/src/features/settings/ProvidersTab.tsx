@@ -1,8 +1,8 @@
-import { useState } from 'react';
 import { api } from '../../services/client.ts';
-import type { McpSetupResult, Settings } from '../../services/types.ts';
+import type { Settings } from '../../services/types.ts';
 import { Badge, Button, Panel, SelectField } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
+import { McpPanel } from './McpPanel.tsx';
 import { LoginPanel } from './LoginPanel.tsx';
 import type { SettingsSession } from '../../hooks/useSettingsSession.ts';
 
@@ -12,7 +12,6 @@ const LIMITED_PROVIDERS = ['codex', 'claude', 'ollama'];
 export function ProvidersTab({ session }: { session: SettingsSession }) {
   const { state, setState, providers, setProviders, act } = useWorkspace();
   const { login, setLogin } = session;
-  const [mcpSetup, setMcpSetup] = useState<McpSetupResult | null>(null);
   const settings = state.settings;
 
   const patchSettings = (patch: Partial<Settings>) => setState(s => ({ ...s, settings: { ...s.settings, ...patch } }));
@@ -22,12 +21,6 @@ export function ProvidersTab({ session }: { session: SettingsSession }) {
     const result = await api.startLogin(name);
     setLogin({ id: result.id, provider: name, status: 'running', output: '' });
   }, 'Login started');
-
-  const setupMcp = (name: 'codex' | 'claude') => act(async () => {
-    const result = await api.setupMcp(name);
-    setMcpSetup(result);
-    if (!result.configured) throw new Error(result.message);
-  }, 'MCP registration verified');
 
   return <>
     <Panel>
@@ -42,7 +35,6 @@ export function ProvidersTab({ session }: { session: SettingsSession }) {
           <small>{provider?.detail || 'Checking…'}</small>
           <small>{provider?.models?.join(', ')}</small>
           {name !== 'ollama' && <Button onClick={() => startLogin(name)}>Sign in</Button>}
-          {(name === 'codex' || name === 'claude') && <Button onClick={() => setupMcp(name)}>Set up application MCP</Button>}
         </div>;
       })}</div>
       {login && <LoginPanel login={login} setLogin={setLogin} onRetry={startLogin} />}
@@ -71,10 +63,6 @@ export function ProvidersTab({ session }: { session: SettingsSession }) {
       </label>)}
       <Button variant="primary" onClick={() => act(() => api.saveSettings({ providerLimits: settings.providerLimits }))}>Save worker limits</Button>
     </Panel>
-    {mcpSetup && <div className="summary">
-      <strong>{mcpSetup.provider} MCP configuration</strong>
-      <p>{mcpSetup.message}</p>
-      <pre className="snapshot">{mcpSetup.output}{`\n\nCommand:\n${mcpSetup.command}`}</pre>
-    </div>}
+    <McpPanel />
   </>;
 }
