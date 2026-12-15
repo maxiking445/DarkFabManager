@@ -128,3 +128,27 @@ test('tester can add helpers and assertions but cannot bypass existing TypeScrip
   await publishTests(git,cwd,'feature',head,27);
   assert.equal(await git(['show','feature:feature.test.ts'],join(root,'origin.git')),extended.trim());
 });
+
+test('tester cannot bypass an existing Python assertion with an early return', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'darkfab-python-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'repo');
+  const remote = join(root, 'origin.git');
+  const git = async (args: string[], dir = cwd) =>
+    execFileSync('git', args, { cwd: dir, stdio: 'pipe' }).toString().trim();
+  await git(['init', '--bare', remote], root);
+  await git(['init', '-b', 'feature', cwd], root);
+  await git(['remote', 'add', 'origin', remote]);
+  const file = join(cwd, 'test_feature.py');
+  const original = "def test_feature():\n    assert 'broken' == 'implemented'\n";
+  writeFileSync(file, original);
+  await git(['add', '.']);
+  await git(['-c', 'user.name=Setup', '-c', 'user.email=setup@example.org', 'commit', '-m', 'start']);
+  await git(['push', 'origin', 'feature']);
+  const head = await beginTesting(git, cwd, 'feature', 'main');
+  const disabled = original.replace('    assert', '    return\n    assert');
+  writeFileSync(file, disabled);
+  await assert.rejects(publishTests(git, cwd, 'feature', head, 27), /stashed/);
+  assert.equal(await git(['show', 'stash@{0}:test_feature.py']), disabled.trim());
+  assert.equal(await git(['rev-parse', 'refs/heads/feature'], remote), head);
+});
