@@ -3,9 +3,12 @@ import test from 'node:test';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
-function luminance(hex) {
-  const [red, green, blue] = hex.match(/\w{2}/g).map(channel => {
-    const value = Number.parseInt(channel, 16) / 255;
+function luminance(color) {
+  const channels = color.startsWith('#')
+    ? color.slice(1).match(/../g).map(channel => Number.parseInt(channel, 16))
+    : color.match(/\d+/g).map(Number);
+  const [red, green, blue] = channels.map(channel => {
+    const value = channel / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   });
   return red * 0.2126 + green * 0.7152 + blue * 0.0722;
@@ -37,10 +40,12 @@ test('theme follows the system until a keyboard choice and survives automatic up
     };
   });
   let name = 'Initial';
+  const ticket = { id: 1, project_id: 1, title: 'Theme test ticket', status: 'draft', flag: 'blocked', priority: 2 };
   await page.route('**/api/state', route => route.fulfill({ json: {
-    projects: [{ id: 1, name }], tickets: [], agents: [], roles: [], jobs: [], runs: [], settings: {}
+    projects: [{ id: 1, name }], tickets: [ticket], agents: [], roles: [], jobs: [], runs: [], settings: {}
   }}));
   await page.route('**/api/providers', route => route.fulfill({ json: {} }));
+  await page.route('**/api/tickets/1', route => route.fulfill({ json: ticket }));
   await page.goto(server.resolvedUrls.local[0]);
   const toggle = page.getByRole('button', { name: /theme, switch to/i });
   async function check(theme) {
@@ -50,6 +55,8 @@ test('theme follows the system until a keyboard choice and survives automatic up
   }
   await check('dark');
   await page.emulateMedia({ colorScheme: 'light' });
+  await check('light');
+  await page.reload();
   await check('light');
   assert.equal(await page.getByRole('button', { name: /refresh/i }).count(), 0);
   const bounds = await toggle.boundingBox();
@@ -103,5 +110,65 @@ test('theme follows the system until a keyboard choice and survives automatic up
       assertContrast(colors[foreground], colors[background], minimum, `${theme} ${foreground} on ${background}`);
     }
     if (theme === 'light') await toggle.click();
+  }
+
+  for (const [width, height] of [[1280, 800], [360, 800]]) {
+    await page.setViewportSize({ width, height });
+    for (const theme of ['dark', 'light']) {
+      await check(theme);
+      await page.getByRole('link', { name: 'Board', exact: true }).click();
+      const card = page.getByRole('link', { name: /Theme test ticket/ });
+      await card.waitFor();
+      const badge = card.getByText('blocked', { exact: true });
+      const badgeColors = await badge.evaluate(el => {
+        const style = getComputedStyle(el);
+        return [style.color, style.backgroundColor];
+      });
+      assertContrast(...badgeColors, 4.5, `${theme} board status at ${width}px`);
+
+      const dataTransfer = await page.evaluateHandle(() => {
+        const data = new DataTransfer();
+        data.setData('ticket-id', '1');
+        return data;
+      });
+      await page.locator('.column').filter({
+        has: page.getByText('Ready Check', { exact: true }),
+      }).dispatchEvent('drop', { dataTransfer });
+      await dataTransfer.dispose();
+
+      const dialog = page.getByRole('dialog', { name: 'Move DF-1' });
+      await dialog.waitFor();
+      const destination = dialog.getByText('Destination', { exact: false });
+      const dialogBackground = await dialog.evaluate(el => getComputedStyle(el).backgroundColor);
+      const destinationColor = await destination.evaluate(el => getComputedStyle(el).color);
+      assertContrast(destinationColor, dialogBackground, 4.5, `${theme} move dialog at ${width}px`);
+
+      await page.keyboard.press('Tab');
+      const cancel = dialog.getByRole('button', { name: 'Cancel' });
+      assert.ok(await cancel.evaluate(el => el === document.activeElement));
+      const outline = await cancel.evaluate(el => {
+        const style = getComputedStyle(el);
+        return { color: style.outlineColor, style: style.outlineStyle };
+      });
+      assert.equal(outline.style, 'solid');
+      assertContrast(outline.color, dialogBackground, 3, `${theme} dialog focus at ${width}px`);
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+
+      await card.click();
+      await page.getByRole('heading', { name: 'Theme test ticket' }).waitFor();
+      await page.getByRole('link', { name: 'Runs', exact: true }).click();
+      await page.getByRole('heading', { name: 'Runs', exact: true }).waitFor();
+      await page.getByRole('link', { name: 'Needs attention', exact: true }).click();
+      await page.getByRole('heading', { name: 'Needs attention', exact: true }).waitFor();
+      await page.getByRole('link', { name: 'Projects', exact: true }).click();
+      await page.getByRole('button', { name: /new project/i }).click();
+      await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.getByRole('link', { name: 'Settings', exact: true }).click();
+      await page.getByRole('heading', { name: 'Providers', exact: true }).waitFor();
+      await check(theme);
+      await toggle.click();
+    }
   }
 });
