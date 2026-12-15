@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": 19,
+  "project_id": 1,
+  "title": "Title Preserve Current View and Selected Ticket Through URL-Based Navigation",
+  "description": "Currently, refreshing the application while navigating a specific view, such as the Runs view, redirects the user to the main Board view. Additionally, opened tickets are not represented in the URL, preventing users from restoring or directly accessing their previous navigation state.\n\nDesired behavior\nThe application should use URL-based routing to represent the current view and relevant selected entities. Refreshing the page should restore the exact view and opened ticket instead of redirecting to the default Board view.",
+  "acceptance": "Each major application view has a dedicated URL.\n\nRefreshing the Runs view keeps the user in the Runs view.\n\nOpening a ticket updates the URL with its unique identifier.\n\nRefreshing the page with an open ticket automatically restores that ticket.\n\nDeep links can be bookmarked and shared.\n\nBrowser back and forward navigation works correctly.\n\nInvalid or unavailable deep links are handled gracefully.\n\nExisting navigation functionality remains operational.",
+  "instructions": "",
+  "test_instructions": "",
+  "priority": 2,
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "The application should use URL-based routing to represent the current view and relevant selected entities. Refreshing the page should restore the exact view and opened ticket instead of redirecting to the default Board view.\n\nOpening a ticket should update the URL with its unique identifier, allowing users to bookmark, share, and directly access specific tickets.",
+  "unacceptable_behavior": "Redirecting users to the Board view after a page refresh.\n\nLosing the currently opened ticket after refreshing.\n\nUsing identical URLs for different application views.\n\nBeing unable to directly access a specific ticket through its URL.\n\nBreaking browser back and forward navigation.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

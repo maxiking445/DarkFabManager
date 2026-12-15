@@ -152,6 +152,16 @@ if(scheduledInfo.some(x=>x.name==='project_id'&&x.notnull===1)) {
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='timezone'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'");
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='scope'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN scope TEXT NOT NULL DEFAULT 'project'");
 
+if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='job_id')) {
+  db.exec(`BEGIN IMMEDIATE;
+    ALTER TABLE runs ADD COLUMN job_id INTEGER;
+    ALTER TABLE runs ADD COLUMN job_title TEXT;
+    ALTER TABLE runs ADD COLUMN trigger_source TEXT;
+    ALTER TABLE runs ADD COLUMN requested_at TEXT;
+    CREATE INDEX runs_job ON runs(job_id,id);
+    COMMIT;`);
+}
+
 let inTransaction=false,pendingFlush=false;
 function flushTickets() {
   for(const ticket of db.prepare('SELECT * FROM temp.tickets').all() as any[]) {
