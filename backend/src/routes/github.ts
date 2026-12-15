@@ -23,7 +23,7 @@ export async function integrationRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/login/:provider', async (req: any, reply) => {
-    try { return { id: startLogin(String(req.params.provider)) }; } catch (e) { return bad(reply, String(e)); }
+    try { return { id: await startLogin(String(req.params.provider)) }; } catch (e) { return bad(reply, String(e)); }
   });
 
   app.get('/api/login/:id', async (req: any, reply) => {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -99,4 +99,18 @@ echo 'Open your browser to continue'
 `,{mode:0o700});
   const codex=(await post('codex')).json().id;
   assert.match((await wait(codex,'complete')).output,/Open your browser/);
+
+  writeFileSync(join(dir,'gh'),`#!/bin/sh
+if [ "$2" = status ]; then [ -f "$DATA_DIR/gh-auth" ]; exit $?; fi
+if [ "$2" = setup-git ]; then exit 0; fi
+printf '%s\n' "$*" > "$DATA_DIR/gh-args"
+: > "$DATA_DIR/gh-auth"
+echo 'Open GitHub to authorize the workflow scope'
+`,{mode:0o700});
+  const firstGithub=(await post('github')).json().id;
+  await wait(firstGithub,'complete');
+  assert.equal(readFileSync(join(dir,'gh-args'),'utf8').trim(),'auth login --web --git-protocol https --scopes workflow');
+  const refreshedGithub=(await post('github')).json().id;
+  await wait(refreshedGithub,'complete');
+  assert.equal(readFileSync(join(dir,'gh-args'),'utf8').trim(),'auth refresh --hostname github.com --scopes workflow');
 });

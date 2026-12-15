@@ -14,7 +14,7 @@ const sessions=new Map<string,Session>();
 const commands:Record<string,[string,string[]]>={
   codex:['codex',['login','--device-auth']],
   claude:['claude',['auth','login']],
-  github:['gh',['auth','login','--web','--git-protocol','https']]
+  github:['gh',['auth','login','--web','--git-protocol','https','--scopes','workflow']]
 };
 const retry='Sign in again and use a fresh authorization code.';
 function finish(id:string,status:Exclude<Session['status'],'running'>,output:string) {
@@ -64,11 +64,17 @@ function watchClaude(id:string,session:Session) {
   };
 }
 
-export function startLogin(provider:string) {
+export async function startLogin(provider:string) {
   if(!Object.hasOwn(commands,provider))throw Error('Unknown provider');
   const running=[...sessions.entries()].find(([,s])=>s.provider===provider&&s.status==='running');
   if(running)return running[0];
-  const [bin,args]=commands[provider];
+  let [bin,args]=commands[provider];
+  if(provider==='github') {
+    const status=await runCommand('gh',['auth','status','--hostname','github.com'],process.cwd(),10000).catch(()=>({code:1}));
+    if(status.code===0) args=['auth','refresh','--hostname','github.com','--scopes','workflow'];
+    const current=[...sessions.entries()].find(([,s])=>s.provider===provider&&s.status==='running');
+    if(current)return current[0];
+  }
   const child=spawn(bin,args,{stdio:'pipe'});
   const id=crypto.randomUUID(),session:Session={provider,status:'running',output:'',child};
   sessions.set(id,session);
