@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -15,6 +15,26 @@ test('tester can edit while reviewer remains read-only',()=>{
     assert.ok(isTestPath(file),file);
   for(const file of ['src/service.ts','tests/../src/a.ts','package.json','contest/main.js'])
     assert.equal(isTestPath(file),false,file);
+});
+
+test('tester can update an existing mock to support a new test', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'darkfab-mock-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'repo'), remote = join(root, 'origin.git');
+  const git = async (args:string[], dir=cwd) => execFileSync('git', args, {cwd:dir, stdio:'pipe'}).toString().trim();
+  await git(['init','--bare',remote],root);
+  await git(['init','-b','feature',cwd],root);
+  mkdirSync(join(cwd,'__mocks__'));
+  const mock = join(cwd,'__mocks__','service.js');
+  writeFileSync(mock, 'export const response = { status: 200 };\n');
+  await git(['add','.']);
+  await git(['-c','user.name=Setup','-c','user.email=setup@example.org','commit','-m','initial']);
+  await git(['remote','add','origin',remote]);
+  await git(['push','origin','feature']);
+  const head = await beginTesting(git,cwd,'feature','main');
+  writeFileSync(mock, 'export const response = { status: 201 };\n');
+  assert.match(await publishTests(git,cwd,'feature',head,27,'Test Agent') ?? '', /Tests pushed/);
+  assert.match(await git(['show','feature:__mocks__/service.js'],remote), /status: 201/);
 });
 
 test('tester cannot publish production edits, deleted tests or skipped assertions',async t=>{
