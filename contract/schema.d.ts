@@ -1368,6 +1368,18 @@ export interface components {
             /** @enum {integer} */
             enabled: 0 | 1;
             last_date?: string;
+            /** @description Run of this job with the latest actual start, ties broken by id. Null if it never ran. Only in GET /state. */
+            last_run?: components["schemas"]["JobLastRun"] | null;
+            /** @description A requested run has not started yet. Only in GET /state. */
+            queued?: boolean;
+        };
+        JobLastRun: {
+            id: number;
+            status: string;
+            /** @description result.outcome of the run */
+            outcome?: string | null;
+            /** @description UTC, YYYY-MM-DD HH:MM:SS */
+            started_at: string;
         };
         JobInput: {
             project_id?: number | null;
