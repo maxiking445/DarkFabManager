@@ -19,7 +19,8 @@ type Props = {
 /** The ticket dialog: details with all their panels, or the edit form. */
 export function TicketView({ id, loaded, session }: Props) {
   const { state } = useWorkspace();
-  const [deleting, setDeleting] = useState(false);
+  // Holds the ticket id, so the confirmation never carries over to another ticket.
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const {
     act, detail, draft, setDraft, preview, setPreview, comment, setComment, dialogError, setDialogError, dialogNotice,
     saving, original, trigger, sessionId, ticketProject, isNewlyCreated, closeTicket, followRun, showTicket, saveTicket
@@ -40,7 +41,7 @@ export function TicketView({ id, loaded, session }: Props) {
             onAssignee={input => act(() => api.setAssignee(detail.id, input), detail.needs_attention
               ? 'Next run assignment saved' : 'Assignee updated')}
             onEdit={() => { original.current = detail; setDraft({ ...detail }); }}
-            onDelete={() => setDeleting(true)}
+            onDelete={() => setDeletingId(detail.id)}
             onApprove={() => act(() => api.approveTicket(detail.id), 'Ready Check started')}
             onResume={() => act(() => api.resumeTicket(detail.id), 'Resumed')}
             onPause={() => act(() => api.pauseTicket(detail.id), 'Paused')} />
@@ -68,11 +69,13 @@ export function TicketView({ id, loaded, session }: Props) {
           </div>
         </>
         : !dialogError && <p role="status">{loaded && !ticketExists && !isNewlyCreated ? `Ticket DF-${id} is unavailable.` : 'Loading ticket…'}</p>}
-    {deleting && detail && <Dialog title="Delete ticket" description={`DF-${detail.id} will be removed.`} onDismiss={() => setDeleting(false)}
-      actions={<Button variant="primary" onClick={() => {
-        setDeleting(false);
+    {deletingId === id && detail?.id === id && <Dialog title="Delete ticket" description={`DF-${detail.id}: ${detail.title}`}
+      onDismiss={() => setDeletingId(null)}
+      actions={<Button variant="danger" onClick={() => {
+        setDeletingId(null);
         void act(async () => { await api.deleteTicket(detail.id); if (stillCurrent()) closeTicket(); }, 'Ticket deleted');
       }}>Delete</Button>}>
+      <p>This permanently deletes the ticket, including its comments, run history, checks, links and dependencies. This cannot be undone.</p>
       {comment && <p>The unsent comment will be discarded.</p>}
     </Dialog>}
   </TicketDialog>;
