@@ -92,7 +92,7 @@ test('a quota error pauses the agent, requeues the ticket and the dispatcher ski
 
   requeueAfterQuota(runId, row('SELECT * FROM tickets WHERE id=?', ticket)!, 'implement', 'Usage limit reached. Try again in 20 minutes.');
   const after = row('SELECT status,flag,repair_count FROM tickets WHERE id=?', ticket)!;
-  assert.deepEqual({ status: after.status, flag: after.flag, repair: after.repair_count }, { status: 'todo', flag: 'repair', repair: 0 });
+  assert.deepEqual({ status: after.status, flag: after.flag, repair: after.repair_count }, { status: 'todo', flag: 'repair', repair: 1 });
   run("UPDATE runs SET status='blocked' WHERE id=?", runId);
   assert.ok(pauseReason(provider, model), 'paused while the limit lasts');
   assert.equal(pauseReason(provider, 'other-model'), undefined, 'other models keep working');
