@@ -5,6 +5,7 @@
 .field span{letter-spacing:.02em}
 input,select,textarea{width:100%;border:1px solid #343848;background:#10121c;border-radius:7px;color:#e8e9f1;padding:10px 12px;outline:none;font-size:12px}
 input:focus,select:focus,textarea:focus{border-color:#9574eb}
+.field-hint{margin:-8px 0 12px;color:var(--muted);font-size:.875rem}
 textarea{resize:vertical;min-height:100px;line-height:1.5}
 .summary{background:#1f2130;border:1px solid #353847;padding:16px;border-radius:8px;margin:12px 0;color:#b3b7c8;font-size:12px}
 .summary strong{color:#f0eefa}

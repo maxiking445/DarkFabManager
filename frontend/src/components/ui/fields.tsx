@@ -7,14 +7,15 @@ type TextFieldProps = {
   /** Renders a textarea instead of a single-line input. */
   multiline?: boolean;
   placeholder?: string;
+  required?: boolean;
 };
 
-export function TextField({ label, value, onChange, multiline = false, placeholder = '' }: TextFieldProps) {
+export function TextField({ label, value, onChange, multiline = false, placeholder = '', required = false }: TextFieldProps) {
   return <label className="field">
-    <span>{label}</span>
+    <span>{label}{required && <span aria-hidden="true"> *</span>}</span>
     {multiline
-      ? <textarea value={value || ''} placeholder={placeholder} onChange={e => onChange(e.target.value)} />
-      : <input value={value || ''} placeholder={placeholder} onChange={e => onChange(e.target.value)} />}
+      ? <textarea required={required} aria-required={required || undefined} value={value || ''} placeholder={placeholder} onChange={e => onChange(e.target.value)} />
+      : <input required={required} aria-required={required || undefined} value={value || ''} placeholder={placeholder} onChange={e => onChange(e.target.value)} />}
   </label>;
 }
 
