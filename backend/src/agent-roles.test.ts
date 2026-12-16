@@ -64,6 +64,7 @@ test('Claude agents get a shell to build and test; an old stored default does no
     return readFileSync(join(dir,'args'),'utf8').match(/--tools (\S+) --allowedTools (\S+)/)!.slice(1);
   };
   assert.deepEqual(await toolsFor('implement','Read,Glob,Grep,Edit,Write'),['Read,Glob,Grep,Edit,Write,Bash','Read,Glob,Grep,Edit,Write,Bash']);
-  assert.deepEqual(await toolsFor('test'),['Read,Glob,Grep,Bash','Read,Glob,Grep,Bash']);
+  assert.deepEqual(await toolsFor('review'),['Read,Glob,Grep,Bash','Read,Glob,Grep,Bash']);
+  assert.deepEqual(await toolsFor('test'),['Read,Glob,Grep,Edit,Write,Bash','Read,Glob,Grep,Edit,Write,Bash']);
   assert.deepEqual(await toolsFor('implement','Read,Edit'),['Read,Edit','Read,Edit']);
 });

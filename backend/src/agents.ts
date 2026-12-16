@@ -1,4 +1,5 @@
 import { command, classify } from './process.ts';
+import { isTestPath } from './tester.ts';
 import { codexModels, claudeModels, claudeFallbackModels } from './models.ts';
 import { readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { resolve, relative, isAbsolute, dirname } from 'node:path';
@@ -7,15 +8,16 @@ import { mkdirSync } from 'node:fs';
 export type Role = 'clarify'|'implement'|'test'|'review';
 export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string };
 export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string;thinkingLevel?:string} };
+function canEdit(role:Role) { return role==='implement'||role==='test'; }
 export function codexExecArgs(input:Pick<AgentInput,'role'|'cwd'|'model'|'permissions'>,externalSandbox:boolean) {
   const approval=input.permissions?.codexApproval||'never';
   if(approval==='on-request')throw Error('Human approval is unavailable in non-interactive Codex runs. Choose Never prompt or Automatic review.');
   if(externalSandbox&&approval==='auto-review')throw Error('Automatic review needs the Codex sandbox, which cannot start inside this Docker container. Choose Never prompt.');
   const args=externalSandbox
     ? ['exec','--dangerously-bypass-approvals-and-sandbox']
-    : approval==='auto-review'&&input.role==='implement'
+    : approval==='auto-review'&&canEdit(input.role)
       ? ['exec','--approve-for-me']
-      : ['--ask-for-approval','never','exec','--sandbox',input.role==='implement'?'workspace-write':'read-only'];
+      : ['--ask-for-approval','never','exec','--sandbox',canEdit(input.role)?'workspace-write':'read-only'];
   args.push('--json','-C',input.cwd);
   const thinking=input.permissions?.thinkingLevel;
   if(thinking&&['low','medium','high','xhigh'].includes(thinking))args.push('--config',`model_reasoning_effort=${thinking}`);
@@ -69,7 +71,7 @@ async function ollama(input:AgentInput): Promise<AgentOutput> {
       const {name,arguments:args}=call.function; let output='';
       try {
         if(name==='read_file') output=readFileSync(inside(input.cwd,args.path),'utf8').slice(0,100000);
-        else if(name==='write_file') { if(input.role!=='implement') throw Error('Read-only role'); const path=inside(input.cwd,args.path,true); mkdirSync(dirname(path),{recursive:true}); writeFileSync(path,String(args.content)); output='Written'; }
+        else if(name==='write_file') { const path=inside(input.cwd,args.path,true); if(!canEdit(input.role)||(input.role==='test'&&!isTestPath(relative(input.cwd,path)))) throw Error('File outside role permissions'); mkdirSync(dirname(path),{recursive:true}); writeFileSync(path,String(args.content)); output='Written'; }
         else if(name==='run_command') { if(!/^[a-zA-Z0-9._/-]+$/.test(args.program)||!Array.isArray(args.args)) throw Error('Invalid command'); const r=await command(args.program,args.args.map(String),input.cwd,60000,undefined,undefined,input.signal); output=`exit=${r.code}\n${r.stdout.slice(-10000)}\n${r.stderr.slice(-5000)}`; }
         else throw Error('Unknown tool');
       } catch(e) { output=String(e); }
@@ -93,7 +95,7 @@ export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
     // Agents must run builds and tests, so every role gets a shell. The container is the sandbox.
     // The first release stored a tool list without Bash as the default; it counts as "not customised".
     const custom=input.permissions?.claudeAllowedTools;
-    const allowed=input.role==='implement'?(custom&&custom!=='Read,Glob,Grep,Edit,Write'?custom:'Read,Glob,Grep,Edit,Write,Bash'):'Read,Glob,Grep,Bash';
+    const allowed=canEdit(input.role)?(custom&&custom!=='Read,Glob,Grep,Edit,Write'?custom:'Read,Glob,Grep,Edit,Write,Bash'):'Read,Glob,Grep,Bash';
     const mode=['manual','acceptEdits','auto'].includes(input.permissions?.claudeMode||'')?input.permissions!.claudeMode!:'acceptEdits';
     const args=['--print','--output-format','json','--json-schema',JSON.stringify(schema),'--permission-mode',mode,'--tools',allowed,'--allowedTools',allowed,'--permission-prompts','none']; if(input.model) args.push('--model',input.model);
     result=await command('claude',args,input.cwd,input.timeout,prompt,undefined,input.signal);

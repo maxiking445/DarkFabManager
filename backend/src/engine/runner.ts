@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { row, rows, run, json, parse } from '../db.ts';
 import { command, classify } from '../process.ts';
 import { refreshManagedBase } from '../repositories.ts';
+import { beginTesting, publishTests } from '../tester.ts';
 import { executeAgent, type Role, type AgentOutput } from '../agents.ts';
 import { project, prompt } from './context.ts';
 import { comment, event, publish, setting, update } from './events.ts';
@@ -43,6 +44,7 @@ export async function perform(id:number) {
   let cwd=resolve(p.repo_path);
   try {
     if(p.github_repo)await refreshManagedBase(p.github_repo,p.target_branch,p.repo_path);
+    if(role==='test'&&(!ticket.branch||ticket.branch===p.target_branch)) throw Error('Testing requires an existing feature branch');
     if(role!=='clarify') cwd=await workspace(ticket,p);
     if(role==='implement') {
       const source=join(p.repo_path,'.darkfab','tickets',`DF-${ticket.id}.json`),target=join(cwd,'.darkfab','tickets',`DF-${ticket.id}.json`);
@@ -68,21 +70,32 @@ export async function perform(id:number) {
         await git(['push','origin',ticket.branch],cwd);
       }
     }
+    if(role==='test') await beginTesting(git,cwd,ticket.branch,p.target_branch);
     let extraPrompt='';
     if(role==='implement') extraPrompt=await syncTargetBranch(ticket,p,cwd);
     run('UPDATE runs SET worktree=? WHERE id=?',cwd,id);
     event(id,'start',`${role} via ${record.provider}${record.model?` (${record.model})`:''}`);
     const snapshot=parse<any>(record.snapshot,{});
     const overrides=Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null));
+    const testHead=role==='test'?await git(['rev-parse','HEAD'],cwd):undefined;
     const output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
     if(controller.signal.aborted) throw Error('Run cancelled by user');
-    if(role==='test'&&output.outcome==='pass') {
+    if(testHead) {
+      const report=await publishTests(git,cwd,ticket.branch,testHead,ticket.id,snapshot.agent?.name);
+      if(report) output.evidence.push(report);
+      const configured=parse<any>(ticket.check_config,{}).testCommand||parse<any>(p.definition,{}).testCommand;
+      if(output.outcome==='pass'&&!configured&&!output.evidence.some(line=>/^Suite:\s+\S/i.test(line))) {
+        output.outcome='blocked';
+        output.summary='Missing suite execution evidence. '+output.summary;
+      }
+    }
+    if(role==='test'&&output.outcome!=='blocked'&&!output.conflicts.length) {
       const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
       const checks=await structuredChecks(ticket,p,cwd,id,head,base);
       output.evidence.push(...checks.evidence);
-      if(checks.outcome!=='pass') {
+      if(checks.outcome!=='pass'&&output.outcome==='pass') {
         output.outcome=checks.outcome;
-        output.summary=checks.outcome==='fail'?'Structured verification failed':'Structured verification is blocked';
+        output.summary=(checks.outcome==='fail'?'Structured verification failed. ':'Structured verification is blocked. ')+output.summary;
         if(checks.blocked) {
           output.errorType=checks.blocked.category;
           output.summary=checks.blocked.reason;
@@ -108,6 +121,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   const roleName=row('SELECT name FROM role_catalog WHERE key=?',role)?.name||labels[role]||role;
   const author=agent?.name ? `${agent.name} (${roleName})` : `${labels[role] ?? role} agent`;
   const identity={agentId:agent?.id??null,roleKey:role,agentName:agent?.name||'',roleName};
+  if(role==='test') comment(ticket.id,author,out.summary+'\n'+out.evidence.join('\n'),identity);
   if(out.conflicts.length) { comment(ticket.id,author,`Conflict: ${out.conflicts.join('\n')}`,identity); update(ticket.id,'draft','conflict','Decision required'); return; }
   if(out.questions.length || (role==='clarify' && out.outcome==='fail')) {
     comment(ticket.id,author,[out.summary,...out.questions.map(question=>`- ${question}`)].join('\n'),identity);
@@ -152,13 +166,13 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   if(out.outcome==='fail') {
     finishAgentAssignment(ticket.id,role);
     if(role==='review') run("DELETE FROM checks WHERE ticket_id=? AND kind='review'",ticket.id);
-    comment(ticket.id,author,`${out.summary}\n${out.evidence.join('\n')}`,identity);
+    if(role==='review') comment(ticket.id,author,`${out.summary}\n${out.evidence.join('\n')}`,identity);
     update(ticket.id,latest.repair_count>=3?'draft':'todo',latest.repair_count>=3?'needs_human':'repair',latest.repair_count>=3?'Three repair rounds failed':'Repair requested'); return;
   }
   finishAgentAssignment(ticket.id,role);
   if(latest.revision!==latest.approved_revision) { update(ticket.id,'draft','stale','Requirements changed during work'); return; }
   const reviewers=parse<number[]>(latest.review_agents||'[]',[]);
-  if(role==='test'&&(parse<any>(p.definition,{}).codeReview||reviewers.length)) { update(ticket.id,'test','review_pending',reviewers.length?'Waiting for review agents':'Waiting for code review'); return; }
+  if(role==='test') { update(ticket.id,'test','review_pending',reviewers.length?'Waiting for review agents':'Waiting for code review'); return; }
   if(role==='review'&&Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass'",ticket.id)?.n||0)<reviewers.length) { update(ticket.id,'test','review_pending','Waiting for the next reviewer'); return; }
   const state=await checks(latest,p,cwd,head,base);
   if(state==='pass') await merge(latest,p,cwd,head,base);

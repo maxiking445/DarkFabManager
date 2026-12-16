@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 27,
+  "project_id": 1,
+  "title": "Allow Tester Agents to Write and Commit Missing Unit Tests",
+  "description": "Currently, the Tester Agent is responsible for validating implementations and executing existing tests. However, the existing test suite may not sufficiently cover newly implemented features, edge cases, or potential regressions.\n\nThe Tester Agent should be allowed to actively improve test coverage by writing missing unit tests instead of sending the ticket back to the Implementation Agent solely because tests are missing.\n\n",
+  "acceptance": "The Tester Agent can identify missing or insufficient test coverage.\n\nThe Tester Agent can create and extend unit tests independently.\n\nTest-related changes are committed and pushed to the existing feature branch.\n\nCommits use the Tester Agent's individual name and role.\n\nThe existing pull request automatically includes the additional tests.\n\nThe updated test suite is executed before the ticket is approved.\n\nImplementation defects are reported to the Implementation Agent.\n\nNewly added tests remain available throughout subsequent implementation and testing cycles.\n\nThe testing report summarizes newly added tests, test results, and remaining issues.\n\nProduction code remains unchanged by the Tester Agent.\n\nExisting workflow transitions and merge requirements remain unaffected.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "During the testing stage, the Tester Agent should evaluate whether the existing tests sufficiently cover the implementation and the ticket's acceptance criteria.\n\nIf test coverage is insufficient, the Tester Agent should be allowed to:\n\nCreate new unit tests.\n\nExtend existing test suites.\n\nAdd missing edge case and regression tests.\n\nCreate or update necessary test fixtures and mocks.\n\nCommit and push test-related changes directly to the existing feature branch.\n\nExecute the updated test suite and continue the testing workflow.\n\nThe Tester Agent should use its own configured Git commit identity in the format \"Agent Name (Role)\".\n\nIf the newly written tests reveal implementation defects, the ticket should be routed back to the Implementation Agent with detailed information about the failing tests. The newly added tests should remain in the branch.\n\nThe Tester Agent should not modify production code to make failing tests pass.",
+  "unacceptable_behavior": "Returning tickets to the Implementation Agent solely because unit tests are missing.\n\nApproving implementations with insufficient test coverage.\n\nModifying production code to resolve implementation defects.\n\nRemoving, skipping, or weakening existing tests to achieve a successful test result.\n\nWriting tests that intentionally ignore acceptance criteria or known defects.\n\nCreating unnecessary branches or separate pull requests for test changes.\n\nLosing newly created tests when returning a ticket to the Implementation Agent.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
