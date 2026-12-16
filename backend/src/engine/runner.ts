@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { row, rows, run, json, parse } from '../db.ts';
 import { command, classify } from '../process.ts';
-import { redact } from '../redact.ts';
+import { redact, describeError, failureReport } from '../redact.ts';
 import { refreshManagedBase } from '../repositories.ts';
-import { executeAgent, type Role, type AgentOutput } from '../agents.ts';
+import { executeAgent, redactOutput, type Role, type AgentOutput } from '../agents.ts';
 import { project, prompt } from './context.ts';
 import { comment, event, publish, setting, update } from './events.ts';
 import { finishAgentAssignment } from './assignees.ts';
@@ -38,13 +38,11 @@ export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
   comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}`);
   return `\n\nMERGE CONFLICT TASK: The latest ${p.target_branch} was merged into this branch and left conflicts in: ${files.join(', ')}. First resolve every conflict so that both the ticket's changes and the changes already on ${p.target_branch} keep working, and remove all conflict markers (<<<<<<<, =======, >>>>>>>). Then run the build and tests. Do not run git commit or git push; the manager commits.`;
 }
-function redactOutput(output:AgentOutput):AgentOutput {
-  return {...output,summary:redact(output.summary),evidence:output.evidence.map(x=>redact(x)),questions:output.questions.map(x=>redact(x)),conflicts:output.conflicts.map(x=>redact(x)),...(output.diagnostics?{diagnostics:redact(output.diagnostics)}:{})};
-}
 export async function perform(id:number) {
   const controller=new AbortController(); controllers.set(id,controller);
   const record=row('SELECT * FROM runs WHERE id=?',id)!; const ticket=row('SELECT * FROM tickets WHERE id=?',record.ticket_id)!; const p=project(ticket); const role=record.role as Role;
   let cwd=resolve(p.repo_path);
+  const request=`${role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`;
   try {
     if(p.github_repo)await refreshManagedBase(p.github_repo,p.target_branch,p.repo_path);
     if(role!=='clarify') cwd=await workspace(ticket,p);
@@ -64,8 +62,8 @@ export async function perform(id:number) {
           const files=await conflictedFiles(cwd);
           await command('git',['merge','--abort'],cwd);
           const message=`Target branch merge conflict in ${files.join(', ')||'unknown files'}. The implementation agent resolves it next.`;
-          run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:message,files,request:`${role} run for DF-${ticket.id}`}),id);
-          event(id,'error',message);
+          run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:message,files,request}),id);
+          event(id,'error',failureReport(request,{summary:message}));
           routeConflict(ticket.id,message);
           return;
         }
@@ -78,7 +76,7 @@ export async function perform(id:number) {
     event(id,'start',`${role} via ${record.provider}${record.model?` (${record.model})`:''}`);
     const snapshot=parse<any>(record.snapshot,{});
     const overrides=Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null));
-    const output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
+    let output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
     if(controller.signal.aborted) throw Error('Run cancelled by user');
     if(role==='test'&&output.outcome==='pass') {
       const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
@@ -93,14 +91,16 @@ export async function perform(id:number) {
         }
       }
     }
+    output=redactOutput(output);
     event(id,'result',output.summary);
+    if(output.outcome!=='pass') event(id,'error',failureReport(request,output));
     if(output.errorType!=='quota'&&classify(output.summary)!=='quota') { run("UPDATE tickets SET retry_count=0,retry_at='' WHERE id=?",ticket.id); clearCooldown(record.provider,record.model); }
     await applyResult(ticket,p,role,output,id,cwd);
-    run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(redactOutput(output)),id);
+    run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output.outcome==='pass'?output:{...output,request}),id);
   } catch(e) {
-    const message=redact(String(e)); const category=controller.signal.aborted?'cancelled':classify(message);
-    run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',category==='cancelled'?'cancelled':'blocked',json({error:message,request:`${role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`}),id);
-    event(id,'error',message);
+    const raw=describeError(e), message=redact(raw); const category=controller.signal.aborted?'cancelled':classify(raw);
+    run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',category==='cancelled'?'cancelled':'blocked',json({error:message,request}),id);
+    event(id,'error',failureReport(request,{summary:message}));
     if(category==='quota') { requeueAfterQuota(id,ticket,role,message); return; }
     update(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
   } finally { controllers.delete(id); publish('ticket',{ticketId:ticket.id}); void tick(); }

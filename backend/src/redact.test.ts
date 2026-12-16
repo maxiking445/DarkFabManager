@@ -20,8 +20,8 @@ test('values of secret-named environment variables are redacted wherever they ap
   assert.match(out, /visible-value/);
 });
 test('login authorization codes are redacted', () => {
-  const out = redact('Enter code: ignored\nauthorization code: ABCD-1234\n{"device_code":"dc-998877"} code_verifier=verif1234');
-  leaks(out, 'ABCD-1234', 'dc-998877', 'verif1234');
+  const out = redact('Enter code: WXYZ-9876\nauthorization code: ABCD-1234\n{"device_code":"dc-998877"} code_verifier=verif1234');
+  leaks(out, 'WXYZ-9876', 'ABCD-1234', 'dc-998877', 'verif1234');
 });
 test('error messages, status and exit codes survive; stderr is trimmed to the tail', () => {
   const out = redact('HTTP 502 GET /api/state exit code 1: Bad gateway');
@@ -29,4 +29,21 @@ test('error messages, status and exit codes survive; stderr is trimmed to the ta
   const tail = stderrTail(Array.from({ length: 50 }, (_, i) => `line ${i}`).join('\n') + '\ntoken=zzzzzz1234', 3);
   assert.equal(tail.split('\n').length, 3);
   leaks(tail, 'zzzzzz1234');
+});
+test('relative request paths lose query values and fragments', () => {
+  const out = redact('GET /api?search=secretvalue&page=2#privatefragment failed; GET api/x?rawsecret; see /docs#anchorsecret', {});
+  leaks(out, 'secretvalue', 'page=2', 'privatefragment', 'rawsecret', 'anchorsecret');
+  assert.match(out, /GET \/api\?search=\[REDACTED\]&page=\[REDACTED\] failed/);
+  assert.equal(redact(out, {}), out);
+  assert.equal(redact('Why? See owner/repo#12 and issue #47.', {}), 'Why? See owner/repo#12 and issue #47.');
+});
+test('short secret environment values are redacted without shredding other words', () => {
+  const out = redact('token is abc, not abcdef (GET /x?q=abc&p=hidden)', { MY_TOKEN: 'abc' });
+  assert.match(out, /token is \[REDACTED\], not abcdef/);
+  leaks(out, 'q=abc', 'hidden');
+});
+test('device codes and quoted header values are redacted', () => {
+  const out = redact('Enter code: ABCD-1234\nEnter this one-time code (expires soon)\n  QRST-56789\n{"cookie":"a=cookiesecret","n":1}\nCookie: a="quotedsecret"', {});
+  leaks(out, 'ABCD-1234', 'QRST-56789', 'cookiesecret', 'quotedsecret');
+  assert.equal(redact('exit code: 1, code: ECONNREFUSED', {}), 'exit code: 1, code: ECONNREFUSED');
 });

@@ -1,41 +1,74 @@
 /** Removes credentials and secrets from diagnostic text before it is stored, streamed or shown. */
 const MASK = '[REDACTED]';
 
-const SECRET_ENV = /^[A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Za-z0-9_]*$/i;
+const SECRET_ENV = /KEY|TOKEN|SECRET|PASSWORD/i;
 
 /** Values of environment variables whose names contain KEY, TOKEN, SECRET or PASSWORD. */
 function envSecrets(env: NodeJS.ProcessEnv): string[] {
-  return Object.entries(env)
-    .filter(([name, value]) => SECRET_ENV.test(name) && typeof value === 'string' && value.length >= 6)
-    .map(([, value]) => value as string)
-    .sort((a, b) => b.length - a.length);
+  const values = Object.entries(env)
+    .filter(([name]) => SECRET_ENV.test(name))
+    // Multi-line values are also matched line by line, as logs arrive one line at a time.
+    .flatMap(([, value = '']) => [value, JSON.stringify(value).slice(1, -1), ...value.split('\n').filter(line => line.length >= 16 && !line.startsWith('-----'))])
+    .filter(value => value.trim());
+  return [...new Set(values)].sort((a, b) => b.length - a.length);
 }
 
-/** Keeps method, host and path of a URL; drops credentials, query values and fragments. */
-function cleanUrl(raw: string): string {
-  const match = /^([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/?#@]*@)?([^\s/?#]*)([^\s?#]*)(?:\?([^\s#]*))?(?:#\S*)?$/i.exec(raw);
-  if (!match) return raw;
-  const [, scheme, host, path, query] = match;
-  const names = query ? query.split('&').map(part => part.split('=')[0]).filter(Boolean) : [];
-  return `${scheme}${host}${path}${names.length ? '?' + names.map(name => `${name}=${MASK}`).join('&') : ''}`;
+function maskValue(text: string, value: string) {
+  if (value.length >= 6) return text.split(value).join(MASK);
+  // Short values only match as whole words, so they do not shred unrelated text.
+  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'g'), () => MASK);
+}
+
+/** Drops fragments and query values from absolute or relative URLs; parameter names stay. */
+function cleanTarget(token: string): string {
+  const trailing = /[),.;:'?#]*$/.exec(token)![0];
+  const target = token.slice(0, token.length - trailing.length);
+  const start = target.search(/[?#]/);
+  if (start < 0) return token;
+  const head = target.slice(0, start), tail = target.slice(start);
+  const isPath = head.includes('/');
+  if (!isPath && !/^\?[^=&#]+=/.test(tail)) return token;
+  // "owner/repo#12" is an issue reference, not a URL fragment.
+  if (tail.startsWith('#') && !head.startsWith('/') && !head.includes('://')) return token;
+  const query = tail.startsWith('?') ? tail.slice(1).split('#')[0] : '';
+  const params = query.split('&').filter(Boolean).map(part => part.includes('=') ? `${part.split('=')[0]}=${MASK}` : MASK);
+  return `${head}${params.length ? '?' + params.join('&') : ''}${trailing}`;
 }
 
 export function redact(text: unknown, env: NodeJS.ProcessEnv = process.env): string {
   let out = String(text ?? '');
-  for (const value of envSecrets(env)) out = out.split(value).join(MASK);
-  out = out.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)\]]+/gi, cleanUrl);
-  out = out.replace(/\b(authorization|proxy-authorization)(["']?\s*[:=]\s*["']?)[^\r\n"']*/gi, `$1$2${MASK}`);
-  out = out.replace(/\b(set-cookie|cookie)(["']?\s*[:=]\s*["']?)[^\r\n"']*/gi, `$1$2${MASK}`);
+  for (const value of envSecrets(env)) out = maskValue(out, value);
+  out = out.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#"'<>]*@/gi, '$1');
+  out = out.replace(/[^\s"<>`]*[?#][^\s"<>`]*/g, cleanTarget);
+  // Headers: a quoted value ends at its quote, a bare one at the end of the line.
+  out = out.replace(/\b(authorization|set-cookie|cookie)(["']?\s*[:=]\s*)(?:(["'])(?:(?!\3)[^\r\n])*|[^\r\n]+)/gi, `$1$2$3${MASK}`);
   out = out.replace(/\bBearer\s+[A-Za-z0-9._~+\/=-]+/gi, `Bearer ${MASK}`);
   out = out.replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{12,})/g, MASK);
   // key=value / "key": "value" pairs for secret-looking names, including auth codes
-  out = out.replace(/(["']?[A-Za-z0-9_.-]*(?:api[_-]?key|token|secret|password|passwd|authorization[_-]?code|auth[_-]?code|device[_-]?code|user[_-]?code|code[_-]?verifier|client[_-]?secret)[A-Za-z0-9_.-]*["']?\s*[:=]\s*)(["']?)[^\s"',;&}]+/gi, `$1$2${MASK}`);
-  // login flows print "enter code: ABCD-1234" or "authorization code ..."
-  out = out.replace(/\b((?:authorization|auth|device|verification|login|one-time)\s+code\s*(?:is\s*)?[:=]?\s*)[A-Za-z0-9_-]{4,}/gi, `$1${MASK}`);
+  out = out.replace(/(["']?[A-Za-z0-9_.-]*(?:api[_-]?key|token|secret|password|passwd|authorization[_-]?code|auth[_-]?code|device[_-]?code|user[_-]?code|code[_-]?verifier|client[_-]?secret)[A-Za-z0-9_.-]*["']?\s*[:=]\s*)(?:(["'])(?:(?!\2)[^\r\n])*|[^\s"',;&}]+)/gi, `$1$2${MASK}`);
+  // Login flows print "Enter code: ABCD-1234", "authorization code ..." or a bare device code below the prompt.
+  out = out.replace(/\b((?:(?:authorization|auth|device|verification|login|one-time)\s+code|enter\s+(?:(?:the|this|your)\s+)?code)(?:\s+is\b)?\s*[:=]\s*)[A-Za-z0-9_#-]{4,}/gi, `$1${MASK}`);
+  out = out.replace(/\b((?:authorization|auth|device|verification|login|one-time)\s+code\s+(?:is\s+)?)(?=[A-Za-z_-]*\d|[A-Z0-9]{4}-)[A-Za-z0-9_-]{4,}/gi, `$1${MASK}`);
+  out = out.replace(/(\b[Cc]ode\b[\s\S]{0,80}?)\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b/g, `$1${MASK}`);
+  out = out.replace(/([?&\s]code=)[A-Za-z0-9._~#-]{6,}/g, `$1${MASK}`);
   return out;
 }
 
 /** Last lines of stderr, redacted, for failure context. */
 export function stderrTail(stderr: string, lines = 20): string {
-  return redact(stderr.trim().split('\n').slice(-lines).join('\n'));
+  return redact(stderr.trim()).split('\n').slice(-lines).join('\n');
+}
+
+/** An error with its causes, which carry the real reason behind messages such as "fetch failed". */
+export function describeError(error: unknown): string {
+  let text = String(error);
+  for (let cause = (error as any)?.cause, depth = 0; cause && depth < 3; cause = cause.cause, depth++) text += `\nCaused by: ${String(cause)}${cause.code ? ` (${cause.code})` : ''}`;
+  return text;
+}
+
+/** Run log entry that ties the underlying error and its context to the request that failed. */
+export function failureReport(request: string, failure: { summary?: string; evidence?: string[]; diagnostics?: string }): string {
+  const details = [failure.summary, ...(failure.evidence ?? []), failure.diagnostics].map(part => part?.trim()).filter(Boolean);
+  return redact([`Failed request: ${request}`, ...(details.length ? details : ['No detailed error information was recorded for this run.'])].join('\n'));
 }

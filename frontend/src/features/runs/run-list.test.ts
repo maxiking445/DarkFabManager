@@ -86,3 +86,11 @@ test('failed run without detail says so; blocked keeps its label and shows its e
   assert.equal(runError({ ...runs[0], status: 'blocked', result: {} }), null);
   assert.equal(runError({ ...runs[0], status: 'pass', result: {} }), null);
 });
+test('cancelled and interrupted runs keep their labels and show errors when present', () => {
+  for (const status of ['cancelled', 'interrupted']) {
+    const run = { ...runs[0], status, result: { error: 'Error: stopped early' } };
+    const html = renderToStaticMarkup(createElement(RunList, { runs: [run], selected: run, events: [], placeholder: '', projectId: 8, cancel: () => {} }));
+    assert.match(html, new RegExp(`>${status}</`));
+    assert.match(html, /Error summary<\/strong> <span>Error: stopped early/);
+  }
+});
