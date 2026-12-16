@@ -10,3 +10,8 @@
 .ticket-card strong{display:block;font-size:13px;line-height:1.35}
 .ticket-card p{color:#8d93a5;font-size:11px;line-height:1.45;margin:8px 0 20px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .card-foot{font-size:10px;color:#ac9aff}
+.run-activity{margin:-8px 0 14px;font-size:10px;font-weight:700;color:#a98dff}
+.run-activity-track{height:4px;margin-top:5px;border-radius:2px;background:#323544;overflow:hidden}
+.run-activity-track::before{content:'';display:block;width:40%;height:100%;border-radius:2px;background:#a98dff;animation:run-activity 1.4s ease-in-out infinite}
+@keyframes run-activity{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+@media(prefers-reduced-motion:reduce){.run-activity-track::before{width:100%;animation:none;opacity:.6}}
