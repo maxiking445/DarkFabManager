@@ -39,7 +39,7 @@ paths:
         - name: run
           in: query
           required: false
-          description: 'Run id that is always included in `runs`, even when it is older than the latest 100.'
+          description: 'Run id that is always included in `runs`, even when it is older than the latest 100. Running runs are always included.'
           schema: { type: integer }
       responses:
         '200': { description: 'Workspace state', content: { application/json: { schema: { $ref: '#/components/schemas/State' } } } }

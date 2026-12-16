@@ -1585,7 +1585,7 @@ export interface operations {
     getState: {
         parameters: {
             query?: {
-                /** @description Run id that is always included in `runs`, even when it is older than the latest 100. */
+                /** @description Run id that is always included in `runs`, even when it is older than the latest 100. Running runs are always included. */
                 run?: number;
             };
             header?: never;
