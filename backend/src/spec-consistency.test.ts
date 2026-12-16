@@ -114,9 +114,34 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
   assert.equal(rows('SELECT * FROM spec_amendments').length, 1);
   assert.equal((await call('POST', '/api/tickets/2/move', { status: 'todo' })).statusCode, 409);
 
-  // Confirming it records the presented text, even if the rerun no longer lists it.
-  await call('POST', '/api/tickets/2/comments', { body: `Confirm override DF-1 [${proposalCode(2, broader)}]` });
+  // A later change of mind withdraws a confirmation, however it is worded, in the same or a later comment.
+  const broaderCode = proposalCode(2, broader);
+  const confirmBroader = `Confirm override DF-1 [${broaderCode}]`;
+  for (const change of ['I changed my mind. Keep the existing requirement for DF-1.', 'Actually, leave the button as it is.']) {
+    await call('POST', '/api/tickets/2/comments', { body: confirmBroader });
+    assert.equal(overrideConfirmed(2, 1, broaderCode), true);
+    await call('POST', '/api/tickets/2/comments', { body: change });
+    assert.equal(overrideConfirmed(2, 1, broaderCode), false, change);
+    await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'pass', summary: 'ok' }, clarifyRun, dir);
+    assert.equal(rows('SELECT * FROM spec_amendments').length, 1, change);
+    run("UPDATE tickets SET status='ready_check',flag='' WHERE id=2");
+  }
+  await call('POST', '/api/tickets/2/comments', { body: `${confirmBroader}\nOn second thought, no.` });
+  assert.equal(overrideConfirmed(2, 1, broaderCode), false);
+  // So does confirming a different change to the same requirement instead.
+  await call('POST', '/api/tickets/2/comments', { body: confirmBroader });
+  await call('POST', '/api/tickets/2/comments', { body: confirm });
+  assert.equal(overrideConfirmed(2, 1, broaderCode), false);
+  assert.equal(overrideConfirmed(2, 1, code), true);
+
+  // A confirmed change the run no longer lists is neither recorded nor dropped silently.
+  await call('POST', '/api/tickets/2/comments', { body: confirmBroader });
   await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'pass', summary: 'ok' }, clarifyRun, dir);
+  assert.equal(row('SELECT flag FROM tickets WHERE id=2')!.flag, 'needs_human');
+  assert.equal(rows('SELECT * FROM spec_amendments').length, 1);
+  assert.match((await call('GET', '/api/tickets/2')).json().comments.at(-1).body, /no longer lists/);
+  await call('POST', '/api/tickets/2/comments', { body: confirmBroader });
+  await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'pass', summary: 'ok', overrides: [broader] }, clarifyRun, dir);
   assert.equal(row('SELECT status FROM tickets WHERE id=2')!.status, 'todo');
   assert.deepEqual(rows('SELECT new_behavior FROM spec_amendments ORDER BY id').map(a => a.new_behavior), ['Button is red', 'Delete the button']);
 

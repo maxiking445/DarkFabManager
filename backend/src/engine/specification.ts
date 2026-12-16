@@ -16,7 +16,7 @@ export function relatedTicketContext(ticket: any) {
   }));
 }
 
-export const clarificationRules = `\n\nSPECIFICATION CONSISTENCY (clarification only): "Related tickets" lists every other ticket of the project in any status, including Done. Review this ticket against all relevant ones (functionality, components, requirements, existing links): descriptions, desired and unacceptable behavior and acceptance criteria, plus their "amendments" (the effective specification is the original plus amendments). Detect contradictions, incompatible behavior, regressions of implemented behavior and acceptance criteria this ticket would invalidate. Never assume the newer ticket wins and never modify unrelated criteria. Return: "related" = numbers of related tickets (non-blocking links, never dependencies); "specConflicts" = one entry per unresolved conflict, naming the affected tickets as DF-<number>, the clash and the available options, whenever the intended behavior is unclear (use specConflicts, not conflicts, for clashing requirements); "overrides" = intentional overrides (ticket_id, previous requirement, new_behavior, scope, reason, unchanged requirements; every field is required and must not be blank). An override only counts once a human confirms that exact proposed change; still list an unconfirmed one in overrides, and the manager asks the human. "proposedOverrides" holds changes already presented to the human: if yours is the same change, copy its fields verbatim, because different wording is a new proposal that needs a new confirmation. Do not repeat questions a human already answered in the comments. Clashing requirements are an exception to deciding open points yourself: if the intended behavior is unclear, report them in specConflicts even though you could pick an answer. Leave "conflicts" empty for points you have settled and record those in evidence.`;
+export const clarificationRules = `\n\nSPECIFICATION CONSISTENCY (clarification only): "Related tickets" lists every other ticket of the project in any status, including Done. Review this ticket against all relevant ones (functionality, components, requirements, existing links): descriptions, desired and unacceptable behavior and acceptance criteria, plus their "amendments" (the effective specification is the original plus amendments). Detect contradictions, incompatible behavior, regressions of implemented behavior and acceptance criteria this ticket would invalidate. Never assume the newer ticket wins and never modify unrelated criteria. Return: "related" = numbers of related tickets (non-blocking links, never dependencies); "specConflicts" = one entry per unresolved conflict, naming the affected tickets as DF-<number>, the clash and the available options, whenever the intended behavior is unclear (use specConflicts, not conflicts, for clashing requirements); "overrides" = intentional overrides (ticket_id, previous requirement, new_behavior, scope, reason, unchanged requirements; every field is required and must not be blank). An override only counts once a human confirms that exact proposed change; still list an unconfirmed one in overrides, and the manager asks the human. "proposedOverrides" holds changes already presented to the human: if yours is the same change, copy its fields verbatim, because different wording is a new proposal that needs a new confirmation. List every override this ticket still makes, including confirmed ones, because only listed ones are recorded. Do not repeat questions a human already answered in the comments. Clashing requirements are an exception to deciding open points yourself: if the intended behavior is unclear, report them in specConflicts even though you could pick an answer. Leave "conflicts" empty for points you have settled and record those in evidence.`;
 
 const normalize = (value: unknown) => String(value ?? '').trim().replace(/\s+/g, ' ');
 
@@ -28,21 +28,24 @@ export const proposalCode = (ticketId: number, o: SpecOverride) => createHash('s
 /** The only wording that confirms an override; it must stand on its own line. */
 export const confirmationPhrase = (affected: number, code: string) => `Confirm override DF-${affected} [${code}]`;
 
+const declaration = /^(?:I )?confirm(?: the)? override(?: of)? (?:DF-|#)(\d+) \[?([0-9a-f]{8})\]?[.!]?$/i;
+
 /**
- * True when a human comment on the ticket explicitly declares this proposed override. Free text is never interpreted as
- * approval: only the whole-line declaration with the proposal code counts, and a later human line rejecting the override
- * of that ticket (without naming another proposal) withdraws it.
+ * True while the human's latest word on the ticket is an explicit declaration of this proposed override. Free text is
+ * never interpreted, neither as approval nor as harmless: any later human line that is not itself a declaration withdraws
+ * the confirmation ("I changed my mind"), as does a later confirmation of a different change to the same requirement.
  */
 export function overrideConfirmed(ticketId: number, affected: number, code: string) {
-  const reference = `(?:DF-|#)${affected}(?!\\d)`;
-  const declaration = new RegExp(`^(?:I )?confirm(?: the)? override(?: of)? ${reference} \\[?${code}\\]?[.!]?$`, 'i');
-  const mention = new RegExp(reference, 'i');
+  const alternatives = new Set(rows(`SELECT other.code FROM spec_proposals own JOIN spec_proposals other
+    ON other.ticket_id=own.ticket_id AND other.affected_id=own.affected_id AND other.previous=own.previous
+    WHERE own.ticket_id=? AND own.code=? AND other.code!=own.code`, ticketId, code).map(o => o.code));
   let confirmed = false;
   for (const { body } of rows("SELECT body FROM comments WHERE ticket_id=? AND author_kind='human' ORDER BY id", ticketId)) {
-    for (const line of String(body).split('\n').map(l => l.trim())) {
-      if (declaration.test(line)) confirmed = true;
-      else if (mention.test(line) && /overrid/i.test(line) && /\b(?:no|not|never|reject\w*|revoke\w*|withdraw\w*|cancel\w*)\b|n['’]t\b/i.test(line)
-        && (line.match(/\b[0-9a-f]{8}\b/gi)?.some(c => c.toLowerCase() === code) ?? true)) confirmed = false;
+    for (const line of String(body).split('\n').map(l => l.trim()).filter(Boolean)) {
+      const match = line.match(declaration);
+      if (!match) confirmed = false;
+      else if (Number(match[1]) === affected && match[2].toLowerCase() === code) confirmed = true;
+      else if (alternatives.has(match[2].toLowerCase())) confirmed = false;
     }
   }
   return confirmed;
@@ -57,6 +60,10 @@ const list = (value: unknown): any[] => Array.isArray(value) ? value : value ? [
 
 /** Ticket numbers named in conflict texts ("DF-4", "ticket #4"). */
 const referenced = (texts: string[]) => texts.flatMap(text => [...text.matchAll(/(?:\bDF-|\btickets? #)(\d+)/gi)].map(m => Number(m[1])));
+
+/** Amendments are append-only: once one is recorded, later comments do not turn it back into an open question. */
+const recorded = (source: number, o: any) => !!row('SELECT 1 FROM spec_amendments WHERE ticket_id=? AND source_ticket_id=? AND previous=? AND new_behavior=? AND scope=? AND reason=? AND unchanged=?',
+  o.affected_id, source, o.previous, o.new_behavior, o.scope, o.reason, o.unchanged);
 
 /**
  * Applies the specification results of a clarification run. Returns true when the ticket must stay in Ready Check
@@ -81,11 +88,16 @@ export function applySpecification(ticket: any, out: AgentOutput, author: string
       const code = proposalCode(ticket.id, o);
       run('INSERT OR IGNORE INTO spec_proposals(ticket_id,affected_id,code,previous,new_behavior,scope,reason,unchanged) VALUES (?,?,?,?,?,?,?,?)',
         ticket.id, o.ticket_id, code, o.previous, o.new_behavior, o.scope ?? '', o.reason ?? '', o.unchanged ?? '');
-      if (!overrideConfirmed(ticket.id, o.ticket_id, code))
-        questions.push(`DF-${o.ticket_id}: this ticket would override "${o.previous}" with "${o.new_behavior}" (scope: ${o.scope}; reason: ${o.reason}; unchanged: ${o.unchanged}). Options: (A) confirm exactly this change with a comment containing the line "${confirmationPhrase(o.ticket_id, code)}", (B) change this ticket to keep the existing requirement.`);
+      if (!recorded(ticket.id, { ...o, affected_id: o.ticket_id }) && !overrideConfirmed(ticket.id, o.ticket_id, code))
+        questions.push(`DF-${o.ticket_id}: this ticket would override "${o.previous}" with "${o.new_behavior}" (scope: ${o.scope}; reason: ${o.reason}; unchanged: ${o.unchanged}). Options: (A) confirm exactly this change with the line "${confirmationPhrase(o.ticket_id, code)}" as your last word on this ticket (other text written after it withdraws the confirmation), (B) change this ticket to keep the existing requirement.`);
     }
-    const confirmed = out.outcome === 'blocked' ? [] : rows('SELECT affected_id,code,previous,new_behavior,scope,reason,unchanged FROM spec_proposals WHERE ticket_id=? ORDER BY rowid', ticket.id)
+    // Only changes this run still reports are recorded. A confirmed one it dropped goes back to the human instead of vanishing.
+    const listed = new Set(overrides.map(o => proposalCode(ticket.id, o)));
+    const stored = out.outcome === 'blocked' ? [] : rows('SELECT affected_id,code,previous,new_behavior,scope,reason,unchanged FROM spec_proposals WHERE ticket_id=? ORDER BY rowid', ticket.id)
       .filter(o => !missingFields(o).length && overrideConfirmed(ticket.id, o.affected_id, o.code));
+    const confirmed = stored.filter(o => listed.has(o.code));
+    for (const o of stored.filter(o => !listed.has(o.code) && !recorded(ticket.id, o)))
+      questions.push(`DF-${o.affected_id}: you confirmed overriding "${o.previous}" with "${o.new_behavior}", but this clarification no longer lists that change, so it was not recorded. Options: (A) keep the existing requirement (say so in a comment), (B) still apply it: comment with only the line "${confirmationPhrase(o.affected_id, o.code)}".`);
     for (const other of related)
       run('INSERT OR IGNORE INTO ticket_links(ticket_low,ticket_high) VALUES (?,?)', Math.min(ticket.id, other), Math.max(ticket.id, other));
     for (const o of confirmed) {
