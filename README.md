@@ -14,7 +14,15 @@ To pull the current Git branch, rebuild the image with current base images, and 
 
 Open <http://127.0.0.1:3000>. Select a GitHub repository in the project wizard. DarkFab clones it automatically into `./data/repos/<owner>/<name>` and uses separate ticket worktrees under `./data/worktrees`. It fetches and fast-forwards the target branch before an agent run. No host project repository is mounted or modified. SQLite, checkouts, and worktrees are kept in `./data`.
 
-The image includes Git, GitHub CLI, Codex CLI and Claude Code CLI. Use **Agents & roles → Sign in** for each provider; CLI credentials persist in `./data/home` inside the Docker volume. Login starts the provider's browser or device flow and shows its instructions in the UI. For Ollama, Compose points to `host.docker.internal:11434`; configure Ollama to accept connections from Docker. The app does not automatically use paid API credentials.
+The image includes Git, GitHub CLI, Codex CLI, Claude Code CLI, Gemini CLI and OpenCode. Use **Agents & roles → Sign in** for each provider; CLI credentials persist in `./data/home` inside the Docker volume. Login starts the provider's browser or device flow and shows its instructions in the UI. For Ollama, Compose points to `host.docker.internal:11434`; configure Ollama to accept connections from Docker. The app does not automatically use paid API credentials.
+
+Gemini CLI and OpenCode have no **Sign in** button. Set them up once; all agent profiles share that connection:
+
+- **Gemini API key:** start with `GEMINI_API_KEY=... docker compose up --build` (or put it in an untracked `.env` file).
+- **Gemini Google sign-in:** run `docker compose exec manager gemini`, sign in, then exit. Headless runs reuse the cached sign-in.
+- **OpenCode:** run `docker compose exec manager opencode auth login` for each upstream provider you want.
+
+Model lists come from `opencode models` and, with an API key, from the Gemini API. You can also type a model ID. Gemini and OpenCode runs in non-implementation roles cannot use edit tools and work in a disposable copy of the worktree (including its git directory). Their result is rejected if tracked or non-ignored files change in the copy, or if any file, including ignored ones, changes in the original worktree. This is not an OS sandbox: a shell command using an absolute path can still reach other files; a change to the original worktree is detected and rejected, but not undone.
 
 ## Start directly on Linux
 

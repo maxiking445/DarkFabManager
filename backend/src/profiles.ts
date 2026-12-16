@@ -22,7 +22,7 @@ export const profileId = z.int().positive();
 export const agentFields = z.strictObject({
   name: z.string().trim().min(1).max(80),
   roles: z.array(z.string().trim().min(1).max(40)).optional().describe('Role catalog keys. An empty array clears all roles.'),
-  provider: z.enum(['', 'codex', 'claude', 'ollama']),
+  provider: z.enum(['', 'codex', 'claude', 'ollama', 'gemini', 'opencode']),
   model: z.string().max(100).optional(),
   avatar: z.enum(['fox', 'owl', 'wolf', 'cat', 'bear', 'rabbit', 'otter', 'raven']).optional(),
   instructions: z.string().optional(),

@@ -1,6 +1,6 @@
 FROM node:24-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git gh ca-certificates curl && rm -rf /var/lib/apt/lists/*
-RUN npm install -g @openai/codex @anthropic-ai/claude-code
+RUN npm install -g @openai/codex @anthropic-ai/claude-code @google/gemini-cli opencode-ai
 WORKDIR /app
 COPY package*.json ./
 COPY contract/package.json contract/

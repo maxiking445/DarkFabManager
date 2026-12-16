@@ -49,7 +49,7 @@ paths:
       operationId: getProviders
       summary: Availability, login state and models of every provider
       responses:
-        '200': { description: 'Providers by name (codex, claude, ollama, github)', content: { application/json: { schema: { $ref: '#/components/schemas/Providers' } } } }
+        '200': { description: 'Providers by name (codex, claude, ollama, gemini, opencode, github)', content: { application/json: { schema: { $ref: '#/components/schemas/Providers' } } } }
   /api/profile:
     put:
       tags: [system]
@@ -669,7 +669,7 @@ components:
       enum: [story, bugfix, feature]
     Provider:
       type: string
-      enum: [codex, claude, ollama]
+      enum: [codex, claude, ollama, gemini, opencode]
     Role:
       type: string
       description: Role key from the role catalog (clarify, implement, test, review, ux, or a custom role)
@@ -954,7 +954,7 @@ components:
         name: { type: string, minLength: 1, maxLength: 80 }
         role: { type: string, maxLength: 40, description: Legacy single role }
         roles: { type: array, items: { type: string } }
-        provider: { type: string, enum: ['', codex, claude, ollama] }
+        provider: { type: string, enum: ['', codex, claude, ollama, gemini, opencode] }
         model: { type: string, maxLength: 100 }
         avatar: { type: string, enum: [fox, owl, wolf, cat, bear, rabbit, otter, raven] }
         instructions: { type: string }
@@ -1107,7 +1107,7 @@ components:
               attempts: { type: integer, description: Consecutive limit errors; the pause grows with it }
     Providers:
       type: object
-      description: Keyed by provider name (codex, claude, ollama, github)
+      description: Keyed by provider name (codex, claude, ollama, gemini, opencode, github)
       additionalProperties: { $ref: '#/components/schemas/ProviderStatus' }
     LoginStatus:
       type: object

@@ -5,6 +5,7 @@ import { Button, CheckboxOption, Dialog, FormGrid, SelectField, TextField } from
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { AVATAR_CHOICES, PROVIDERS, avatarGlyph } from '../../lib/labels.ts';
 import { modelOptions } from '../../lib/models.ts';
+import { ModelField } from '../shared/ModelField.tsx';
 import { RoleSelector } from '../agents/RoleSelector.tsx';
 
 type Props = {
@@ -46,10 +47,8 @@ export function AgentDialog({ draft, setDraft }: Props) {
         <option value="">Choose a provider</option>
         {PROVIDERS.map(p => <option key={p}>{p}</option>)}
       </SelectField>
-      <SelectField label="Model" value={draft.model} onChange={e => update({ model: e.target.value })}>
-        <option value="">Choose a model</option>
-        {modelOptions(draft.provider, providers).map(m => <option key={m}>{m}</option>)}
-      </SelectField>
+      <ModelField label="Model" provider={draft.provider} value={draft.model} placeholder="Choose a model"
+        options={modelOptions(draft.provider, providers)} onChange={model => update({ model })} />
       <SelectField label="Thinking level" value={draft.thinking_level || 'medium'} onChange={e => update({ thinking_level: e.target.value })}>
         <option value="low">Low</option>
         <option value="medium">Medium</option>

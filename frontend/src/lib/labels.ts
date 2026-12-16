@@ -18,7 +18,7 @@ export function avatarGlyph(name: string | undefined, fallback = '🐾') {
   return (name && AVATAR_GLYPHS[name]) || fallback;
 }
 
-export const PROVIDERS = ['codex', 'claude', 'ollama'];
+export const PROVIDERS = ['codex', 'claude', 'ollama', 'gemini', 'opencode'];
 
 /** Ticket flags the user can clear with "Retry / resume". */
 export const RESUMABLE_FLAGS = [
