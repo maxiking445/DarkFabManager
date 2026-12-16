@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 54,
+  "project_id": 1,
+  "title": "Show active agent progress on Board ticket cards",
+  "description": "Request 2 from the user's feature list. Provide a visible progress indicator while a ticket is actively handled by an agent.",
+  "acceptance": "An active run displays a live indicator and role on its ticket card. It clears when the run finishes and survives a Board refresh while still active.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "On Board cards with an active agent run, show an accessible progress bar or indeterminate activity indicator with the current role and live status. Remove it when the run ends; preserve the card's status and actions.",
+  "unacceptable_behavior": "A fabricated percentage, a stale indicator after the run ends, or an indicator on tickets merely waiting in the queue.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
