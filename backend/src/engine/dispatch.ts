@@ -1,10 +1,11 @@
-import { row, rows, run, json, parse, transaction } from '../db.ts';
+import { row, run, json, parse, transaction } from '../db.ts';
 import type { Role } from '../agents.ts';
 import { effective, missingCapabilities, project, roleSettings } from './context.ts';
 import { pauseReason } from './cooldown.ts';
 import { publish, setting, update } from './events.ts';
 import { activeTicketRun, syncAssignee } from './assignees.ts';
 import { perform } from './runner.ts';
+import { nextRole, QUEUE_GROUPS, requiredDone, workerCandidates } from './queue-order.ts';
 
 function reserve(ticket:any,role:Role): number | undefined {
   return transaction(() => {
@@ -27,14 +28,10 @@ function reserve(ticket:any,role:Role): number | undefined {
     return id;
   });
 }
-export function requiredDone(ticketId:number) { return !row("SELECT 1 FROM dependencies d JOIN tickets t ON t.id=d.depends_on WHERE d.ticket_id=? AND t.status!='done'",ticketId); }
 export function active(role:Role) { return Number(row("SELECT COUNT(*) AS n FROM runs WHERE status='running' AND role=?",role)?.n||0); }
-export function workerCandidates(status: string) {
-  return rows('SELECT * FROM tickets WHERE status=? ORDER BY approved_at ASC, id ASC', status);
-}
 export function dispatchWorkers() {
     const limits=parse<any>(setting('limits'),{clarify:1,implement:2,test:1});
-    for (const [status,baseRole] of [['ready_check','clarify'],['todo','implement'],['test','test']] as const) {
+    for (const [status,baseRole] of QUEUE_GROUPS) {
       let available=Math.max(0,Number(limits[baseRole]||0)-active(baseRole)-(baseRole==='test'?active('review'):0));
       if(!available) continue;
       const candidates=workerCandidates(status);
@@ -42,7 +39,7 @@ export function dispatchWorkers() {
         if(!available) break;
         if(activeTicketRun(ticket.id)) continue;
         if(ticket.flag&&!['dependency','repair','review_pending'].includes(ticket.flag)) continue;
-        const role:Role=baseRole==='test'&&ticket.flag==='review_pending'?'review':baseRole;
+        const role=nextRole(ticket);
         const missing=missingCapabilities(ticket,role);
         if(missing.length){update(ticket.id,status,'capability',`Assign an agent with: ${missing.join(', ')}`);continue;}
         if(role==='implement'&&!requiredDone(ticket.id)) {

@@ -21,7 +21,7 @@ test('queue lists only tickets that wait for a worker, restarts resume work, con
   run("INSERT INTO runs(role,provider,model,snapshot,ticket_id,status) VALUES ('implement','codex','m','{}',?, 'running')", waiting);
 
   const entries = queue();
-  assert.deepEqual(entries.map(e => e.ticket_id).sort(), [waiting, second, clarifying].sort(), 'blocked tickets are not queued');
+  assert.deepEqual(entries.map(e => e.ticket_id).sort(), [second, clarifying].sort(), 'blocked and running tickets are not queued');
   assert.match(entries.find(e => e.ticket_id === second)!.reason, /Waiting for a free implement worker \(1\/1 busy\)/);
   assert.match(entries.find(e => e.ticket_id === clarifying)!.reason, /Next in line/);
   assert.ok(!entries.some(e => e.ticket_id === blocked));
