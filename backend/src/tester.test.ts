@@ -163,3 +163,25 @@ test('tester cannot bypass an existing Python assertion with an early return', a
   await publishTests(git, cwd, 'feature', head, 27);
   assert.equal(await git(['show', 'feature:test_feature.py'], remote), extended.trim());
 });
+
+test('tester cannot bypass an existing Go assertion with an early return', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'darkfab-go-return-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'repo');
+  const remote = join(root, 'origin.git');
+  const git = async (args: string[], dir = cwd) =>
+    execFileSync('git', args, { cwd: dir, stdio: 'pipe' }).toString().trim();
+  await git(['init', '--bare', remote], root);
+  await git(['init', '-b', 'feature', cwd], root);
+  await git(['remote', 'add', 'origin', remote]);
+  const file = join(cwd, 'feature_test.go');
+  const original = 'package feature\nimport "testing"\nfunc TestFeature(t *testing.T) {\n    t.Fatal("broken")\n}\n';
+  writeFileSync(file, original);
+  await git(['add', '.']);
+  await git(['-c', 'user.name=Setup', '-c', 'user.email=setup@example.org', 'commit', '-m', 'start']);
+  await git(['push', 'origin', 'feature']);
+  const head = await beginTesting(git, cwd, 'feature', 'main');
+  writeFileSync(file, original.replace('    t.Fatal', '    return\n    t.Fatal'));
+  await assert.rejects(publishTests(git, cwd, 'feature', head, 27, 'Test Agent'), /stashed/);
+  assert.equal(await git(['rev-parse', 'refs/heads/feature'], remote), head);
+});
