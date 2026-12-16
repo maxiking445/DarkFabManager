@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatStarted, nextOccurrence, runOutcome } from './schedule.ts';
+import { formatStarted, nextOccurrence, previewSchedule, runOutcome } from './schedule.ts';
 
 const job = (utc_time: string, timezone = 'Europe/Berlin', last_date = '') => ({ utc_time, timezone, last_date });
 
@@ -28,4 +28,14 @@ test('run statuses are humanized', () => {
   assert.equal(runOutcome({ status: 'pass' }).label, 'Passed');
   assert.equal(runOutcome({ status: 'completed', outcome: 'fail' }).label, 'Failed');
   assert.equal(runOutcome({ status: 'running' }).label, 'Running');
+});
+
+test('cron previews show a phrase, the next run and the offset, or the error', () => {
+  const now = new Date('2026-12-16T00:00:00Z');
+  const draft = { ...job('03:00'), cron: '0 12 * * 1' };
+  assert.deepEqual(previewSchedule(draft, 'cron', now), { error: '', description: 'Every Monday at 12:00 (noon)', next: '2026-12-21 12:00', offset: 'UTC+01:00' });
+  assert.match(previewSchedule({ ...draft, cron: 'nope' }, 'cron', now).error, /Invalid cron expression/);
+  assert.equal(previewSchedule({ ...draft, timezone: 'Europe/Nowhere' }, 'cron', now).error, 'Unknown timezone');
+  assert.equal(previewSchedule(draft, 'daily', now).description, 'Every day at 03:00');
+  assert.equal(nextOccurrence({ ...draft, next_run: '2026-12-28T11:00:00.000Z' }, now), '2026-12-28 12:00');
 });

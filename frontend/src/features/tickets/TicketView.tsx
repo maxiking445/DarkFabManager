@@ -44,6 +44,7 @@ export function TicketView({ id, loaded, session }: Props) {
             onEdit={() => { original.current = detail; setDraft({ ...detail }); }}
             onDelete={() => setDeletingId(detail.id)}
             onApprove={() => act(() => api.approveTicket(detail.id), 'Ready Check started')}
+            onMoveToTop={() => act(() => api.moveTicketToTop(detail.id), 'Ticket is at the top of the queue')}
             onResume={() => act(() => api.resumeTicket(detail.id), 'Resumed')}
             onPause={() => act(() => api.pauseTicket(detail.id), 'Paused')} />
           <QueuePosition ticketId={detail.id} onFollow={followRun} />
