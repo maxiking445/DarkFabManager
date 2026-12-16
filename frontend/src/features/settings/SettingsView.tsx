@@ -1,3 +1,4 @@
+import { defaultRoleIcon } from '../../lib/role-icons.ts';
 import { useState } from 'react';
 import type { RoleDraft } from '../../services/types.ts';
 import { Button, Page, PageTitle, Tabs } from '../../components/ui/index.ts';
@@ -37,7 +38,7 @@ export function SettingsView({ tab, session }: Props) {
         aria-label={tab === 'agents' ? 'Create agent' : 'Create role'}
         onClick={() => tab === 'agents'
           ? setAgentDraft(emptyAgent())
-          : setRoleDraft({ newRole: true, role: '', name: '', icon: '✦', scope: 0, instructions: '' })}>
+          : setRoleDraft({ newRole: true, role: '', name: '', icon: defaultRoleIcon, scope: 0, instructions: '' })}>
         {tab === 'agents' ? '+ Agent' : '+ Role'}
       </Button>
     </div>}

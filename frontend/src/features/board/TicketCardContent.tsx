@@ -1,3 +1,5 @@
+import { faArrowUpRightFromSquare, faClock } from '@fortawesome/free-solid-svg-icons';
+import { Fa } from '../../components/ui/Fa.tsx';
 import type { Ticket } from '../../services/types.ts';
 import { Badge } from '../../components/ui/index.ts';
 import { AssigneeIdentity } from '../tickets/TicketAssignee.tsx';
@@ -13,8 +15,8 @@ export function TicketCardContent({ ticket }: { ticket: Ticket }) {
     <div className="card-foot">
       {ticket.flag ? <Badge status={ticket.flag} /> : <span className="muted">No blockers</span>}
       {ticket.needs_attention && ticket.flag !== 'needs_human' && <Badge status="needs_human" />}
-      {ticket.retry_at && <span title={`Automatic retry #${ticket.retry_count}`}>⏱ Retry {new Date(ticket.retry_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
-      {ticket.pr_url && <span>PR ↗</span>}
+      {ticket.retry_at && <span title={`Automatic retry #${ticket.retry_count}`}><Fa icon={faClock} /> Retry {new Date(ticket.retry_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
+      {ticket.pr_url && <span>PR <Fa icon={faArrowUpRightFromSquare} /></span>}
       <AssigneeIdentity assignee={ticket.assignee} compact />
     </div>
   </>;

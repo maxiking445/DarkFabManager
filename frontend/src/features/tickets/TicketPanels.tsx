@@ -1,21 +1,23 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { api } from '../../services/client.ts';
 import type { InstructionSnapshot, Project, Ticket, TicketDetail, TicketLink } from '../../services/types.ts';
-import { Badge, Button, Panel } from '../../components/ui/index.ts';
+import { Badge, Button, IconSelect, Panel } from '../../components/ui/index.ts';
 import { routeHash } from '../../lib/navigation.ts';
+import { RoleMark } from '../shared/RoleMark.tsx';
 import { ROLES } from '../../lib/labels.ts';
 import { Avatar } from '../../components/ui/Avatar.tsx';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 
 /** Read-only description of the work. */
 export function DescriptionPanel({ ticket }: { ticket: TicketDetail }) {
-  const capabilities = Object.entries(ticket.required_capabilities || {})
-    .map(([role, skills]) => `${role}: ${skills.join(', ')}`).join(' · ');
+  const capabilities = Object.entries(ticket.required_capabilities || {});
   return <Panel>
     <h2>Description</h2><p className="prose">{ticket.description || 'No description.'}</p>
     <h2>Desired behavior</h2><p className="prose">{ticket.desired_behavior || 'Not specified.'}</p>
     <h2>Unacceptable behavior</h2><p className="prose">{ticket.unacceptable_behavior || 'Not specified.'}</p>
-    <h2>Required capabilities</h2><p className="prose">{capabilities || 'None.'}</p>
+    <h2>Required capabilities</h2><p className="prose">{capabilities.length
+      ? capabilities.map(([role, skills], index) => <span key={role}>{index > 0 && ' · '}<RoleMark role={role} />{role}: {skills.join(', ')}</span>)
+      : 'None.'}</p>
     <h2>Acceptance criteria</h2><p className="prose">{ticket.acceptance || 'No criteria.'}</p>
     <h2>Instructions</h2><p className="prose">{ticket.instructions || 'Use project defaults.'}</p>
     <h2>Test instructions</h2><p className="prose">{ticket.test_instructions || 'Use project defaults.'}</p>
@@ -36,6 +38,7 @@ export function DiscussionPanel({ ticket, comment, onChange, onSubmit }: Discuss
     {ticket.comments?.map(c => <div className="comment" key={c.id}>
       <div className="comment-author">
         {c.author === 'User' && profile && <Avatar name={profile.name} image={profile.avatar} />}
+        {c.role_key && <RoleMark role={c.role_key} />}
         <strong>{c.author === 'User' ? profile?.name ?? c.author : c.author_display ?? c.author}</strong><small>{c.created_at}</small>
       </div>
       <p>{c.body}</p>
@@ -118,12 +121,12 @@ export function LinksPanel({ ticket, projectId, projects, onLink, onUnlink, onOp
 }
 
 export function InstructionsPanel({ preview, onSelectRole }: { preview: InstructionSnapshot | null; onSelectRole: (role: string) => void }) {
+  const [role, setRole] = useState('');
   return <Panel>
     <h2>Effective instructions</h2>
-    <select onChange={e => onSelectRole(e.target.value)} defaultValue="">
-      <option value="" disabled>Select role</option>
-      {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
-    </select>
+    <IconSelect label="Role" value={role} placeholder="Select role"
+      options={ROLES.map(r => ({ value: r, content: <><RoleMark role={r} />{r}</> }))}
+      onChange={value => { setRole(value); onSelectRole(value); }} />
     {preview && <pre className="snapshot">{JSON.stringify(preview, null, 2)}</pre>}
   </Panel>;
 }
@@ -151,7 +154,7 @@ export function WorkHistoryPanel({ ticket, projectId, onFollow }: WorkHistoryPro
       </li>)}
     </ul>}
     {ticket.runs?.map(r => <a className="run-link" key={r.id} href={routeHash('runs', projectId, r.id)} onClick={onFollow}>
-      <span>#{r.id} · {r.snapshot?.agent?.name || 'Default agent'} · {r.role} · {r.provider} {r.model} · {r.started_at}</span>
+      <span>#{r.id} · {r.snapshot?.agent?.name || 'Default agent'} · <RoleMark role={r.role} />{r.role} · {r.provider} {r.model} · {r.started_at}</span>
       <Badge status={r.status} />
     </a>)}
   </Panel>;

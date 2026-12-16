@@ -8,7 +8,8 @@
     "./schema": {
       "types": "./schema.d.ts"
     },
-    "./ticket-status": "./ticket-status.ts"
+    "./ticket-status": "./ticket-status.ts",
+    "./role-icons": "./role-icons.ts"
   },
   "scripts": {
     "generate": "openapi-typescript openapi.yaml -o schema.d.ts",

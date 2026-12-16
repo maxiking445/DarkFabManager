@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { roleIconNames } from '@darkfab/contract/role-icons';
 import { defaults, json, parse, row, rows, run, transaction } from './db.ts';
 import { refreshQueuedAssignees } from './engine/assignees.ts';
 import { publish } from './engine/events.ts';
+const defaultRoleIcon = 'gears';
 
 export class ProfileError extends Error {
   constructor(message: string, readonly status: 400 | 404 | 409) {
@@ -121,7 +123,7 @@ const normalizeRoleKey = (key: string) => key.trim().toLowerCase().replace(/[^a-
 export const roleKey = z.string().regex(roleKeyPattern).describe('The stable key from the role catalog.');
 const roleFields = {
   name: z.string().trim().min(1),
-  icon: z.string().optional(),
+  icon: z.enum(roleIconNames).optional().describe('Canonical Font Awesome Free Solid icon name without prefix.'),
   instructions: z.string().optional(),
 };
 export const roleCreateFields = z.strictObject({
@@ -165,7 +167,7 @@ export function createRole(input: unknown) {
     if (row('SELECT 1 FROM role_catalog WHERE key=?', key)) {
       throw new ProfileError(`Role "${key}" already exists`, 409);
     }
-    run('INSERT INTO role_catalog(key,name,icon) VALUES (?,?,?)', key, fields.name, fields.icon || '✦');
+    run('INSERT INTO role_catalog(key,name,icon) VALUES (?,?,?)', key, fields.name, fields.icon ?? defaultRoleIcon);
     saveRoleInstructions(key, 0, fields.instructions ?? defaultInstructions);
     return { key, name: fields.name };
   });
