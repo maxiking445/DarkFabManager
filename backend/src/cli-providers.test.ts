@@ -60,7 +60,7 @@ console.log(JSON.stringify({type:'step_finish',part:{tokens:{input:5,output:6},c
 test('read-only roles deny edits for opencode and are told so for gemini', async () => {
   assert.equal(JSON.parse(opencodeEnv('test').OPENCODE_PERMISSION!).edit, 'deny');
   const dir = stub('gemini', `let i='';process.stdin.on('data',d=>i+=d).on('end',()=>{console.log(JSON.stringify({type:'message',role:'assistant',content:i.includes('read-only')?${JSON.stringify(report)}:'no'}))});`);
-  const out = await withPath(dir, {}, () => executeAgent(base('gemini', [], { role: 'review' })));
+  const out = await withPath(dir, {}, () => executeAgent(base('gemini', [], { role: 'review', cwd: repo() })));
   assert.equal(out.outcome, 'pass');
 });
 test('timeout and cancellation stop the process', async () => {
@@ -111,8 +111,10 @@ for (const provider of ['gemini', 'opencode']) {
   test(`${provider}: a read-only role that writes through the shell is rejected`, async () => {
     const dir = stub(provider, `if(process.argv[2]==='models')process.exit(1);
 require('fs').writeFileSync('a.txt','changed');${reply(provider, report)}`);
-    const out = await withPath(dir, {}, () => executeAgent(base(provider, [], { role: 'review', cwd: repo() })));
+    const cwd = repo();
+    const out = await withPath(dir, {}, () => executeAgent(base(provider, [], { role: 'review', cwd })));
     assert.equal(out.outcome, 'blocked'); assert.match(out.summary, /read-only review role changed files/);
+    assert.equal(readFileSync(join(cwd, 'a.txt'), 'utf8'), 'one');
     const writer = await withPath(dir, {}, () => executeAgent(base(provider, [], { cwd: repo() })));
     assert.equal(writer.outcome, 'pass');
   });
@@ -155,3 +157,26 @@ test('gemini: models are discovered with an API key', async () => {
   const request: any = async () => new Response(JSON.stringify({ models: [{ name: 'models/gemini-x', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-embed', supportedGenerationMethods: ['embedContent'] }] }));
   assert.deepEqual((await geminiStatus({ GEMINI_API_KEY: 'k' }, tmpdir(), run, request)).models, ['gemini-x']);
 });
+
+for (const provider of ['gemini', 'opencode']) {
+  test(`${provider}: a read-only role cannot modify untracked files or move refs of a linked worktree`, async () => {
+    const main = repo(), cwd = join(mkdtempSync(join(tmpdir(), 'linked-')), 'wt');
+    git(main, 'worktree', 'add', '-q', '-b', 'ticket', cwd);
+    writeFileSync(join(cwd, 'new.txt'), 'before');
+    const head = () => String(git(main, 'rev-parse', 'ticket'));
+    const start = head();
+    const run = (script: string) => withPath(stub(provider, `if(process.argv[2]==='models')process.exit(1);${script}${reply(provider, report)}`), {},
+      () => executeAgent(base(provider, [], { role: 'review', cwd })));
+    for (const script of [`require('fs').writeFileSync('new.txt','after');`,
+      `require('child_process').execSync('git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x');`]) {
+      const out = await run(script);
+      assert.equal(out.outcome, 'blocked'); assert.match(out.summary, /disposable copy and discarded/);
+      assert.equal(readFileSync(join(cwd, 'new.txt'), 'utf8'), 'before'); assert.equal(head(), start);
+    }
+    // The copy carries uncommitted work and the worktree's branch, so reviews see the real state.
+    const seen = await run(`const x=require('child_process');if(require('fs').readFileSync('new.txt','utf8')!=='before'||String(x.execSync('git branch --show-current')).trim()!=='ticket'||process.cwd()===${JSON.stringify(cwd)})process.exit(9);`);
+    assert.equal(seen.outcome, 'pass');
+    const absolute = await run(`require('fs').writeFileSync(${JSON.stringify(join(cwd, 'new.txt'))},'after');`);
+    assert.equal(absolute.outcome, 'blocked'); assert.match(absolute.summary, /worktree changed during/);
+  });
+}

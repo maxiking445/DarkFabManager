@@ -1,7 +1,8 @@
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { createHash, type Hash } from 'node:crypto';
+import { constants, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { command } from './process.ts';
 import type { AgentInput, AgentOutput } from './agents.ts';
@@ -63,7 +64,7 @@ export function opencodeEnv(role: string, env: NodeJS.ProcessEnv = process.env):
   const permission = role === 'implement' ? { edit: 'allow', bash: 'allow', webfetch: 'allow' } : { edit: 'deny', bash: 'allow', webfetch: 'allow' };
   return { ...env, OPENCODE_PERMISSION: JSON.stringify(permission) };
 }
-const READ_ONLY = 'This role is read-only: do not create, modify or delete any repository files. You may run read-only commands, builds and tests.\n\n';
+const READ_ONLY = 'This role is read-only: do not create, modify or delete any repository files. You may run read-only commands, builds and tests. You are in a disposable copy of the repository: use relative paths.\n\n';
 
 type Parsed = { texts: string[]; error?: string; usage?: string; log: string[]; pending?: string; turn?: number };
 
@@ -100,27 +101,70 @@ export function parseEvent(provider: CliProvider, line: string, acc: Parsed) {
   }
 }
 
-/** HEAD, tracked changes and untracked files. Undefined outside a git checkout. */
+/** Hash of a path's content: file bytes, symlink target, or every entry of a directory (nested untracked repository). */
+function hashPath(hash: Hash, path: string) {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  hash.update(`\0${path}\0${stat?.mode}\0`);
+  if (stat?.isSymbolicLink()) hash.update(readlinkSync(path));
+  else if (stat?.isFile()) hash.update(readFileSync(path));
+  else if (stat?.isDirectory()) for (const name of readdirSync(path).sort()) hashPath(hash, join(path, name));
+}
+
+/** HEAD, tracked changes and untracked file contents. Undefined outside a git checkout. */
 async function fingerprint(cwd: string): Promise<string | undefined> {
   const outputs: string[] = [];
-  for (const args of [['rev-parse', 'HEAD'], ['status', '--porcelain', '--untracked-files=all'], ['diff', 'HEAD', '--binary']]) {
+  for (const args of [['rev-parse', 'HEAD'], ['status', '--porcelain', '--untracked-files=all'], ['diff', 'HEAD', '--binary'], ['ls-files', '--others', '--exclude-standard', '-z']]) {
     const r = await command('git', args, cwd, 60000).catch(() => undefined);
     if (!r || r.code !== 0) return;
     outputs.push(r.stdout);
   }
-  return createHash('sha256').update(outputs.join('\0')).digest('hex');
+  const hash = createHash('sha256').update(outputs.join('\0'));
+  for (const file of outputs[3].split('\0').filter(Boolean)) hashPath(hash, join(cwd, file));
+  return hash.digest('hex');
+}
+
+/**
+ * Copies the checkout, including uncommitted, untracked and ignored files, into `target` with its own git directory.
+ * A linked worktree only points at the shared repository, so that is copied too: git commands in the copy stay in the copy.
+ */
+async function disposableCopy(cwd: string, target: string) {
+  const options = { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE };
+  await cp(cwd, target, options);
+  if (lstatSync(join(cwd, '.git')).isDirectory()) return;
+  const git = async (dir: string, ...args: string[]) => (await command('git', args, dir, 60000)).stdout.trim();
+  const own = resolve(cwd, await git(cwd, 'rev-parse', '--git-dir')), shared = resolve(cwd, await git(cwd, 'rev-parse', '--git-common-dir'));
+  const copy = join(target, '.git');
+  await rm(copy, { force: true });
+  await cp(shared, copy, { ...options, filter: source => source !== join(shared, 'worktrees') });
+  for (const name of ['HEAD', 'index', 'FETCH_HEAD', 'ORIG_HEAD', 'MERGE_HEAD', 'MERGE_MSG']) {
+    if (existsSync(join(own, name))) await cp(join(own, name), join(copy, name), options);
+  }
+  await git(target, 'config', 'core.bare', 'false');
+  await git(target, 'config', '--unset', 'core.worktree');
 }
 
 const blocked = (summary: string, errorType: string): AgentOutput => ({ outcome: 'blocked', summary, evidence: [], questions: [], conflicts: [], errorType });
 
 export async function runCliProvider(provider: CliProvider, input: AgentInput, prompt: string, parseOutput: (t: string) => AgentOutput | undefined, classify: (e: string) => string): Promise<AgentOutput> {
-  // Edit tools are denied per CLI, but a shell can still write. Read-only roles are therefore verified afterwards.
-  const before = input.role === 'implement' ? undefined : await fingerprint(input.cwd);
-  const result = await invoke(provider, input, prompt, parseOutput, classify);
-  if (before && await fingerprint(input.cwd) !== before) {
-    return blocked(`The read-only ${input.role} role changed files in the worktree, so its result was rejected. Inspect the worktree before resuming.`, 'failure');
-  }
-  return result;
+  if (input.role === 'implement') return invoke(provider, input, prompt, parseOutput, classify);
+  // Edit tools are denied per CLI, but a shell can still write. Read-only roles therefore work on a throwaway copy, and both
+  // the copy and the original (reachable through absolute paths) are verified afterwards.
+  const original = await fingerprint(input.cwd);
+  if (!original) return blocked(`The read-only ${input.role} role needs a git checkout with at least one commit to enforce its restrictions.`, 'prerequisite');
+  const temp = await mkdtemp(join(tmpdir(), 'darkfab-readonly-'));
+  try {
+    const cwd = join(temp, 'worktree');
+    await disposableCopy(input.cwd, cwd);
+    const before = await fingerprint(cwd);
+    const result = await invoke(provider, { ...input, cwd }, prompt, parseOutput, classify);
+    if (!before || await fingerprint(cwd) !== before) {
+      return blocked(`The read-only ${input.role} role changed files, so its result was rejected. The changes were made in a disposable copy and discarded.`, 'failure');
+    }
+    if (await fingerprint(input.cwd) !== original) {
+      return blocked(`The worktree changed during the read-only ${input.role} run, so its result was rejected. Inspect the worktree before resuming.`, 'failure');
+    }
+    return result;
+  } finally { await rm(temp, { recursive: true, force: true }); }
 }
 
 async function invoke(provider: CliProvider, input: AgentInput, prompt: string, parseOutput: (t: string) => AgentOutput | undefined, classify: (e: string) => string): Promise<AgentOutput> {
