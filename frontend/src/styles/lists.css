@@ -9,3 +9,9 @@
 .alert.error{background:#43262d;color:#ffc2c6}
 .alert.success{background:#204039;color:#b4f4d0}
 .alert.warning{margin:0 0 20px;background:#493a2b;color:#ffddad}
+.queue-list{list-style:none;padding:0}
+.queue-row{gap:12px;cursor:grab}
+.queue-row>a{flex:1;min-width:200px;color:inherit}
+.queue-row.is-dragged{opacity:.5}
+.queue-row .button-group{align-items:center}
+.queue-handle{color:#8f95a8}

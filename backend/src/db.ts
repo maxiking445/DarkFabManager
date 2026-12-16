@@ -182,6 +182,7 @@ if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=4').get()) {
     throw error;
   }
 }
+db.exec('CREATE TABLE IF NOT EXISTS queue_order (ticket_id INTEGER PRIMARY KEY, status TEXT NOT NULL, position INTEGER NOT NULL)');
 db.exec(`CREATE TABLE IF NOT EXISTS agent_cooldowns (provider TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', until TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(provider, model))`);
 db.exec(`CREATE TABLE IF NOT EXISTS role_catalog (key TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '✦')`);
 for(const role of [['clarify','Clarify','⌕'],['implement','Implement','⚒'],['test','Tester','✓'],['review','Code review','◉'],['ux','UX designer','✦']] as const) db.prepare('INSERT OR IGNORE INTO role_catalog(key,name,icon) VALUES (?,?,?)').run(...role);
@@ -242,7 +243,10 @@ if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='job
     COMMIT;`);
 }
 
-let inTransaction=false,pendingFlush=false;
+let inTransaction=false,pendingFlush=false,pendingQueueSync=false;
+let syncQueue=()=>{};
+/** Registers the engine's queue bookkeeping; it runs after committed ticket, dependency or run changes. */
+export function onQueueChange(listener:()=>void) { syncQueue=listener; }
 function flushTickets() {
   for(const ticket of db.prepare('SELECT * FROM temp.tickets').all() as any[]) {
     const dependencies=(db.prepare('SELECT depends_on FROM dependencies WHERE ticket_id=? ORDER BY depends_on').all(ticket.id) as any[]).map(x=>x.depends_on);
@@ -268,16 +272,17 @@ for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringif
 export function rows(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).all(...args) as Record<string, any>[]; }
 export function row(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).get(...args) as Record<string, any>|undefined; }
 export function setting(key:string) { return row('SELECT value FROM settings WHERE key=?',key)?.value||''; }
-export function run(sql: string, ...args: (string|number|null)[]) { const result=db.prepare(sql).run(...args); if(/\b(tickets|dependencies)\b/i.test(sql)) { if(inTransaction)pendingFlush=true; else flushTickets(); } return result; }
+export function run(sql: string, ...args: (string|number|null)[]) { const result=db.prepare(sql).run(...args); if(/\b(tickets|dependencies)\b/i.test(sql)) { if(inTransaction)pendingFlush=true; else flushTickets(); } if(/\b(tickets|dependencies|runs)\b/i.test(sql)) { if(inTransaction)pendingQueueSync=true; else syncQueue(); } return result; }
 export function json(value: unknown) { return JSON.stringify(value); }
 export function parse<T>(value: string, fallback: T): T { try { return JSON.parse(value) as T; } catch { return fallback; } }
 export function transaction<T>(callback: () => T): T {
   db.exec('BEGIN IMMEDIATE'); inTransaction=true;
   let result:T;
   try { result=callback(); db.exec('COMMIT'); }
-  catch(error) { db.exec('ROLLBACK'); inTransaction=false;pendingFlush=false;throw error; }
+  catch(error) { db.exec('ROLLBACK'); inTransaction=false;pendingFlush=false;pendingQueueSync=false;throw error; }
   inTransaction=false;
   if(pendingFlush){pendingFlush=false;flushTickets()}
+  if(pendingQueueSync){pendingQueueSync=false;syncQueue()}
   return result;
 }
 
@@ -291,6 +296,7 @@ export function moveTicket(ticket: { id: number; status: string }, status: strin
     }
     if (comment) run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", ticket.id, 'User', comment);
     synchronize();
+    pendingQueueSync = true;
     // Persist only this ticket's runtime state. An I/O failure rolls back the database update.
     const updated = row('SELECT * FROM tickets WHERE id=?', ticket.id)!;
     persistTicketState(updated, join(dataDir, 'ticket-state', `DF-${ticket.id}.json`));
