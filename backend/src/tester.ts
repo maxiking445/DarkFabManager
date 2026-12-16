@@ -3,7 +3,7 @@ import { parser as python } from '@lezer/python';
 import ts from 'typescript';
 import { command } from './process.ts';
 
-export const testerInstructions = `Compare the implementation and existing tests with every acceptance criterion. Fill coverage gaps yourself by creating or extending unit tests, including edge cases, regressions, fixtures and mocks. Never return a ticket solely for missing tests. Use conventional test directories or filenames such as tests/, __mocks__/, *.test.ts or *_test.py. Extend existing tests additively. Edit only test files in the assigned worktree. Never change production code, remove, skip or weaken tests, or ignore known defects. Leave changes uncommitted. The manager commits and pushes tests to the existing PR branch even for failing tests. Do not run Git mutations, create branches or PRs, or merge.
+export const testerInstructions = `Compare the implementation and existing tests with every acceptance criterion. Fill coverage gaps yourself by creating or extending unit tests, including edge cases, regressions, fixtures and mocks. Never return a ticket solely for missing tests. Use conventional test directories or filenames such as tests/, __mocks__/, *.test.ts or *_test.py. Extend existing tests additively. In existing source files other than Python, JavaScript and TypeScript, only append after the current content; if a test cannot be appended, put it in a new test file. Edit only test files in the assigned worktree. Never change production code, remove, skip or weaken tests, or ignore known defects. Leave changes uncommitted. The manager commits and pushes tests to the existing PR branch even for failing tests. Do not run Git mutations, create branches or PRs, or merge.
 Run the updated suite after your last edit. If permissions prevent execution, the manager can run a configured testCommand. Report coverage assessed, tests added, results and remaining issues. Include an evidence entry starting with "Suite:" giving the command and actual result when you ran it. Fail for implementation defects with failing test names, expected and actual behavior and reproduction steps. Block if coverage remains insufficient or verification is unavailable. Pass only with sufficient coverage and successful verification.`;
 
 export function isTestPath(path:string) {
@@ -80,14 +80,28 @@ function preservesPythonStatements(original:string,updated:string) {
   return valid && matches(python.parse(original).topNode,tree.topNode);
 }
 
+// Without a parser, only text after the existing code is assumed not to bypass it.
+function appendsOnly(path:string,original:string,updated:string) {
+  if(updated===original) return true;
+  if(!updated.startsWith(original)) return false;
+  const added=updated.slice(original.length);
+  // Go runs these hooks before or instead of the existing tests.
+  return /^\r?\n/.test(added) && !(/\.go$/i.test(path) && /\bfunc\s+(?:init|TestMain)\b/.test(added));
+}
+
 async function weakensExistingTests(git:Git,cwd:string) {
   const modified=await git(['diff','--cached','--no-renames','--diff-filter=M','--name-only','-z'],cwd);
-  for(const path of modified.split('\0')) {
+  for(const path of modified.split('\0').filter(Boolean)) {
     if(/\.py$/i.test(path)) {
       if(!preservesPythonStatements(await git(['show','HEAD:'+path],cwd),await git(['show',':'+path],cwd))) return true;
       continue;
     }
-    if(!/\.[cm]?[jt]sx?$/i.test(path)) continue;
+    // Data fixtures may be updated in place.
+    if(/\.(?:json|ya?ml|toml|xml|csv|txt|md|html)$/i.test(path)) continue;
+    if(!/\.[cm]?[jt]sx?$/i.test(path)) {
+      if(!appendsOnly(path,await git(['show','HEAD:'+path],cwd),await git(['show',':'+path],cwd))) return true;
+      continue;
+    }
     const parse=async(ref:string)=>ts.createSourceFile(path,await git(['show',ref+':'+path],cwd),ts.ScriptTarget.Latest,true);
     if(!preservesStatements(await parse('HEAD'),await parse(''))) return true;
   }

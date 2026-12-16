@@ -184,4 +184,35 @@ test('tester cannot bypass an existing Go assertion with an early return', async
   writeFileSync(file, original.replace('    t.Fatal', '    return\n    t.Fatal'));
   await assert.rejects(publishTests(git, cwd, 'feature', head, 27, 'Test Agent'), /stashed/);
   assert.equal(await git(['rev-parse', 'refs/heads/feature'], remote), head);
+
+  for (const addition of ['func init() {}', 'func TestMain(m *testing.M) {}']) {
+    writeFileSync(file, original + addition + '\n');
+    await assert.rejects(publishTests(git, cwd, 'feature', head, 27), /stashed/);
+  }
+
+  const extended = original + 'func TestExtra(t *testing.T) {\n}\n';
+  writeFileSync(file, extended);
+  await publishTests(git, cwd, 'feature', head, 27);
+  assert.equal(await git(['show', 'feature:feature_test.go'], remote), extended.trim());
+});
+
+test('tester can update a data fixture in place', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'darkfab-fixture-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'repo');
+  const remote = join(root, 'origin.git');
+  const git = async (args: string[], dir = cwd) =>
+    execFileSync('git', args, { cwd: dir, stdio: 'pipe' }).toString().trim();
+  await git(['init', '--bare', remote], root);
+  await git(['init', '-b', 'feature', cwd], root);
+  await git(['remote', 'add', 'origin', remote]);
+  const file = join(cwd, 'account.fixture.json');
+  writeFileSync(file, '{"id":1}\n');
+  await git(['add', '.']);
+  await git(['-c', 'user.name=Setup', '-c', 'user.email=setup@example.org', 'commit', '-m', 'start']);
+  await git(['push', 'origin', 'feature']);
+  const head = await beginTesting(git, cwd, 'feature', 'main');
+  writeFileSync(file, '{"id":1,"name":"a"}\n');
+  await publishTests(git, cwd, 'feature', head, 27);
+  assert.equal(await git(['show', 'feature:account.fixture.json'], remote), '{"id":1,"name":"a"}');
 });
