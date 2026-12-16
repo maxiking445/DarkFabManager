@@ -15,8 +15,8 @@ export function roleSettings(ticket:any,role:Role,agent=assignedAgent(ticket,rol
   return configuredModel(ticket,role)??{provider:'codex',model:''};
 }
 /** Who takes the next run of a role, on which provider, or why the ticket has to wait. */
-export function assignment(ticket:any,role:Role) {
-  const selection=selectAgent(ticket,role);
+export function assignment(ticket:any,role:Role,claimed?:ReadonlySet<number>) {
+  const selection=selectAgent(ticket,role,claimed);
   const settings=roleSettings(ticket,role,selection.agent);
   // Without any agent profile for the role, an explicitly configured model still works.
   const reason=selection.noProfile&&!selection.missing.length&&configuredModel(ticket,role)?unavailableReason(settings.provider,settings.model):selection.reason;

@@ -60,7 +60,13 @@ function load(agentId: number) {
 
 const lastTurn = (agentId: number) => Number(row('SELECT turn FROM agent_turns WHERE agent_id=?', agentId)?.turn || 0);
 
-/** Moves the agent to the back of the line among equally loaded ones. */
+/** Why this agent cannot take a run now. An agent works on one run at a time. */
+function agentBlocked(agent: Agent, claimed: ReadonlySet<number>) {
+  return unavailableReason(agent.provider, agent.model)
+    ?? (claimed.has(agent.id) || load(agent.id) ? 'busy with another run' : undefined);
+}
+
+/** Moves the agent to the back of the line. */
 export function recordTurn(agentId: number) {
   run(`INSERT INTO agent_turns(agent_id,turn) VALUES (?,(SELECT COALESCE(MAX(turn),0)+1 FROM agent_turns))
     ON CONFLICT(agent_id) DO UPDATE SET turn=excluded.turn`, agentId);
@@ -72,7 +78,8 @@ function fairest(agents: Agent[]) {
     .sort((a, b) => a.load - b.load || a.turn - b.turn || a.agent.id - b.agent.id)[0]?.agent;
 }
 
-export function selectAgent(ticket: Ticket, role: Role): Selection {
+/** `claimed` holds agents that are already spoken for, although their run has not started. */
+export function selectAgent(ticket: Ticket, role: Role, claimed: ReadonlySet<number> = new Set()): Selection {
   const required = parse<Record<string, string[]>>(ticket.required_capabilities || '{}', {})[role] || [];
   const chosen = explicitAgentId(ticket, role);
   if (chosen) {
@@ -85,7 +92,7 @@ export function selectAgent(ticket: Ticket, role: Role): Selection {
     if (unusable) return { reason: unusable, missing: [] };
     const missing = lacking(agent!, required);
     if (missing.length) return { agent, missing, reason: `Assigned agent ${agent!.name} lacks: ${missing.join(', ')}` };
-    const blocked = unavailableReason(agent!.provider, agent!.model);
+    const blocked = agentBlocked(agent!, claimed);
     return { agent, missing: [], reason: blocked && `Assigned agent ${agent!.name}: ${blocked}` };
   }
 
@@ -97,8 +104,8 @@ export function selectAgent(ticket: Ticket, role: Role): Selection {
     const missing = lacking(withRole[0], required);
     return { missing, reason: `Assign an agent with: ${missing.join(', ')}` };
   }
-  const free = eligible.filter(agent => !unavailableReason(agent.provider, agent.model));
+  const free = eligible.filter(agent => !agentBlocked(agent, claimed));
   if (free.length) return { agent: fairest(free), missing: [] };
-  const why = eligible.map(agent => `${agent.name}: ${unavailableReason(agent.provider, agent.model)}`).join('; ');
+  const why = eligible.map(agent => `${agent.name}: ${agentBlocked(agent, claimed)}`).join('; ');
   return { agent: fairest(eligible), missing: [], reason: `No eligible ${role} agent is available (${why})` };
 }

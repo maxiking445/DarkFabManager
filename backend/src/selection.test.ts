@@ -35,7 +35,7 @@ test('automatic assignment follows availability, load and fairness, explicit ass
   recordTurn(allstar);
   assert.equal(pick().agent!.id, codex);
 
-  // Lower load wins over the turn order.
+  // A busy agent is passed over, even when it is next in turn.
   const busy = Number(run("INSERT INTO runs(ticket_id,role,provider,snapshot,status) VALUES (99,'implement','codex',?,'running')", json({ agent: { id: codex } })).lastInsertRowid);
   assert.equal(pick().agent!.id, allstar);
 
@@ -43,8 +43,31 @@ test('automatic assignment follows availability, load and fairness, explicit ass
   run("INSERT OR REPLACE INTO settings(key,value) VALUES ('providerLimits',?)", json({ codex: 1 }));
   recordTurn(allstar);
   assert.equal(pick().agent!.id, allstar);
-  run('DELETE FROM runs WHERE id=?', busy);
   run("DELETE FROM settings WHERE key='providerLimits'");
+  // With every eligible agent busy, the ticket waits and says so.
+  const other = Number(run("INSERT INTO runs(ticket_id,role,provider,snapshot,status) VALUES (0,'implement','claude',?,'running')", json({ agent_id: allstar })).lastInsertRowid);
+  assert.match(pick().reason!, /No eligible implement agent is available \(Codex: busy with another run; Allstar: busy with another run\)/);
+  dispatchWorkers();
+  assert.match(ticket().wait_reason, /busy with another run/);
+  assert.equal(row('SELECT COUNT(*) AS n FROM runs')!.n, 2);
+
+  // An explicitly assigned agent that is busy is not replaced by a free one.
+  run('DELETE FROM runs WHERE id=?', other);
+  run('UPDATE tickets SET agent_assignments=? WHERE id=?', json({ implement: codex }), id);
+  assert.equal(pick().agent!.id, codex);
+  assert.match(pick().reason!, /Assigned agent Codex: busy with another run/);
+  run("UPDATE tickets SET agent_assignments='{}' WHERE id=?", id);
+  run('DELETE FROM runs WHERE id=?', busy);
+
+  // The queue does not promise the same free agent to two tickets.
+  run('UPDATE agent_profiles SET enabled=0 WHERE id=?', allstar);
+  const second = Number(run("INSERT INTO tickets(project_id,title,status) VALUES (1,'U','todo')").lastInsertRowid);
+  const [first, next] = queue();
+  assert.match(first.reason, /Next in line/);
+  assert.match(next.reason, /Codex: busy with another run/);
+  run('DELETE FROM tickets WHERE id=?', second);
+  run('UPDATE agent_profiles SET enabled=1 WHERE id=?', allstar);
+
   pauseAgent('codex', 'codex-model', 'usage limit');
   assert.equal(pick().agent!.id, allstar);
   clearCooldown('codex', 'codex-model');
