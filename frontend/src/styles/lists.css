@@ -20,3 +20,9 @@
 .job-table tbody th{font-weight:600}
 .job-table tbody tr:last-child>*{border-bottom:0}
 .job-table .button-group{align-items:center}
+.queue-list{list-style:none;padding:0}
+.queue-row{gap:12px;cursor:grab}
+.queue-row>a{flex:1;min-width:200px;color:inherit}
+.queue-row.is-dragged{opacity:.5}
+.queue-row .button-group{align-items:center}
+.queue-handle{color:#8f95a8}

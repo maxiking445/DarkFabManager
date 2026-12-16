@@ -728,6 +728,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/queue/{status}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                status: "ready_check" | "todo" | "test";
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Save the order in which the waiting tickets of one status are picked up */
+        put: operations["reorderQueue"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs": {
         parameters: {
             query?: never;
@@ -1326,6 +1345,14 @@ export interface components {
             reason: string;
             /** @description ISO time until the assigned agent is paused by a provider limit */
             paused_until: string | null;
+            /** @description Version of the order of its status group; send it back when reordering */
+            version: string;
+        };
+        QueueOrderInput: {
+            /** @description Every waiting ticket ID of the status, in the new order */
+            ids: number[];
+            /** @description The version of that group from the last read */
+            version: string;
         };
         ScheduledJob: {
             id: number;
@@ -2472,6 +2499,35 @@ export interface operations {
                     "application/json": components["schemas"]["QueueEntry"][];
                 };
             };
+        };
+    };
+    reorderQueue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                status: "ready_check" | "todo" | "test";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueOrderInput"];
+            };
+        };
+        responses: {
+            /** @description The updated queue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueEntry"][];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     createJob: {
