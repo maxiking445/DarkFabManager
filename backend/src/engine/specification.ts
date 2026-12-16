@@ -61,9 +61,16 @@ const list = (value: unknown): any[] => Array.isArray(value) ? value : value ? [
 /** Ticket numbers named in conflict texts ("DF-4", "ticket #4"). */
 const referenced = (texts: string[]) => texts.flatMap(text => [...text.matchAll(/(?:\bDF-|\btickets? #)(\d+)/gi)].map(m => Number(m[1])));
 
-/** Amendments are append-only: once one is recorded, later comments do not turn it back into an open question. */
-const recorded = (source: number, o: any) => !!row('SELECT 1 FROM spec_amendments WHERE ticket_id=? AND source_ticket_id=? AND previous=? AND new_behavior=? AND scope=? AND reason=? AND unchanged=?',
-  o.affected_id, source, o.previous, o.new_behavior, o.scope, o.reason, o.unchanged);
+/**
+ * True when this change is what the source ticket last recorded for that requirement, so it is neither asked about nor
+ * appended again. Returning to an earlier change after a different one is a new decision and gets its own amendment.
+ */
+function recorded(source: number, o: any) {
+  const latest = rows('SELECT previous,new_behavior,scope,reason,unchanged FROM spec_amendments WHERE ticket_id=? AND source_ticket_id=? ORDER BY id', o.affected_id, source)
+    .filter(a => normalize(a.previous) === normalize(o.previous)).at(-1);
+  const code = (change: any) => proposalCode(source, { ...change, ticket_id: o.affected_id });
+  return !!latest && code(latest) === code(o);
+}
 
 /**
  * Applies the specification results of a clarification run. Returns true when the ticket must stay in Ready Check
@@ -102,9 +109,9 @@ export function applySpecification(ticket: any, out: AgentOutput, author: string
       run('INSERT OR IGNORE INTO ticket_links(ticket_low,ticket_high) VALUES (?,?)', Math.min(ticket.id, other), Math.max(ticket.id, other));
     for (const o of confirmed) {
       const detail = `Previous: ${o.previous}\nNew: ${o.new_behavior}\nScope: ${o.scope}\nReason: ${o.reason}\nUnchanged: ${o.unchanged}`;
-      const added = run('INSERT OR IGNORE INTO spec_amendments(ticket_id,source_ticket_id,previous,new_behavior,scope,reason,unchanged) VALUES (?,?,?,?,?,?,?)',
+      if (recorded(ticket.id, o)) continue;
+      run('INSERT INTO spec_amendments(ticket_id,source_ticket_id,previous,new_behavior,scope,reason,unchanged) VALUES (?,?,?,?,?,?,?)',
         o.affected_id, ticket.id, o.previous, o.new_behavior, o.scope, o.reason, o.unchanged);
-      if (!added.changes) continue;
       comment(o.affected_id, 'Manager', `Specification amendment from DF-${ticket.id} (append-only; the original requirements and the ticket status are unchanged).\n${detail}`);
       comment(ticket.id, author, `Override of DF-${o.affected_id} documented.\n${detail}`, identity);
     }

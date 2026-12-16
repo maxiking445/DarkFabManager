@@ -78,8 +78,7 @@ db.exec(`
     id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL, source_ticket_id INTEGER NOT NULL,
     previous TEXT NOT NULL, new_behavior TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '',
     reason TEXT NOT NULL DEFAULT '', unchanged TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(ticket_id, source_ticket_id, previous, new_behavior, scope, unchanged)
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
   CREATE TABLE IF NOT EXISTS spec_proposals (
     ticket_id INTEGER NOT NULL, affected_id INTEGER NOT NULL, code TEXT NOT NULL,

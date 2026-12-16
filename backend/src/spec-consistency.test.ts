@@ -158,8 +158,19 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
     assert.equal(rows('SELECT * FROM ticket_links').length, 1, field);
     assert.equal((await call('POST', '/api/tickets/2/move', { status: 'todo' })).statusCode, 409, field);
   }
-  // A confirmation also covers the stated reason.
-  assert.notEqual(proposalCode(2, override), proposalCode(2, { ...override, reason: 'other' }));
+  // A confirmation also covers the stated reason, and every confirmed change stays in the history: one that differs
+  // only in its reason, and a return to an earlier one.
+  const rebranded = { ...override, reason: 'accessibility' };
+  assert.notEqual(proposalCode(2, override), proposalCode(2, rebranded));
+  for (const change of [override, rebranded, override]) {
+    run('DELETE FROM spec_conflicts');
+    run("UPDATE tickets SET status='ready_check',flag='' WHERE id=2");
+    await call('POST', '/api/tickets/2/comments', { body: `Confirm override DF-1 [${proposalCode(2, change)}]` });
+    // The second pass repeats the first and must not append anything.
+    for (let pass = 0; pass < 2; pass++) await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'pass', summary: 'ok', overrides: [change] }, clarifyRun, dir);
+    assert.equal(row('SELECT status FROM tickets WHERE id=2')!.status, 'todo');
+  }
+  assert.deepEqual(rows('SELECT reason FROM spec_amendments ORDER BY id').map(a => a.reason), ['rebrand', 'rebrand', 'rebrand', 'accessibility', 'rebrand']);
 
   // Tickets named in a reported conflict are linked even without "related".
   run('DELETE FROM ticket_links');
