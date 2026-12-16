@@ -63,7 +63,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     transaction(() => {
       run(`UPDATE tickets SET ${TICKET_COLUMNS},revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=?`, ...ticketValues(b), id);
       if (t.status !== 'draft') {
-        run("UPDATE tickets SET flag='stale',wait_reason='Requirements changed during work' WHERE id=?", id);
+        run("UPDATE tickets SET flag='stale',wait_reason='Requirements changed during work',retry_at='' WHERE id=?", id);
         syncAssignee(id, undefined, t);
       }
     });
@@ -235,7 +235,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     if (!t) return bad(reply, 'Ticket not found', 404);
     if (t.status !== 'draft') return bad(reply, 'Only draft tickets can enter Ready Check');
     transaction(() => {
-      run("UPDATE tickets SET status='ready_check',flag='',wait_reason='',repair_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
+      run("UPDATE tickets SET status='ready_check',flag='',wait_reason='',retry_at='',retry_count=0,repair_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
       syncAssignee(id);
     });
     publish('ticket', { ticketId: id });
@@ -255,7 +255,9 @@ export async function ticketRoutes(app: FastifyInstance) {
   app.post('/api/tickets/:id/resume', async (req: any, reply) => {
     const id = params(req), t = ticket(id);
     if (!t) return bad(reply, 'Ticket not found', 404);
-    if (!resumableFlags.includes(t.flag) && !(t.flag === 'question' && t.status !== 'draft')) return bad(reply, 'Ticket is not resumable');
+    if (!resumableFlags.includes(t.flag) && !(['question', 'needs_human'].includes(t.flag) && t.status !== 'draft')) return bad(reply, 'Ticket is not resumable');
+    // A human stepped in: the automatic retries and repair rounds start over.
+    run('UPDATE tickets SET retry_count=0,repair_count=0 WHERE id=?', id);
     update(id, t.status === 'progress' ? 'todo' : t.status, resumeFlag(t));
     void tick();
     return { ok: true };

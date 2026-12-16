@@ -16,7 +16,7 @@ type Props = {
 
 /** Title, status line and the actions that apply to the ticket's current state. */
 export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, onMoveToTop, onResume, onPause }: Props) {
-  const resumable = RESUMABLE_FLAGS.includes(ticket.flag) || (ticket.flag === 'question' && ticket.status !== 'draft');
+  const resumable = RESUMABLE_FLAGS.includes(ticket.flag) || (['question', 'needs_human'].includes(ticket.flag) && ticket.status !== 'draft');
   return <>
     <PageTitle
       eyebrow={`TICKET DF-${ticket.id} · REVISION ${ticket.revision}`}
