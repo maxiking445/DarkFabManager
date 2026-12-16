@@ -24,7 +24,7 @@ test('login authorization codes are redacted', () => {
   leaks(out, 'WXYZ-9876', 'ABCD-1234', 'dc-998877', 'verif1234');
 });
 test('error messages, status and exit codes survive; stderr is trimmed to the tail', () => {
-  const out = redact('HTTP 502 GET /api/state exit code 1: Bad gateway');
+  const out = redact('HTTP 502 GET /api/state exit code 1: Bad gateway', {});
   assert.equal(out, 'HTTP 502 GET /api/state exit code 1: Bad gateway');
   const tail = stderrTail(Array.from({ length: 50 }, (_, i) => `line ${i}`).join('\n') + '\ntoken=zzzzzz1234', 3);
   assert.equal(tail.split('\n').length, 3);
@@ -37,10 +37,13 @@ test('relative request paths lose query values and fragments', () => {
   assert.equal(redact(out, {}), out);
   assert.equal(redact('Why? See owner/repo#12 and issue #47.', {}), 'Why? See owner/repo#12 and issue #47.');
 });
-test('short secret environment values are redacted without shredding other words', () => {
-  const out = redact('token is abc, not abcdef (GET /x?q=abc&p=hidden)', { MY_TOKEN: 'abc' });
-  assert.match(out, /token is \[REDACTED\], not abcdef/);
-  leaks(out, 'q=abc', 'hidden');
+test('short secret environment values are redacted even inside longer words', () => {
+  assert.equal(redact('prefixabcSuffix', { MY_TOKEN: 'abc' }), 'prefix[REDACTED]Suffix');
+  const env = { MY_TOKEN: 'abc', A_KEY: 'ACT', B_SECRET: 'x.' };
+  const once = redact('abc ACT x. xy (GET /x?q=abc&p=hidden)', env);
+  leaks(once, 'abc', 'x.', 'hidden');
+  assert.match(once, /^\[REDACTED\] \[REDACTED\] \[REDACTED\] xy /);
+  assert.equal(redact(once, env), once);
 });
 test('device codes and quoted header values are redacted', () => {
   const out = redact('Enter code: ABCD-1234\nEnter this one-time code (expires soon)\n  QRST-56789\n{"cookie":"a=cookiesecret","n":1}\nCookie: a="quotedsecret"', {});

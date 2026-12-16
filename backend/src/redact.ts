@@ -10,14 +10,16 @@ function envSecrets(env: NodeJS.ProcessEnv): string[] {
     // Multi-line values are also matched line by line, as logs arrive one line at a time.
     .flatMap(([, value = '']) => [value, JSON.stringify(value).slice(1, -1), ...value.split('\n').filter(line => line.length >= 16 && !line.startsWith('-----'))])
     .filter(value => value.trim());
-  return [...new Set(values)].sort((a, b) => b.length - a.length);
+  return [...new Set(values)];
 }
 
-function maskValue(text: string, value: string) {
-  if (value.length >= 6) return text.split(value).join(MASK);
-  // Short values only match as whole words, so they do not shred unrelated text.
-  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return text.replace(new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'g'), () => MASK);
+/** Masks every occurrence of each value, however short and even inside a longer word. */
+function maskValues(text: string, values: string[]): string {
+  if (!values.length) return text;
+  // One pass that also matches the mask itself, so a short value such as "ACT" cannot mangle an earlier mask.
+  const pattern = [...values, MASK].sort((a, b) => b.length - a.length)
+    .map(value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return text.replace(new RegExp(pattern, 'g'), () => MASK);
 }
 
 /** Drops fragments and query values from absolute or relative URLs; parameter names stay. */
@@ -38,7 +40,7 @@ function cleanTarget(token: string): string {
 
 export function redact(text: unknown, env: NodeJS.ProcessEnv = process.env): string {
   let out = String(text ?? '');
-  for (const value of envSecrets(env)) out = maskValue(out, value);
+  out = maskValues(out, envSecrets(env));
   out = out.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#"'<>]*@/gi, '$1');
   out = out.replace(/[^\s"<>`]*[?#][^\s"<>`]*/g, cleanTarget);
   // Headers: a quoted value ends at its quote, a bare one at the end of the line.
