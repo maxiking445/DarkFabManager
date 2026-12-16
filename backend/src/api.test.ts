@@ -10,6 +10,8 @@ test('project and ticket API preserves Draft approval and revision gates',async(
   process.env.DATA_DIR=join(dir,'data'); process.env.PROJECT_ROOT=join(dir,'projects'); process.env.NODE_ENV='test';
     mkdirSync(process.env.PROJECT_ROOT);
     const {app}=await import('./index.ts');
+    const discovery = await app.inject({method:"POST",url:"/mcp",payload:{jsonrpc:"2.0",id:1,method:"tools/list"}});
+    assert.ok(discovery.json().result.tools.some((tool:{name:string}) => tool.name === "list_projects"));
     try {
     const repo=join(dir,'projects','example');mkdirSync(repo,{recursive:true});execFileSync('git',['init','-b','main'],{cwd:repo});
     let response=await app.inject({method:'POST',url:'/api/projects',payload:{name:'Example',repo_path:repo,definition:{purpose:'Test'}}});

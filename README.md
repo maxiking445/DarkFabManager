@@ -4,17 +4,49 @@ DarkFabManager is a local, single-user development manager. The UI is in English
 
 ## Start with Docker
 
+**Existing Docker installations must import before starting or running the update script.** See below.
+
 Requirements: Docker Compose and an existing GitHub repository accessible to the GitHub CLI in the container.
 
 ```sh
 docker compose up --build
 ```
 
-To pull the current Git branch, rebuild the image with current base images, and restart the container, run `./update-and-restart.sh` from this repository. It waits for the health endpoint before reporting that DarkFab is ready. `git pull --ff-only` stops if incoming changes cannot be applied without overwriting local work. The `./data` directory remains mounted and is not reset.
+To pull the current Git branch, rebuild the image with current base images, and restart the container, run `./update-and-restart.sh` from this repository. It waits for the health endpoint before reporting that DarkFab is ready. `git pull --ff-only` stops if incoming changes cannot be applied without overwriting local work. If the script finds a legacy database in `./data` and the selected volume is missing its database, it stops before recreating the manager.
 
-Open <http://127.0.0.1:3000>. Select a GitHub repository in the project wizard. DarkFab clones it automatically into `./data/repos/<owner>/<name>` and uses separate ticket worktrees under `./data/worktrees`. It fetches and fast-forwards the target branch before an agent run. No host project repository is mounted or modified. SQLite, checkouts, and worktrees are kept in `./data`.
+Open <http://127.0.0.1:3000>. Select a GitHub repository in the project wizard. DarkFab clones it automatically into `/data/repos/<owner>/<name>` and uses separate ticket worktrees under `/data/worktrees`. It fetches and fast-forwards the target branch before an agent run. No host project repository is mounted or modified. SQLite, checkouts, and worktrees are kept in the Compose volume `darkfab-data` mounted at `/data`. Keep the same Compose project name across updates and avoid `docker compose down -v`, which deletes the volume.
 
-The image includes Git, GitHub CLI, Codex CLI and Claude Code CLI. Use **Agents & roles → Sign in** for each provider; CLI credentials persist in `./data/home` inside the Docker volume. Login starts the provider's browser or device flow and shows its instructions in the UI. For Ollama, Compose points to `host.docker.internal:11434`; configure Ollama to accept connections from Docker. The app does not automatically use paid API credentials.
+The image includes Git, GitHub CLI, Codex CLI and Claude Code CLI. Use **Agents & roles → Sign in** for each provider; CLI credentials persist in `/data/home` inside the Docker volume. Login starts the provider's browser or device flow and shows its instructions in the UI. For Ollama, Compose points to `host.docker.internal:11434`; configure Ollama to accept connections from Docker. The app does not automatically use paid API credentials.
+
+## Import previous Docker data
+
+Keep the same Compose project name. From the Compose directory with the new files, stop the old manager with `docker compose down` and stop any other processes writing to `./data`. Back up the entire legacy directory including hidden files and any SQLite WAL files. Then run each command in order and stop on any error.
+
+```sh
+docker compose build manager
+docker compose run --rm --no-deps -T --user root -v "$PWD/data:/legacy:ro" manager sh scripts/import-data.sh
+docker compose up -d
+```
+
+The temporary root process copies the read-only directory including SQLite sidecars, ticket state, CLI home, clones and worktrees, then restores container ownership. The new manager sees the same absolute paths under `/data` that the old manager used. The importer refuses missing databases and nonempty destinations. An interrupted import leaves a marker that blocks manager startup on that volume. If you already started a fresh instance or an import failed, stop the manager and preserve that volume. Set a new unused project name with `export COMPOSE_PROJECT_NAME=darkfab-import`, repeat the import with the original legacy directory, and keep that project name for future commands.
+
+Check projects and tickets in the UI and run `docker compose exec manager git -C /data/repos/OWNER/REPO worktree list` before archiving the original directory outside the checkout. To roll back, stop the new manager and use the previous Compose configuration with the original directory. Later volume changes need separate reconciliation.
+
+## Connect a worker to host MCP
+
+Expose a Streamable HTTP service on a host interface reachable from Docker, restricting inbound access to Docker clients. A host loopback-only listener may need a forwarding proxy on the bridge interface. Container localhost points to the container. Compose maps `host.docker.internal` to the host gateway. For a service on port 8765 requiring a bearer token, run in Bash on the host
+
+```sh
+read -rsp 'Host MCP token: ' HOST_MCP_TOKEN
+export HOST_MCP_TOKEN
+docker compose up -d
+docker compose exec manager codex mcp add host-tools --url http://host.docker.internal:8765/mcp --bearer-token-env-var HOST_MCP_TOKEN
+docker compose exec manager codex mcp get host-tools
+```
+
+Registration persists in the volume. Supply the token again on recreation. All worker processes can read this variable. Use a scoped credential and HTTPS outside a trusted local network. No socket or filesystem share is needed.
+
+With host port 3000 free, run `node scripts/docker-smoke.mjs` from the repository root with Node 24 and Docker Compose. The smoke test exercises the managed clone API using a local Git fixture, checks a project, ticket and linked worktree after restart and rebuild, and verifies that the Compose checkout stays untouched. It starts a temporary bearer-protected MCP service on a random host port, registers it with container Codex and uses an ephemeral Codex thread in the worktree to call the tool. It also checks DarkFab tool discovery over host loopback and removes its isolated test project and volume.
 
 ## Start directly on Linux
 
@@ -77,13 +109,20 @@ Create named agent profiles with animal avatars and assign them by role in the t
 
 ## Current limits
 
-The app is intended for a trusted local machine and trusted repositories. A worktree is not a security boundary. The Ollama adapter has a bounded tool loop, but its command tool executes in the worktree without a container-level per-run sandbox. Codex runs non-interactively. In Docker, its inner Linux sandbox cannot create a namespace, so the worker uses Codex full access inside the container when Never prompt is selected. The container has access to its data volume and the Codex configuration mount; use this mode only with repositories and agent instructions you trust. Manual approval is unavailable to background runs, and automatic review requires a host environment where the Codex sandbox works. Claude uses its CLI permission mechanism. Capability matching checks declared profile labels; it does not verify that a Blender or other MCP server is connected. GitHub branch protection and required manual approvals are left to GitHub. The manager does not create GitHub repositories, deploy apps or manage multiple users. Repository analysis produces provisional tickets from filenames and README content; it does not claim to fully reconstruct behavior. Codex models come from its app-server catalog, Ollama models from `/api/tags`; Claude's CLI does not expose a comparable catalog here, so its model ID remains editable.
+The app is intended for a trusted local machine and trusted repositories. A worktree is not a security boundary. The Ollama adapter has a bounded tool loop, but its command tool executes in the worktree without a container-level per-run sandbox. Codex runs non-interactively. In Docker, its inner Linux sandbox cannot create a namespace, so the worker uses Codex full access inside the container when Never prompt is selected. The container has access to its data volume and any optional Codex configuration mount; use this mode only with repositories and agent instructions you trust. Manual approval is unavailable to background runs, and automatic review requires a host environment where the Codex sandbox works. Claude uses its CLI permission mechanism. Capability matching checks declared profile labels; it does not verify that a Blender or other MCP server is connected. GitHub branch protection and required manual approvals are left to GitHub. The manager does not create GitHub repositories, deploy apps or manage multiple users. Repository analysis produces provisional tickets from filenames and README content; it does not claim to fully reconstruct behavior. Codex models come from its app-server catalog, Ollama models from `/api/tags`; Claude's CLI does not expose a comparable catalog here, so its model ID remains editable.
 
 The end-to-end GitHub flow needs a valid authenticated `gh` session, reachable GitHub, a pushable `origin` remote and provider authentication. These external integrations are not exercised by the local build.
 
 ## Register the application MCP
 
-In Settings → Providers, use **Set up application MCP**. Codex registration is read back and verified; restart Codex afterwards so existing sessions load `darkfab-manager`. Docker Compose mounts `${CODEX_HOME:-$HOME/.codex}` at `/host-codex` so the button updates the host user’s Codex configuration. This mount grants the trusted local manager access to that Codex directory; the container user needs write permission. Worker credentials continue to use `/data/home`. Recreate older containers with `docker compose up -d --build` to apply the mount. For a custom deployment, mount the host Codex directory and set `MCP_CODEX_HOME` to its container path.
+Run `codex mcp add darkfab-manager --url http://127.0.0.1:3000/mcp` on the host and restart Codex. Compose publishes the app on host loopback only. Verify tool discovery with
+
+```sh
+curl -fsS http://127.0.0.1:3000/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+For optional automatic host Codex registration, start with `docker compose -f compose.yaml -f compose.codex.yaml up -d --build` and use **Settings → Providers → Set up application MCP**. This grants workers write access to the entire host Codex directory at `/host-codex`. Use only with trusted projects and a writable Codex directory. The default configuration leaves this mount out and the UI provides the host command.
+
 
 Claude registration uses user scope for the account running the manager. In Docker that is the container account; the UI displays the command to run on the host for desktop Claude. Setup errors are displayed instead of reporting successful registration.
 

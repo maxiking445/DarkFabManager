@@ -1,0 +1,6 @@
+services:
+  manager:
+    environment:
+      MCP_CODEX_HOME: /host-codex
+    volumes:
+      - ${CODEX_HOME:-${HOME}/.codex}:/host-codex
