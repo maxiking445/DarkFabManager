@@ -1,7 +1,7 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { api } from '../../services/client.ts';
 import type { GithubRepo, Inspection, ModelChoice, ProjectDefinition, ProjectDraft } from '../../services/types.ts';
-import { Button, CheckboxOption, Dialog, FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
+import { Button, Dialog, FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { MODEL_ROLES, ROLE_LABELS } from '../../lib/labels.ts';
 import { modelOptions } from '../../lib/models.ts';
@@ -88,9 +88,6 @@ export function ProjectForm({ draft, setDraft, onSave }: Props) {
           <option value="merge">Merge commit</option>
         </SelectField>
       </FormGrid>
-      <CheckboxOption checked={!!definition.mergeAfterReview} onChange={mergeAfterReview => updateDefinition({ mergeAfterReview })}>
-        Merge after review <small>Unchecked sends an explicit DO NOT MERGE instruction.</small>
-      </CheckboxOption>
       {MODEL_ROLES.map(role => <FormGrid key={role}>
         <SelectField label={`${ROLE_LABELS[role]} provider`} value={roleModel(role)?.provider || ''}
           onChange={e => setRoleModel(role, { provider: e.target.value, model: roleModel(role)?.model || '' })}>

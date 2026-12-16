@@ -7,11 +7,12 @@ const icons: Record<string, IconDefinition> = {
   progress: faCircleNotch, running: faCircleNotch, test: faCircleNotch,
   conflict: faCircleXmark, fail: faCircleXmark, 'checks-failed': faCircleXmark, unavailable: faCircleXmark,
   question: faTriangleExclamation, blocked: faTriangleExclamation, environment: faTriangleExclamation,
-  auth: faTriangleExclamation, quota: faTriangleExclamation, interrupted: faTriangleExclamation,
+  'needs-human': faTriangleExclamation, auth: faTriangleExclamation, quota: faTriangleExclamation, interrupted: faTriangleExclamation,
 };
 
 /** Status or flag label such as "checks failed". Underscores become spaces and dashes in the class. */
 export function Badge({ status }: { status: string }) {
   const cls = status.replaceAll('_', '-').replaceAll(' ', '-');
-  return <span className={'badge ' + status.replaceAll('_', '-')}><Fa icon={icons[cls] ?? faCircleInfo} /> {status.replaceAll('_', ' ')}</span>;
+  const label = status === 'needs_human' ? 'human clarification needed' : status.replaceAll('_', ' ');
+  return <span className={'badge ' + status.replaceAll('_', '-')}><Fa icon={icons[cls] ?? faCircleInfo} /> {label}</span>;
 }

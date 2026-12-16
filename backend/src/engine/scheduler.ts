@@ -1,10 +1,11 @@
-import { rows, run, parse } from '../db.ts';
+import { rows } from '../db.ts';
 import { dispatchWorkers } from './dispatch.ts';
 import { comment, setting, update } from './events.ts';
 import { resumeFlag } from './assignees.ts';
 import { triggerJob } from './jobs.ts';
 import { pollChecks } from './verification.ts';
-import { reconcilePullRequests } from './pull-requests.ts';
+import { reconcilePullRequests, retryMerge } from './pull-requests.ts';
+import { healStuckTickets } from './retry.ts';
 
 let ticking=false;
 let lastReconcile=0;
@@ -19,10 +20,11 @@ export async function tick() {
       if(job.last_date===date||job.utc_time>time)continue;
       triggerJob(job.id,date);
     }
-    if(parse(setting('autoRetryQuota'),false)) for(const ticket of rows("SELECT * FROM tickets WHERE flag='quota' AND retry_at!='' AND retry_at<=?",new Date().toISOString())) {
-      run("UPDATE tickets SET retry_at='' WHERE id=?",ticket.id);
-      update(ticket.id,ticket.status==='progress'?'todo':ticket.status,resumeFlag(ticket));
-      comment(ticket.id,'Manager','Quota retry started automatically');
+    healStuckTickets(now);
+    for(const ticket of rows("SELECT * FROM tickets WHERE retry_at!='' AND retry_at<=? AND status!='done'",now.toISOString())) {
+      comment(ticket.id,'Manager','Automatic retry started');
+      if(ticket.flag==='merge_wait') await retryMerge(ticket);
+      else update(ticket.id,ticket.status==='progress'?'todo':ticket.status,resumeFlag(ticket));
     }
     dispatchWorkers();
     await pollChecks();
