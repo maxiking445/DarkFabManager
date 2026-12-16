@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 48,
+  "project_id": 1,
+  "title": "Add a button to move a ticket to the highest priority",
+  "description": "Users need a quick way to move an existing ticket to the very top of the priority order directly from the ticket view.",
+  "acceptance": "1. The ticket view contains a clearly labeled action such as 'Move to highest priority'.\n2. Clicking the action moves the ticket ahead of all other queued tickets in the same project.\n3. The updated priority/order is immediately reflected in the UI and persists after refresh.\n4. Subsequent queue selection respects the new ordering without interrupting an already running ticket.\n5. Other tickets retain their relative order.\n6. Repeating the action for a ticket already at the top does not create inconsistent ordering.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Add a clearly labeled button in the ticket view that raises the selected ticket to the highest priority in its project's ticket queue. The ticket should move ahead of all other queued tickets, including tickets that previously shared the highest priority. Persist the updated ordering and reflect it in the UI and subsequent queue selection.",
+  "unacceptable_behavior": "Users must manually reorder multiple tickets or edit priority values to move a ticket to the top; the button only assigns a shared high-priority value without placing the ticket first; the updated ordering is lost on refresh or ignored when selecting the next queued ticket.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

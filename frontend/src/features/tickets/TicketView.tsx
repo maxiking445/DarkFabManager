@@ -5,7 +5,7 @@ import { Button, Dialog } from '../../components/ui/index.ts';
 import { TicketDialog } from './TicketDialog.tsx';
 import { TicketForm } from './TicketForm.tsx';
 import { TicketHeader } from './TicketHeader.tsx';
-import { ChecksPanel, DependenciesPanel, DescriptionPanel, DiscussionPanel, InstructionsPanel, LinksPanel, WorkHistoryPanel } from './TicketPanels.tsx';
+import { ChecksPanel, DescriptionPanel, DiscussionPanel, InstructionsPanel, LinksPanel, WorkHistoryPanel } from './TicketPanels.tsx';
 import type { TicketSession } from './useTicketSession.ts';
 
 type Props = {
@@ -28,7 +28,6 @@ export function TicketView({ id, loaded, session }: Props) {
   const ticketExists = state.tickets.some(t => t.id === id);
   const sessionAtRender = sessionId.current;
   const stillCurrent = () => sessionAtRender === sessionId.current;
-  const dependencies = state.tickets.filter(t => t.project_id === ticketProject && t.id !== id);
 
   return <TicketDialog key={id} id={id} trigger={trigger.current} editing={!!draft} close={() => closeTicket()}
     actions={draft && <Button variant="primary" onClick={saveTicket}>Save ticket</Button>}>
@@ -44,6 +43,7 @@ export function TicketView({ id, loaded, session }: Props) {
             onEdit={() => { original.current = detail; setDraft({ ...detail }); }}
             onDelete={() => setDeletingId(detail.id)}
             onApprove={() => act(() => api.approveTicket(detail.id), 'Ready Check started')}
+            onMoveToTop={() => act(() => api.moveTicketToTop(detail.id), 'Ticket is at the top of the queue')}
             onResume={() => act(() => api.resumeTicket(detail.id), 'Resumed')}
             onPause={() => act(() => api.pauseTicket(detail.id), 'Paused')} />
           <div className="detail-grid">
@@ -60,8 +60,6 @@ export function TicketView({ id, loaded, session }: Props) {
                 }, 'Comment added')} />
             </div>
             <div>
-              <DependenciesPanel ticket={detail} candidates={dependencies}
-                onChange={ids => void act(() => api.setDependencies(detail.id, ids), 'Dependencies updated')} />
               <InstructionsPanel preview={preview}
                 onSelectRole={role => void api.previewInstructions(detail.id, role)
                   .then(value => { if (stillCurrent()) setPreview(value); })
