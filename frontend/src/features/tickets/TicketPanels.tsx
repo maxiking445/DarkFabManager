@@ -45,25 +45,6 @@ export function DiscussionPanel({ ticket, comment, onChange, onSubmit }: Discuss
   </Panel>;
 }
 
-type DependenciesProps = {
-  ticket: TicketDetail;
-  /** Other tickets of the same project that can be depended on. */
-  candidates: Ticket[];
-  onChange: (ids: number[]) => void;
-};
-
-export function DependenciesPanel({ ticket, candidates, onChange }: DependenciesProps) {
-  const current = ticket.dependencies || [];
-  return <Panel>
-    <h2>Dependencies</h2>
-    <div className="checkbox-list">{candidates.map(t => <label key={t.id}>
-      <input type="checkbox" checked={current.includes(t.id)}
-        onChange={e => onChange(e.target.checked ? [...current, t.id] : current.filter(x => x !== t.id))} /> DF-{t.id} {t.title}
-    </label>)}</div>
-    {!candidates.length && <p className="muted">No other tickets.</p>}
-  </Panel>;
-}
-
 type LinksProps = {
   ticket: TicketDetail;
   /** Project of the open ticket; its tickets are listed first in search results. */
