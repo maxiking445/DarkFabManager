@@ -120,6 +120,22 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
   assert.equal(row('SELECT status FROM tickets WHERE id=2')!.status, 'todo');
   assert.deepEqual(rows('SELECT new_behavior FROM spec_amendments ORDER BY id').map(a => a.new_behavior), ['Button is red', 'Delete the button']);
 
+  // An override lacking any required detail is neither offered for confirmation nor recorded, even if a human confirms it.
+  for (const field of ['previous', 'new_behavior', 'scope', 'reason', 'unchanged'] as const) {
+    for (const table of ['spec_conflicts', 'ticket_links']) run(`DELETE FROM ${table}`);
+    run("UPDATE tickets SET status='ready_check',flag='' WHERE id=2");
+    const incomplete = { ...override, new_behavior: 'Button is green', [field]: ' ' };
+    await call('POST', '/api/tickets/2/comments', { body: `Confirm override DF-1 [${proposalCode(2, incomplete)}]` });
+    await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'pass', summary: 'ok', overrides: [incomplete] }, clarifyRun, dir);
+    assert.equal(row('SELECT flag FROM tickets WHERE id=2')!.flag, 'needs_human', field);
+    assert.match((await call('GET', '/api/tickets/2')).json().comments.at(-1).body, new RegExp(`incomplete \\(missing: ${field}\\)`));
+    assert.equal(rows('SELECT * FROM spec_amendments').length, 2, field);
+    assert.equal(rows('SELECT * FROM ticket_links').length, 1, field);
+    assert.equal((await call('POST', '/api/tickets/2/move', { status: 'todo' })).statusCode, 409, field);
+  }
+  // A confirmation also covers the stated reason.
+  assert.notEqual(proposalCode(2, override), proposalCode(2, { ...override, reason: 'other' }));
+
   // Tickets named in a reported conflict are linked even without "related".
   run('DELETE FROM ticket_links');
   run("UPDATE tickets SET status='ready_check',flag='' WHERE id=2");
