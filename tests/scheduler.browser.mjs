@@ -80,6 +80,20 @@ test('repeated Play clicks keep targeting the same job across success and reject
   await page.setViewportSize({ width: 1280, height: 720 });
   if (process.env.SCREENSHOT) await page.screenshot({ path: process.env.SCREENSHOT.replace('.png', '-wide.png') });
 
+  await first_.getByRole('button', { name: 'Edit' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Schedule').selectOption('cron');
+  await dialog.getByLabel('Timezone').fill('Europe/Berlin');
+  await dialog.getByRole('textbox', { name: 'Cron expression' }).fill('61 * * * *');
+  await dialog.getByRole('alert').filter({ hasText: 'Invalid cron expression' }).waitFor();
+  await dialog.getByRole('textbox', { name: 'Cron expression' }).fill('0 12 * * 1');
+  await dialog.getByText(/Every Monday at 12:00 \(noon\)\. Next run: \d{4}-\d\d-\d\d 12:00 \(Europe\/Berlin, UTC\+0[12]:00\)/).waitFor();
+  if (process.env.SCREENSHOT) await page.screenshot({ path: process.env.SCREENSHOT.replace('.png', '-editor.png') });
+  await dialog.getByRole('button', { name: 'Save job' }).click();
+  await first_.getByText('Every Monday at 12:00 (noon)').waitFor();
+  await first_.getByText(/^\d{4}-\d\d-\d\d 12:00$/).waitFor();
+  if (process.env.SCREENSHOT) await page.screenshot({ path: process.env.SCREENSHOT.replace('.png', '-cron.png') });
+
   await page.getByText('Runs', { exact: true }).click();
   await page.getByText(/Manual · Example0/).waitFor();
 });

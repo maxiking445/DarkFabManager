@@ -1060,6 +1060,8 @@ components:
         instructions: { type: string }
         utc_time: { type: string, description: 'HH:mm in the job''s timezone', pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
         timezone: { type: string }
+        cron: { type: string, description: 'Five-field cron expression in the job''s timezone. Empty for daily jobs; otherwise utc_time is unused.' }
+        next_run: { type: string, description: 'Cron jobs: next occurrence that has not started, ISO 8601 UTC. Empty for daily jobs.' }
         enabled: { type: integer, enum: [0, 1] }
         last_date: { type: string }
         last_run:
@@ -1078,7 +1080,8 @@ components:
         started_at: { type: string, description: 'UTC, YYYY-MM-DD HH:MM:SS' }
     JobInput:
       type: object
-      required: [title, instructions, utc_time]
+      required: [title, instructions]
+      description: Needs either utc_time (daily) or a non-empty cron expression.
       properties:
         project_id: { type: [integer, 'null'], minimum: 1 }
         agent_id: { type: [integer, 'null'], minimum: 1 }
@@ -1086,6 +1089,7 @@ components:
         title: { type: string, minLength: 1 }
         instructions: { type: string, minLength: 1 }
         utc_time: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+        cron: { type: string, description: 'Five-field cron expression; replaces utc_time when not empty' }
         timezone: { type: string }
         enabled: { type: [boolean, integer] }
     Settings:

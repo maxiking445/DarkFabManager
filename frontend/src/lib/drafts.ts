@@ -30,7 +30,7 @@ export function emptyAgent(): AgentDraft {
 
 export function emptyJob(): JobDraft {
   return {
-    scope: 'global', project_id: null, agent_id: null, title: '', instructions: '', utc_time: '03:00',
+    scope: 'global', project_id: null, agent_id: null, title: '', instructions: '', utc_time: '03:00', cron: '',
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', enabled: 1
   };
 }
