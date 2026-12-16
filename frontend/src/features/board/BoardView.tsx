@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type MouseEvent, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type MouseEvent, type SetStateAction } from 'react';
 import { faGithub } from '@fortawesome/free-brands-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { api } from '../../services/client.ts';
@@ -23,11 +23,25 @@ type Props = {
   onSaveTicket: () => void;
 };
 
+/** Numeric or DF-style input is an exact ticket ID; anything else is a case-insensitive title fragment. */
+export function matchesSearch(ticket: { id: number; title: string }, rawQuery: string) {
+  const query = rawQuery.trim();
+  if (!query) return true;
+  const exactId = /^(?:df-)?(\d+)$/i.exec(query);
+  if (exactId) return ticket.id === Number(exactId[1]);
+  return ticket.title.toLowerCase().includes(query.toLowerCase());
+}
+
 export function BoardView({ ticketOpen, draft, setDraft, saving, ticketError, onNewTicket, onNewProject, onOpenTicket, onSaveTicket }: Props) {
   const { state, project, projectId, refresh } = useWorkspace();
   const [filter, setFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { setSearch(''); }, [projectId]);
+  const searching = search.trim() !== '';
   const tickets = state.tickets.filter(t => t.project_id === projectId);
   const filtered = tickets.filter(ticket => {
+    if (!matchesSearch(ticket, search)) return false;
     if (!filter) return true;
     if (filter === 'unassigned') return !ticket.assignee || ticket.assignee.kind === 'unassigned';
     if (filter === 'mine') return ticket.assignee?.kind === 'human';
@@ -42,6 +56,11 @@ export function BoardView({ ticketOpen, draft, setDraft, saving, ticketError, on
         ? <a href={repoUrl} target="_blank" rel="noopener noreferrer"><FontAwesomeIcon icon={faGithub} /> {project.github_repo} on GitHub</a>
         : (project.github_repo || 'GitHub repository not set')}</> : 'Create a project to start managing work.'}
       actions={<div className="button-group board-actions">
+        {project && <div className="board-search" role="search">
+          <input ref={searchInput} type="search" aria-label="Search tickets" placeholder="Search tickets" value={search}
+            onChange={event => setSearch(event.target.value)} />
+          <button type="button" className="ghost" disabled={!search} onClick={() => { setSearch(''); searchInput.current?.focus(); }}>Clear search</button>
+        </div>}
         {project && <select aria-label="Filter by assignee" value={filter} onChange={event => setFilter(event.target.value)}>
           <option value="">All assignees</option>
           <option value="mine">Assigned to me</option>
@@ -50,6 +69,10 @@ export function BoardView({ ticketOpen, draft, setDraft, saving, ticketError, on
         </select>}
         <Button variant="primary" onClick={project ? onNewTicket : onNewProject}>+ {project ? 'New ticket' : 'New project'}</Button>
       </div>} />
+    {project && searching && <p className="board-search-status" role="status">
+      {filtered.length ? `${filtered.length} of ${tickets.length} tickets match` : 'No tickets match your search.'}
+      {!filtered.length && <> <button type="button" className="ghost" onClick={() => { setSearch(''); searchInput.current?.focus(); }}>Clear search</button></>}
+    </p>}
     {project && <TicketBoard
       key={`${projectId}:${filter}`}
       tickets={filtered}
