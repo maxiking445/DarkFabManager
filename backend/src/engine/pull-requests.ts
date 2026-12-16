@@ -2,24 +2,43 @@ import { row, rows, run, parse } from '../db.ts';
 import { join } from 'node:path';
 import { assignedAgent, project } from './context.ts';
 import { comment, update } from './events.ts';
-import { git, gh, shellSafeBranch } from './git.ts';
+import { git, gh, pushBranch, shellSafeBranch, workspace } from './git.ts';
+import { failTicket, needHuman } from './retry.ts';
 
 export const CONFLICT_LIMIT = 3;
 /** Sends a conflicted ticket back to the implementer (counts as a repair round) or, once the shared limit is used up, to a human. Returns true when escalated. */
 export function routeConflict(ticketId:number,detail:string) {
   const count=Number(row('SELECT repair_count FROM tickets WHERE id=?',ticketId)?.repair_count||0);
   if(count>=CONFLICT_LIMIT) {
-    comment(ticketId,'Manager',`Automatic merge conflict resolution gave up after ${CONFLICT_LIMIT} attempts. ${detail} A human must resolve the conflict or reset the ticket before further attempts.`);
-    update(ticketId,'draft','needs_human',`Merge conflict not resolved after ${CONFLICT_LIMIT} attempts`);
+    needHuman(ticketId,'draft',`Automatic merge conflict resolution gave up after ${CONFLICT_LIMIT} attempts. ${detail}`);
     return true;
   }
   comment(ticketId,'Manager',`${detail} Conflict resolution attempt ${count+1} of ${CONFLICT_LIMIT} goes to the implementation agent; the existing pull request is updated and the ticket is re-tested afterwards.`);
   update(ticketId,'todo','repair','Resolve the target branch merge conflict');
   return false;
 }
+/** Failing GitHub checks go back to the implementer like any other test failure. */
+export function routeFailedChecks(ticketId:number) {
+  const detail='Required GitHub checks failed or are missing.';
+  if(Number(row('SELECT repair_count FROM tickets WHERE id=?',ticketId)?.repair_count||0)>=CONFLICT_LIMIT) return needHuman(ticketId,'test',detail);
+  comment(ticketId,'Manager',`${detail} The implementation agent repairs the pull request.`);
+  update(ticketId,'todo','repair',detail);
+}
+/** Another merge attempt for an already verified ticket, without running the tester again. */
+export async function retryMerge(ticket:any) {
+  update(ticket.id,'test','merge_wait','Merging the pull request');
+  try {
+    const p=project(ticket),cwd=await workspace(ticket,p);
+    await git(['fetch','origin',p.target_branch],cwd);
+    const head=await git(['rev-parse','HEAD'],cwd);
+    const verified=row("SELECT head_sha,base_sha FROM runs WHERE ticket_id=? AND head_sha!='' ORDER BY id DESC LIMIT 1",ticket.id);
+    if(verified?.head_sha!==head) { update(ticket.id,'test'); return; }
+    await merge(ticket,p,cwd,head,verified!.base_sha);
+  } catch(error) { failTicket(ticket.id,'test','merge_wait',String(error)); }
+}
 const mergeQueues = new Map<string,Promise<void>>();
 export async function createPr(ticket:any,p:any,cwd:string) {
-  await git(['push','-u','origin',ticket.branch||shellSafeBranch(ticket.id)],cwd);
+  await pushBranch(cwd,ticket.branch||shellSafeBranch(ticket.id));
   if(ticket.pr_number) return;
   const existing=JSON.parse(await gh(['pr','list','--repo',p.github_repo,'--head',ticket.branch||shellSafeBranch(ticket.id),'--state','all','--json','number,url,state'],cwd)) as any[];
   if(existing.length) {
@@ -41,7 +60,7 @@ export async function reconcilePullRequests() {
       else if(data.state==='CLOSED') update(ticket.id,ticket.status,'pr_closed','Pull request was closed outside the manager');
       else if(ticket.status==='test'&&ticket.flag==='checks_pending') {
         const cwd=join(process.env.DATA_DIR||'./data','worktrees',`ticket-${ticket.id}`);
-        if(data.headRefOid!==await git(['rev-parse','HEAD'],cwd)) update(ticket.id,'test','stale','Pull request head changed; re-test required');
+        if(data.headRefOid!==await git(['rev-parse','HEAD'],cwd)) update(ticket.id,'test');
       }
     } catch { /* Network and authentication problems are surfaced by active work. */ }
   }
@@ -56,18 +75,19 @@ export async function merge(ticket:any,p:any,cwd:string,head:string,base:string)
 async function mergeUnlocked(ticket:any,p:any,cwd:string,head:string,base:string) {
   if(ticket.revision!==ticket.approved_revision) { update(ticket.id,'draft','stale','Requirements changed; approve again'); return; }
   const currentHead=await git(['rev-parse','HEAD'],cwd);
-  if(currentHead!==head) { update(ticket.id,'test','stale','PR head changed; re-test required'); return; }
+  if(currentHead!==head) { update(ticket.id,'test'); return; }
   const remoteBase=await git(['ls-remote','origin',`refs/heads/${p.target_branch}`],cwd); const remoteSha=remoteBase.split(/\s/)[0];
   if(remoteSha&&remoteSha!==base) { comment(ticket.id,'Manager',`${p.target_branch} advanced while this ticket was waiting to merge; it is re-tested against the new base.`); update(ticket.id,'test'); return; }
   const data=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state,headRefOid'],cwd));
   if(data.state==='MERGED') { update(ticket.id,'done'); return; }
-  if(data.state!=='OPEN'||data.headRefOid!==head) { update(ticket.id,'test','stale','PR changed or closed'); return; }
+  if(data.state!=='OPEN') { update(ticket.id,'test','pr_closed','Pull request was closed outside the manager'); return; }
+  if(data.headRefOid!==head) { update(ticket.id,'test'); return; }
   const method=parse<any>(p.definition,{}).mergeMethod==='merge'?'--merge':'--squash';
   try { await gh(['pr','merge',String(ticket.pr_number),'--repo',p.github_repo,method],cwd); }
   catch(error) {
     if(/conflict|not mergeable/i.test(String(error))) { routeConflict(ticket.id,'GitHub reports merge conflicts for the pull request.'); return; }
-    update(ticket.id,'test','merge_wait',String(error)); return;
+    failTicket(ticket.id,'test','merge_wait',String(error)); return;
   }
   const after=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state'],cwd));
-  if(after.state==='MERGED') update(ticket.id,'done'); else update(ticket.id,'test','merge_wait','Merge awaits GitHub requirements');
+  if(after.state==='MERGED') update(ticket.id,'done'); else failTicket(ticket.id,'test','merge_wait','Merge awaits GitHub requirements');
 }
