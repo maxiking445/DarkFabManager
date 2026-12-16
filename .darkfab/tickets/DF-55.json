@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 55,
+  "project_id": 1,
+  "title": "Show a ticket's worker queue position in its details",
+  "description": "Request 3 from the user's feature list. The Runs view already has a Waiting for a worker tab with queue positions. Extend that existing queue information to ticket details; DF-51 will add manual ordering.",
+  "acceptance": "A waiting ticket shows the same position as Runs. Running, completed and blocked tickets show no queue position. Changes in queue order update the displayed position.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "For a ticket currently waiting for a worker, show its position and queue group in the ticket dialog, with a link to the Runs queue tab. Update the position when the queue changes.",
+  "unacceptable_behavior": "Showing a stale position for a running or blocked ticket, or presenting a position that disagrees with the Runs queue.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

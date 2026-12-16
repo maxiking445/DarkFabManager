@@ -21,8 +21,8 @@ export async function systemRoutes(app: FastifyInstance) {
     roleCatalog: rows('SELECT * FROM role_catalog ORDER BY key'),
     agents: listAgents(),
     jobs: rows('SELECT * FROM scheduled_jobs ORDER BY id').map(jobView),
-    // The latest 100 runs plus the run named by ?run=, so a link to an older run can show it.
-    runs: rows('SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE id=? ORDER BY id DESC', Number(req.query.run) || 0).map(runView)
+    // The latest 100 runs, every running one (board cards show them) and the run named by ?run=, so a link to an older run can show it.
+    runs: rows("SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE status='running' OR id=? ORDER BY id DESC", Number(req.query.run) || 0).map(runView)
   }));
 
   app.put('/api/profile', async (req, reply) => {
