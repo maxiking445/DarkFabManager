@@ -3,7 +3,7 @@ import { parser as python } from '@lezer/python';
 import ts from 'typescript';
 import { command } from './process.ts';
 
-export const testerInstructions = `Compare the implementation and existing tests with every acceptance criterion. Fill coverage gaps yourself by creating or extending unit tests, including edge cases, regressions, fixtures and mocks. Never return a ticket solely for missing tests. Use conventional test directories or filenames such as tests/, __mocks__/, *.test.ts or *_test.py. Extend existing tests additively. In existing source files other than Python, JavaScript and TypeScript, only append after the current content; if a test cannot be appended, put it in a new test file. Edit only test files in the assigned worktree. Never change production code, remove, skip or weaken tests, or ignore known defects. Leave changes uncommitted. The manager commits and pushes tests to the existing PR branch even for failing tests. Do not run Git mutations, create branches or PRs, or merge.
+export const testerInstructions = `Compare the implementation and existing tests with every acceptance criterion. Fill coverage gaps yourself by creating or extending unit tests, including edge cases, regressions, fixtures and mocks. Never return a ticket solely for missing tests. Use conventional test directories or filenames such as tests/, __mocks__/, *.test.ts or *_test.py. Extend existing tests additively. Added code in an existing test file must not reassign, shadow or patch anything it did not create; if a new test needs that, put it in a new test file. In existing source files other than Python, JavaScript and TypeScript, only append after the current content; if a test cannot be appended, put it in a new test file. Edit only test files in the assigned worktree. Never change production code, remove, skip or weaken tests, or ignore known defects. Leave changes uncommitted. The manager commits and pushes tests to the existing PR branch even for failing tests. Do not run Git mutations, create branches or PRs, or merge.
 Run the updated suite after your last edit. If permissions prevent execution, the manager can run a configured testCommand. Report coverage assessed, tests added, results and remaining issues. Include an evidence entry starting with "Suite:" giving the command and actual result when you ran it. Fail for implementation defects with failing test names, expected and actual behavior and reproduction steps. Block if coverage remains insufficient or verification is unavailable. Pass only with sufficient coverage and successful verification.`;
 
 export function isTestPath(path:string) {
@@ -31,6 +31,70 @@ function addsExit(node:ts.Node):boolean {
     ts.isContinueStatement(node) || !!ts.forEachChild(node,addsExit);
 }
 
+// Names a statement introduces into its enclosing scope.
+function declaredNames(node:ts.Node):string[] {
+  const binding=(name:ts.BindingName):string[]=>ts.isIdentifier(name) ? [name.text] :
+    name.elements.flatMap(element=>ts.isBindingElement(element) ? binding(element.name) : []);
+  if(ts.isVariableStatement(node)) return node.declarationList.declarations.flatMap(d=>binding(d.name));
+  if((ts.isFunctionDeclaration(node)||ts.isClassDeclaration(node)||ts.isEnumDeclaration(node)||ts.isModuleDeclaration(node)) && node.name)
+    return [node.name.getText()];
+  if(ts.isImportEqualsDeclaration(node)) return [node.name.text];
+  if(ts.isImportDeclaration(node)) {
+    const clause=node.importClause,named=clause?.namedBindings;
+    return [clause?.name?.text,...(!named ? [] : ts.isNamespaceImport(named) ? [named.name.text] :
+      named.elements.map(element=>element.name.text))].filter((name):name is string=>!!name);
+  }
+  return [];
+}
+
+function referencedNames(node:ts.Node,names=new Set<string>()) {
+  if(ts.isIdentifier(node) && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name===node)) names.add(node.text);
+  ts.forEachChild(node,child=>{referencedNames(child,names);});
+  return names;
+}
+
+// Added code may only change what it created, otherwise it can silence existing assertions.
+function overridesExisting(added:ts.Statement,block:ts.Node) {
+  const used=referencedNames(block);
+  if(declaredNames(added).some(name=>used.has(name))) return true;
+  const declared=new Set<string>(),owned=new Set<string>();
+  const collect=(node:ts.Node)=>{
+    if((ts.isVariableDeclaration(node)||ts.isParameter(node)) && ts.isIdentifier(node.name)) {
+      declared.add(node.name.text);
+      const value=ts.isVariableDeclaration(node) ? node.initializer : undefined;
+      if(value && (ts.isObjectLiteralExpression(value)||ts.isArrayLiteralExpression(value)||ts.isNewExpression(value)))
+        owned.add(node.name.text);
+    }
+    ts.forEachChild(node,collect);
+  };
+  collect(added);
+
+  const isOwned=(node:ts.Node|undefined)=>!!node && ts.isIdentifier(node) && owned.has(node.text);
+  const writes=(target:ts.Expression)=>{
+    if(ts.isIdentifier(target)) return !declared.has(target.text);
+    return !((ts.isPropertyAccessExpression(target)||ts.isElementAccessExpression(target)) && isOwned(target.expression));
+  };
+  const visit=(node:ts.Node,nested:boolean):boolean=>{
+    if(ts.isBinaryExpression(node) && node.operatorToken.kind>=ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind<=ts.SyntaxKind.LastAssignment && writes(node.left)) return true;
+    if((ts.isPrefixUnaryExpression(node)||ts.isPostfixUnaryExpression(node)) &&
+      (node.operator===ts.SyntaxKind.PlusPlusToken||node.operator===ts.SyntaxKind.MinusMinusToken) && writes(node.operand)) return true;
+    if(ts.isDeleteExpression(node) && writes(node.expression)) return true;
+    if(ts.isCallExpression(node)||ts.isNewExpression(node)) {
+      const callee=node.expression.getText(),target=node.arguments?.[0];
+      if(/^(?:eval|Function|process\.(?:exit|reallyExit|abort)|expect\.extend|(?:jest|vi)\.(?:mock|doMock|stubGlobal))$/.test(callee)) return true;
+      if(/^(?:Object\.(?:assign|definePropert(?:y|ies)|setPrototypeOf)|Reflect\.(?:set|defineProperty|deleteProperty|setPrototypeOf))$/.test(callee) &&
+        !(target && (ts.isObjectLiteralExpression(target)||isOwned(target)))) return true;
+      // New tests may mock collaborators, but never assertions or code shared with existing tests.
+      if(/(?:\bmock\.(?:method|getter|setter)|^(?:jest|vi)\.(?:spyOn|replaceProperty)|^sinon\.(?:stub|replace|spy))$/.test(callee) &&
+        !isOwned(target) && (!nested || /^(?:assert|expect)\b/.test(target?.getText()??''))) return true;
+    }
+    const inside=nested||ts.isFunctionLike(node);
+    return !!ts.forEachChild(node,child=>visit(child,inside)||undefined);
+  };
+  return visit(added,false);
+}
+
 function preservesStatements(before:ts.Node,after:ts.Node):boolean {
   if(before.kind!==after.kind) return false;
   if(before.getText()===after.getText()) return true;
@@ -40,7 +104,7 @@ function preservesStatements(before:ts.Node,after:ts.Node):boolean {
     for(const statement of after.statements) {
       const original=before.statements[index];
       if(original && preservesStatements(original,statement)) index++;
-      else if(addsExit(statement)) return false;
+      else if(addsExit(statement) || overridesExisting(statement,before)) return false;
     }
     return index===before.statements.length;
   }
@@ -58,6 +122,46 @@ function pythonAddsExit(node:SyntaxNode):boolean {
   return false;
 }
 
+// The Python counterpart of overridesExisting.
+function pythonOverridesExisting(added:SyntaxNode,block:SyntaxNode,original:string,updated:string) {
+  const text=(node:SyntaxNode)=>updated.slice(node.from,node.to);
+  const used=new Set<string>();
+  const cursor=block.cursor();
+  do { if(cursor.name==='VariableName') used.add(original.slice(cursor.from,cursor.to)); }
+  while(cursor.next() && cursor.from<block.to);
+
+  const declaration=added.name==='DecoratedStatement' ? added.lastChild! : added;
+  const names=['FunctionDefinition','ClassDefinition'].includes(declaration.name) ?
+    declaration.getChildren('VariableName').slice(0,1) :
+    ['AssignStatement','ImportStatement'].includes(declaration.name) ? declaration.getChildren('VariableName') : [];
+  if(names.some(name=>used.has(text(name)))) return true;
+
+  const nodes:SyntaxNode[]=[];
+  const collect=(node:SyntaxNode)=>{
+    nodes.push(node);
+    for(let child=node.firstChild;child;child=child.nextSibling) collect(child);
+  };
+  collect(added);
+  // Literals and class instances created by the added code.
+  const owned=new Set(nodes.filter(node=>node.name==='AssignStatement' && node.firstChild?.name==='VariableName' &&
+    /=\s*(?:\{|\[|(?:\w+\.)*[A-Z]\w*\()/.test(text(node))).map(node=>text(node.firstChild!)));
+  const patches=(target:SyntaxNode)=>{
+    if(target.name!=='MemberExpression') return false;
+    // Instance state is fine, replacing inherited assertions is not.
+    if(/^(?:self|cls)\.(?!assert|fail|skip)\w+$/.test(text(target))) return false;
+    return !owned.has(text(target.firstChild!));
+  };
+  return nodes.some(node=>{
+    if(node.name==='ScopeStatement') return true;
+    if(node.name==='CallExpression')
+      return /^(?:setattr|delattr|exec|eval|globals|exit|quit|sys\.exit|os\._exit)$/.test(text(node.firstChild!));
+    if(!['AssignStatement','UpdateStatement','DeleteStatement'].includes(node.name)) return false;
+    for(let child=node.firstChild;child && child.name!=='AssignOp' && child.name!=='UpdateOp';child=child.nextSibling)
+      if(patches(child)) return true;
+    return false;
+  });
+}
+
 function preservesPythonStatements(original:string,updated:string) {
   const tree=python.parse(updated);
   let valid=true;
@@ -72,7 +176,7 @@ function preservesPythonStatements(original:string,updated:string) {
     let expected:SyntaxNode|null=before.firstChild;
     for(let child=after.firstChild;child;child=child.nextSibling) {
       if(expected && matches(expected,child)) expected=expected.nextSibling;
-      else if(!suite || pythonAddsExit(child)) return false;
+      else if(!suite || pythonAddsExit(child) || pythonOverridesExisting(child,before,original,updated)) return false;
     }
     return !expected;
   }

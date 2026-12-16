@@ -243,3 +243,49 @@ test('tester can update a data fixture in place', async t => {
   await publishTests(git, cwd, 'feature', head, 27);
   assert.equal(await git(['show', 'feature:account.fixture.json'], remote), '{"id":1,"name":"a"}');
 });
+
+test('added test code cannot override what existing tests rely on', async t => {
+  const root=mkdtempSync(join(tmpdir(),'darkfab-override-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const cwd=join(root,'repo');
+  const git=async(args:string[],dir=cwd)=>execFileSync('git',args,{cwd:dir,stdio:'pipe'}).toString().trim();
+  await git(['init','--bare','origin.git'],root);
+  await git(['init','-b','feature',cwd],root);
+  await git(['remote','add','origin',join(root,'origin.git')]);
+  const js="import assert from 'node:assert';\nimport { service } from './service.js';\ntest('feature', () => {\n  assert.equal(service.run(), 1);\n});\n";
+  const py="import unittest\n\ndef check(value):\n    assert value\n\ndef test_feature():\n    check(False)\n";
+  writeFileSync(join(cwd,'feature.test.js'),js);
+  writeFileSync(join(cwd,'test_feature.py'),py);
+  await git(['add','.']);
+  await git(['-c','user.name=Setup','-c','user.email=setup@example.org','commit','-m','start']);
+  await git(['push','origin','feature']);
+  const head=await beginTesting(git,cwd,'feature','main');
+  const rejected:[string,string][]=[
+    ...[
+      "assert['equal'] = () => {};",
+      'Object.assign(assert, { equal() {} });',
+      "Reflect.set(assert, 'equal', () => {});",
+      "mock.method(service, 'run', () => 1);",
+      'const alias = assert; alias.equal = () => {};',
+      'function silence(target) { target.equal = () => {}; }',
+      'service.run = () => 1;',
+      'process.exit(0);',
+      'var service = { run: () => 1 };',
+      "test('new', t => { t.mock.method(assert, 'equal', () => {}); });"
+    ].map((line):[string,string]=>['feature.test.js',js.replace("test('feature'",line+"\ntest('feature'")]),
+    ...[
+      'def check(value):\n    pass',
+      'check = print',
+      'unittest.TestCase.assertEqual = print',
+      "setattr(unittest.TestCase, 'assertEqual', print)",
+      'def silence():\n    global check'
+    ].map((line):[string,string]=>['test_feature.py',py.replace('def test_feature',line+'\n\ndef test_feature')])
+  ];
+  for(const [file,content] of rejected) {
+    writeFileSync(join(cwd,file),content);
+    await assert.rejects(publishTests(git,cwd,'feature',head,27),/stashed/,content);
+  }
+  writeFileSync(join(cwd,'feature.test.js'),js+"test('edge', t => {\n  const input = { id: 0 };\n  input.id = 2;\n  let total = 0;\n  total += input.id;\n  t.mock.method(service, 'run', () => total);\n  assert.equal(service.run(), 2);\n});\n");
+  writeFileSync(join(cwd,'test_feature.py'),py+"\nclass EdgeTest(unittest.TestCase):\n    def setUp(self):\n        self.data = {}\n\n    def test_edge(self):\n        item = {}\n        item['id'] = 1\n        self.assertEqual(item['id'], 1)\n");
+  assert.match(await publishTests(git,cwd,'feature',head,27)??'',/Tests pushed/);
+});
