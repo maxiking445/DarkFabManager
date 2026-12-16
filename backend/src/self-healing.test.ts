@@ -65,3 +65,49 @@ test('technical errors get a retry time, real blockades stop for a human', async
   assert.equal(get(stuck).retry_at, now.toISOString());
   assert.equal(get(orphan).status, 'todo');
 });
+
+test('clarify decides itself, rejected work returns to Ready Check, the tester resolves conflicts', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'darkfab-flowrules-'));
+  Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
+  const { app } = await import('./index.ts');
+  const { run, row, rows, json } = await import('./db.ts');
+  const { applyResult, mergeTargetForTest } = await import('./engine/runner.ts');
+  t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+
+  const work = join(dir, 'work'), git = gitIn(work);
+  mkdirSync(work); git('init', '-b', 'main');
+  git('config', 'user.name', 't'); git('config', 'user.email', 't@t');
+  writeFileSync(join(work, 'a.txt'), 'base\n'); git('add', '.'); git('commit', '-m', 'base');
+  git('checkout', '-b', 'feature'); writeFileSync(join(work, 'a.txt'), 'feature\n'); git('commit', '-am', 'feature');
+  git('checkout', 'main'); writeFileSync(join(work, 'a.txt'), 'main\n'); git('commit', '-am', 'main');
+  git('checkout', 'feature'); git('fetch', '.', 'main');
+
+  run("INSERT INTO projects(name,repo_path) VALUES ('Example',?)", work);
+  const project = row('SELECT * FROM projects ORDER BY id DESC')!;
+  const id = Number(run("INSERT INTO tickets(project_id,title,status) VALUES (?,'T','ready_check')", project.id).lastInsertRowid);
+  const get = () => row('SELECT * FROM tickets WHERE id=?', id)!;
+  const runId = Number(run("INSERT INTO runs(role,provider,model,snapshot,ticket_id,status) VALUES ('test','ollama','m',?,?,'running')", json({ role: 'test' }), id).lastInsertRowid);
+  const result = (outcome: 'pass' | 'fail', extra = {}) => ({ outcome, summary: 'summary', evidence: [], questions: [], conflicts: [], ...extra });
+
+  await applyResult(get(), project, 'clarify', result('pass', { evidence: ['Use main'], questions: ['Which branch?'] }), runId, work);
+  assert.equal(get().status, 'todo');
+  assert.match(row('SELECT body FROM comments WHERE ticket_id=? ORDER BY id DESC', id)!.body, /Use main/);
+
+  for (let round = 1; round <= 3; round++) {
+    await applyResult(get(), project, 'test', result('fail'), runId, work);
+    assert.deepEqual([get().status, get().flag, get().repair_count], ['ready_check', '', round]);
+  }
+  await applyResult(get(), project, 'test', result('fail'), runId, work);
+  assert.deepEqual([get().status, get().flag], ['draft', 'needs_human']);
+
+  let turn = 0;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ message: turn++
+    ? { content: JSON.stringify(result('pass')) }
+    : { content: '', tool_calls: [{ function: { name: 'write_file', arguments: { path: 'a.txt', content: 'main and feature\n' } } }] } }));
+  const record = row('SELECT * FROM runs WHERE id=?', runId)!;
+  assert.equal(await mergeTargetForTest(get(), { target_branch: 'main' }, work, record, new AbortController().signal), true);
+  assert.equal(readFileSync(join(work, 'a.txt'), 'utf8'), 'main and feature\n');
+  assert.equal(git('status', '--porcelain', '--untracked-files=no'), '');
+  assert.equal(git('merge-base', 'HEAD', 'main'), git('rev-parse', 'main'));
+  assert.equal(rows('SELECT * FROM comments WHERE ticket_id=? AND body LIKE ?', id, '%The tester resolves them%').length, 1);
+});
