@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { row, rows, run, json, parse } from '../db.ts';
 import { command, classify } from '../process.ts';
@@ -38,11 +38,34 @@ export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
   return `\n\nMERGE CONFLICT TASK: The latest ${p.target_branch} was merged into this branch and left conflicts in: ${files.join(', ')}. First resolve every conflict so that both the ticket's changes and the changes already on ${p.target_branch} keep working, and remove all conflict markers (<<<<<<<, =======, >>>>>>>). Then run the build and tests. Do not run git commit or git push; the manager commits.`;
 }
 const TEST_PATH=/(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$/;
-/** Paths the tester changed (committed or not) since the run started that are not test files. */
+/** Paths changed (committed, staged or untracked) since the given commit. NUL separated so no path is mangled. */
+async function changedPaths(cwd:string,since:string) {
+  const list=async(args:string[])=>{
+    const result=await command('git',args,cwd,120000);
+    if(result.code) throw Error(`git ${args[0]}: ${result.stderr||result.stdout}`);
+    return result.stdout.split('\0').filter(Boolean);
+  };
+  const committed=await list(['diff','--name-only','--no-renames','-z',since,'HEAD']);
+  const working=(await list(['status','--porcelain','--no-renames','--untracked-files=all','-z'])).map(entry=>entry.slice(3));
+  return [...new Set([...committed,...working])].sort();
+}
+/** Paths the tester changed since the run started that are not test files. */
 export async function nonTestChanges(cwd:string,since:string) {
-  const committed=(await git(['diff','--name-only',since,'HEAD'],cwd)).split('\n');
-  const working=(await git(['status','--porcelain','--untracked-files=all'],cwd)).split('\n').map(line=>line.slice(3));
-  return [...new Set([...committed,...working].filter(Boolean))].filter(path=>!TEST_PATH.test(path));
+  return (await changedPaths(cwd,since)).filter(path=>!TEST_PATH.test(path));
+}
+/** Removes what a tester or reviewer may not change: everything for a reviewer, everything but test files for a tester. */
+export async function discardForbiddenChanges(role:Role,cwd:string,since:string) {
+  const forbidden=role==='test'?await nonTestChanges(cwd,since):await changedPaths(cwd,since);
+  if(!forbidden.length) return forbidden;
+  // Drops commits and staging but keeps the files, so permitted tests survive.
+  await git(['reset','-q','--mixed',since],cwd);
+  const existing:string[]=[];
+  for(const path of forbidden) {
+    if((await command('git',['cat-file','-e',`${since}:${path}`],cwd)).code===0) existing.push(path);
+    else rmSync(join(cwd,path),{recursive:true,force:true});
+  }
+  for(const path of existing) await git(['--literal-pathspecs','checkout','-q',since,'--',path],cwd);
+  return forbidden;
 }
 export async function perform(id:number) {
   const controller=new AbortController(); controllers.set(id,controller);
@@ -50,7 +73,12 @@ export async function perform(id:number) {
   let cwd=resolve(p.repo_path);
   try {
     if(p.github_repo)await refreshManagedBase(p.github_repo,p.target_branch,p.repo_path);
-    if(role!=='clarify') cwd=await workspace(ticket,p);
+    if(role!=='clarify') {
+      cwd=await workspace(ticket,p);
+      // A restart can cut off a tester or reviewer before its changes were checked.
+      const previous=row('SELECT * FROM runs WHERE ticket_id=? AND id<? ORDER BY id DESC LIMIT 1',ticket.id,id);
+      if(previous?.status==='interrupted'&&previous.head_sha&&(previous.role==='test'||previous.role==='review')) await discardForbiddenChanges(previous.role,cwd,previous.head_sha);
+    }
     if(role==='implement') {
       const source=join(p.repo_path,'.darkfab','tickets',`DF-${ticket.id}.json`),target=join(cwd,'.darkfab','tickets',`DF-${ticket.id}.json`);
       mkdirSync(resolve(target,'..'),{recursive:true}); copyFileSync(source,target);
@@ -75,23 +103,25 @@ export async function perform(id:number) {
         await git(['push','origin',ticket.branch],cwd);
       }
     }
-    const headBefore=role==='test'?await git(['rev-parse','HEAD'],cwd):'';
+    const headBefore=role==='test'||role==='review'?await git(['rev-parse','HEAD'],cwd):'';
+    if(headBefore) run('UPDATE runs SET head_sha=? WHERE id=?',headBefore,id);
     let extraPrompt='';
     if(role==='implement') extraPrompt=await syncTargetBranch(ticket,p,cwd);
     run('UPDATE runs SET worktree=? WHERE id=?',cwd,id);
     event(id,'start',`${role} via ${record.provider}${record.model?` (${record.model})`:''}`);
     const snapshot=parse<any>(record.snapshot,{});
     const overrides=Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null));
-    const output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
+    let violations:string[]=[];
+    const output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}}).finally(async()=>{
+      // Checked for every outcome, including failed, blocked, cancelled and crashed runs.
+      if(headBefore) violations=await discardForbiddenChanges(role,cwd,headBefore);
+      if(violations.length) event(id,'error',`Discarded changes the ${role} agent may not make: ${violations.join(', ')}`);
+    });
     if(controller.signal.aborted) throw Error('Run cancelled by user');
-    if(role==='test'&&output.outcome==='pass') {
-      const violations=await nonTestChanges(cwd,headBefore);
-      if(violations.length) {
-        await command('git',['reset','--hard',headBefore],cwd);
-        output.outcome='fail';
-        output.summary=`Tester changed production files, which only the implementer may change: ${violations.join(', ')}`;
-        output.evidence.push(output.summary);
-      }
+    if(role==='test'&&violations.length) {
+      const remark=`Tester changed production files, which only the implementer may change (changes discarded): ${violations.join(', ')}`;
+      output.evidence.push(remark);
+      if(output.outcome==='pass') { output.outcome='fail'; output.summary=remark; }
     }
     if(role==='test'&&output.outcome==='pass') {
       // Tester-written tests must be part of the reviewed pull request commit.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -12,7 +12,7 @@ test('Code Review waits for a reviewer agent and the tester may only change test
   const { run, row } = await import('./db.ts');
   const { queue } = await import('./engine/index.ts');
   const { dispatchWorkers } = await import('./engine/dispatch.ts');
-  const { nonTestChanges } = await import('./engine/runner.ts');
+  const { nonTestChanges, discardForbiddenChanges } = await import('./engine/runner.ts');
   t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
 
   run("INSERT INTO projects(name,repo_path) VALUES ('Example',?)", dir);
@@ -30,4 +30,21 @@ test('Code Review waits for a reviewer agent and the tester may only change test
   assert.deepEqual(await nonTestChanges(cwd, since), ['.darkfab/project.json', 'src/a.ts']);
   git('add', '-A'); git('commit', '-q', '-m', 'y');
   assert.deepEqual(await nonTestChanges(cwd, since), ['.darkfab/project.json', 'src/a.ts'], 'committed production changes are detected too');
+
+  // Forbidden changes are removed whether committed, unstaged or untracked; tests survive.
+  writeFileSync(join(cwd, 'src', 'a.ts'), 'base'); git('add', '-A'); git('commit', '-q', '-m', 'base');
+  const base = String(git('rev-parse', 'HEAD')).trim();
+  writeFileSync(join(cwd, 'src', 'committed.ts'), ''); git('add', '-A'); git('commit', '-q', '-m', 'z');
+  writeFileSync(join(cwd, 'src', 'a.ts'), 'changed');
+  writeFileSync(join(cwd, 'src', 'new file.ts'), '');
+  writeFileSync(join(cwd, 'src', 'b.test.ts'), 'kept');
+  assert.deepEqual(await discardForbiddenChanges('test', cwd, base), ['src/a.ts', 'src/committed.ts', 'src/new file.ts']);
+  assert.equal(readFileSync(join(cwd, 'src', 'a.ts'), 'utf8'), 'base');
+  assert.equal(existsSync(join(cwd, 'src', 'committed.ts')), false);
+  assert.equal(existsSync(join(cwd, 'src', 'new file.ts')), false);
+  assert.equal(readFileSync(join(cwd, 'src', 'b.test.ts'), 'utf8'), 'kept');
+  assert.equal(String(git('rev-parse', 'HEAD')).trim(), base);
+  // A reviewer may change nothing at all.
+  assert.deepEqual(await discardForbiddenChanges('review', cwd, base), ['src/b.test.ts']);
+  assert.equal(String(git('status', '--porcelain')), '');
 });
