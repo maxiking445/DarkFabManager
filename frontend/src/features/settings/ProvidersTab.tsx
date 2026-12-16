@@ -4,6 +4,7 @@ import { Badge, Button, Panel, SelectField } from '../../components/ui/index.ts'
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { McpPanel } from './McpPanel.tsx';
 import { LoginPanel } from './LoginPanel.tsx';
+import { ProviderUsageSection } from './ProviderUsageSection.tsx';
 import type { SettingsSession } from '../../hooks/useSettingsSession.ts';
 
 const PROVIDER_CARDS = ['codex', 'claude', 'ollama', 'github'];
@@ -39,6 +40,7 @@ export function ProvidersTab({ session }: { session: SettingsSession }) {
             <small>{pause.model || 'Default model'} is paused until {new Date(pause.until).toLocaleTimeString()} ({pause.attempts}× limit): {pause.reason}</small>
             <Button onClick={() => act(() => api.resumeModel(name, pause.model), 'Model resumed')}>Resume now</Button>
           </div>)}
+          <ProviderUsageSection provider={name} />
           {name !== 'ollama' && <Button onClick={() => startLogin(name)}>Sign in</Button>}
         </div>;
       })}</div>

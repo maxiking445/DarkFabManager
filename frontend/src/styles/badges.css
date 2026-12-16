@@ -2,5 +2,5 @@
 .badge.done,.badge.pass,.badge.available{color:#8fe0bb;background:#203d35}
 .badge.progress,.badge.running,.badge.test{color:#bca2ff;background:#352a51}
 .badge.conflict,.badge.fail,.badge.checks-failed,.badge.unavailable{color:#ffadad;background:#4b2930}
-.badge.question,.badge.blocked,.badge.environment,.badge.auth,.badge.quota,.badge.interrupted{color:#ffd299;background:#4c3a2a}
+.badge.question,.badge.blocked,.badge.environment,.badge.auth,.badge.quota,.badge.interrupted,.badge.stale{color:#ffd299;background:#4c3a2a}
 .muted{color:#7d8295!important}

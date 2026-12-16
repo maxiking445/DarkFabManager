@@ -8,6 +8,7 @@ import { bad, body } from '../http.ts';
 import { jobView, projectView, runView, settings, ticketListView } from '../serializers.ts';
 import { saveUserProfile, userProfile, userProfileSchema } from '../user-profile.ts';
 import { publish } from '../engine/events.ts';
+import { isUsageProvider, providerUsage } from '../services/provider-usage.ts';
 
 export async function systemRoutes(app: FastifyInstance) {
   app.get('/api/health', async () => ({ ok: true }));
@@ -40,6 +41,13 @@ export async function systemRoutes(app: FastifyInstance) {
       if (result[provider]) (result[provider].paused ??= []).push(pause);
     }
     return result;
+  });
+
+  app.get('/api/providers/:provider/usage', async (req: any, reply) => {
+    const provider = String(req.params.provider);
+    if (!isUsageProvider(provider)) return bad(reply, 'Unknown provider', 404);
+    reply.header('Cache-Control', 'no-store');
+    return providerUsage(provider, req.query.refresh === 'true');
   });
 
   app.post('/api/providers/:provider/resume', async (req: any) => {

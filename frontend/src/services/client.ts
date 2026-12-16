@@ -28,6 +28,8 @@ export const api = {
   state: () => unwrap(client.GET('/api/state')),
   saveProfile: (body: Body<'UserProfileInput'>) => unwrap(client.PUT('/api/profile', { body })),
   providers: () => unwrap(client.GET('/api/providers')),
+  providerUsage: (provider: string, refresh = false) =>
+    unwrap(client.GET('/api/providers/{provider}/usage', { params: { path: { provider }, query: refresh ? { refresh } : {} } })),
 
   // projects
   createProject: (body: Body<'ProjectInput'>) => unwrap(client.POST('/api/projects', { body })),

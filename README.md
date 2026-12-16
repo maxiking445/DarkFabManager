@@ -16,6 +16,19 @@ Open <http://127.0.0.1:3000>. Select a GitHub repository in the project wizard. 
 
 The image includes Git, GitHub CLI, Codex CLI and Claude Code CLI. Use **Agents & roles → Sign in** for each provider; CLI credentials persist in `./data/home` inside the Docker volume. Login starts the provider's browser or device flow and shows its instructions in the UI. For Ollama, Compose points to `host.docker.internal:11434`; configure Ollama to accept connections from Docker. The app does not automatically use paid API credentials.
 
+### Provider usage
+
+**Settings → Providers → Usage** shows the daily and weekly allowance of the signed-in plan, using the CLI's existing login. Readings are cached for five minutes and there is no polling; **Refresh** queries the provider again.
+
+| Provider | Source | Shown |
+| --- | --- | --- |
+| Codex | [`codex app-server` `account/rateLimits/read`](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md) | Windows of exactly one day or one week |
+| Claude | [Claude Code `/usage`](https://code.claude.com/docs/en/costs), run as `claude -p /usage` (no model request) | The weekly limits of a subscription plan |
+| GitHub | None (`rate_limit` is API throttling, not a plan allowance) | Usage unavailable |
+| Ollama | None | Usage unavailable |
+
+Shorter windows such as the five-hour session limit are not shown. Claude prints `/usage` as text, so a changed CLI wording shows as unavailable.
+
 ## Start directly on Linux
 
 Requires Node.js 24+, npm, Git, GitHub CLI, and at least one supported provider CLI or Ollama.

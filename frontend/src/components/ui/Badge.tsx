@@ -7,7 +7,7 @@ const icons: Record<string, IconDefinition> = {
   progress: faCircleNotch, running: faCircleNotch, test: faCircleNotch,
   conflict: faCircleXmark, fail: faCircleXmark, 'checks-failed': faCircleXmark, unavailable: faCircleXmark,
   question: faTriangleExclamation, blocked: faTriangleExclamation, environment: faTriangleExclamation,
-  'needs-human': faTriangleExclamation, auth: faTriangleExclamation, quota: faTriangleExclamation, interrupted: faTriangleExclamation,
+  'needs-human': faTriangleExclamation, auth: faTriangleExclamation, quota: faTriangleExclamation, interrupted: faTriangleExclamation, stale: faTriangleExclamation,
 };
 
 /** Status or flag label such as "checks failed". Underscores become spaces and dashes in the class. */
