@@ -74,4 +74,9 @@ test('bulk moves preflight the entire group and isolate execution failures', asy
   rmdirSync(obstruction);
   assert.deepEqual(await move([2], 'ready_check'), { moved: [2], unchanged: [], failed: [] });
   assert.equal((await ticket(2)).approved_revision, 4);
+
+  // A blank comment moves every ticket without creating an entry.
+  const before = [(await ticket(1)).comments, (await ticket(2)).comments];
+  assert.deepEqual(await move([1, 2], 'todo', ' \n\t '), { moved: [1, 2], unchanged: [], failed: [] });
+  assert.deepEqual([(await ticket(1)).comments, (await ticket(2)).comments], before);
 });

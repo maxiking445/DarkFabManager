@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": 49,
+  "project_id": 1,
+  "title": "Confirm a bulk board status move with one optional comment",
+  "description": "DF-10 tracks board multi-select and bulk status moves. DF-11 tracks the single-ticket status move dialog. This ticket carries the bulk confirmation and shared comment requirement from DF-11.",
+  "acceptance": "1. One bulk move opens one dialog showing the destination, optional multiline comment, Confirm, and Cancel. 2. Cancel leaves all statuses and comments unchanged. 3. Confirm moves eligible tickets and appends the same supplied comment to each successfully moved ticket. 4. Empty and whitespace-only comments produce no comment entries. 5. Existing status restrictions and per-ticket failure reporting still apply. 6. The dialog supports keyboard focus, Escape, an accessible close button, and narrow screens.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "When the DF-10 board flow moves several selected tickets to another status, open one DarkFab-styled confirmation dialog with the destination and an optional multiline comment. On confirmation, append the same entered comment to every ticket that successfully moves. Keep manual moves to Done blocked.",
+  "unacceptable_behavior": "Prompting once per ticket, using a browser-native prompt, requiring a comment, moving tickets or changing comments after cancellation, creating an entry for a blank comment, applying a comment to only one moved ticket or to an unsuccessful ticket, or moving tickets directly to Done.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": [],
+  "verification": {
+    "date": "2026-12-16",
+    "base": "85dc5f6",
+    "result": "Already implemented; no production code changed. Added test assertions for blank and shared bulk comments.",
+    "criteria": {
+      "1": "TicketBoard.tsx opens one MoveTicketDialog with destination, optional textarea, Confirm and Cancel (bulk-move.browser.mjs).",
+      "2": "Escape on the bulk dialog sends no request (bulk-move.browser.mjs); Cancel, Escape and Close on the shared dialog change nothing (move-ticket.browser.mjs).",
+      "3": "Trimmed comment reaches each moved ticket only (bulk-move.test.ts, bulk-move.browser.mjs).",
+      "4": "Whitespace-only bulk comment adds no entry (bulk-move.test.ts).",
+      "5": "Done stays blocked and per-ticket failures are reported (bulk-move.test.ts, bulk-move.browser.mjs).",
+      "6": "Focus, Escape, Close and 320px layout of the shared dialog (move-ticket.browser.mjs); 390px touch bulk flow (bulk-move.browser.mjs)."
+    },
+    "checks": [
+      "npm run build: pass",
+      "npm test: 47 passed, 0 failed, 0 skipped",
+      "bulk-move.browser.mjs and move-ticket.browser.mjs: 2 passed, 0 skipped"
+    ]
+  }
+}

@@ -13,10 +13,13 @@ export function comment(ticketId:number,author:string,body:string,agent?:Comment
   else run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,?)",ticketId,author,body,author==='User'?'human':'system');
   publish('ticket',{ticketId});
 }
-export function update(ticketId:number,status:string,flag='',waitReason='') {
+export function update(ticketId:number,status:string,flag='',waitReason='',retryAt='') {
   transaction(() => {
     const before = row('SELECT id,status,flag FROM tickets WHERE id=?',ticketId);
-    run('UPDATE tickets SET status=?,flag=?,wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',status,flag,waitReason,ticketId);
+    run('UPDATE tickets SET status=?,flag=?,wait_reason=?,retry_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',status,flag,waitReason,retryAt,ticketId);
+    // The retry budget starts over once the ticket has really moved on.
+    const advanced=status==='done'||status==='draft'||(status==='test'&&before?.status!=='test')||(status==='todo'&&before?.status==='ready_check');
+    if(advanced) run('UPDATE tickets SET retry_count=0 WHERE id=?',ticketId);
     syncAssignee(ticketId, undefined, before);
   });
   publish('ticket',{ticketId});
