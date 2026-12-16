@@ -30,3 +30,8 @@ export function useWorkspace(): Workspace {
   if (!workspace) throw Error('useWorkspace must be used inside <WorkspaceProvider>');
   return workspace;
 }
+
+/** For presentational components that can also render without a workspace. */
+export function useOptionalWorkspace(): Workspace | null {
+  return useContext(WorkspaceContext);
+}

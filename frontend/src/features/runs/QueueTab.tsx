@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../services/client.ts';
 import type { QueueEntry } from '../../services/types.ts';
-import { Badge, Button } from '../../components/ui/index.ts';
+import { Button } from '../../components/ui/index.ts';
+import { Fa } from '../../components/ui/Fa.tsx';
+import { faGripVertical } from '@fortawesome/free-solid-svg-icons';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
+import { RoleMark } from '../shared/RoleMark.tsx';
 import { routeHash } from '../../lib/navigation.ts';
 import { moveItem } from './queue-order.ts';
 
@@ -89,14 +92,14 @@ export function QueueTab() {
               const source = group.find(item => item.ticket_id === dragged.ticket_id);
               if (source) void move(source, index);
             }}>
-            <span className="queue-handle" aria-hidden="true">⠿</span>
+            <span className="queue-handle" aria-hidden="true"><Fa icon={faGripVertical} /></span>
             <a href={routeHash('ticket', entry.project_id, entry.ticket_id)} draggable={false}>
               <strong>#{entry.position} · DF-{entry.ticket_id} · {entry.title}</strong>
               <small>{entry.reason}{entry.paused_until && ` · until ${new Date(entry.paused_until).toLocaleTimeString()}`}</small>
             </a>
             <div className="button-group">
               <small>{entry.agent || 'Any available worker'}</small>
-              <Badge status={entry.role} />
+              <span className={'badge ' + entry.role}><RoleMark role={entry.role} /> {entry.role}</span>
               <Button aria-label={`Move DF-${entry.ticket_id} up`} disabled={saving || index === 0}
                 onClick={event => { refocus.current = event.currentTarget; void move(entry, index - 1); }}>Move up</Button>
               <Button aria-label={`Move DF-${entry.ticket_id} down`} disabled={saving || index === group.length - 1}

@@ -1,3 +1,5 @@
+import { faXmark } from '@fortawesome/free-solid-svg-icons';
+import { Fa } from './Fa.tsx';
 import { createContext, useContext, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -71,7 +73,7 @@ export function Dialog({
           <h2 id={titleId}>{title}</h2>
           {description && <p id={descriptionId}>{description}</p>}
         </div>
-        <button ref={close} type="button" className="icon dialog-close" aria-label="Close" onClick={onDismiss}>×</button>
+        <button ref={close} type="button" className="icon dialog-close" aria-label="Close" onClick={onDismiss}><Fa icon={faXmark} /></button>
       </div>
       <div ref={body} className={bodyClassName ? `dialog-body ${bodyClassName}` : 'dialog-body'}>{children}</div>
       {message && <div className="dialog-error" role="alert">{message}</div>}

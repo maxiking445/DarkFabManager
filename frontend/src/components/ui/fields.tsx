@@ -1,7 +1,7 @@
 import type { ChangeEvent, ReactNode } from 'react';
 
 type TextFieldProps = {
-  label: string;
+  label: ReactNode;
   value: string | undefined;
   onChange: (value: string) => void;
   /** Renders a textarea instead of a single-line input. */
@@ -19,7 +19,7 @@ export function TextField({ label, value, onChange, multiline = false, placehold
 }
 
 type SelectFieldProps = {
-  label: string;
+  label: ReactNode;
   value: string | number;
   onChange: (event: ChangeEvent<HTMLSelectElement>) => void;
   disabled?: boolean;

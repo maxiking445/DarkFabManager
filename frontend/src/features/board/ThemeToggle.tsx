@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
-import { Icon } from './Icon.tsx';
+import { faMoon, faSun } from '@fortawesome/free-solid-svg-icons';
+import { Fa } from '../../components/ui/Fa.tsx';
 
 const key = 'darkfab.theme';
 const system = window.matchMedia('(prefers-color-scheme: dark)');
@@ -44,7 +45,7 @@ export function ThemeToggle() {
   return <button type="button" className="ghost theme-toggle"
     aria-label={theme === "dark" ? "Dark theme, switch to light" : "Light theme, switch to dark"}
     onClick={toggle}>
-    <Icon name={theme} />
+    <Fa icon={theme === 'dark' ? faMoon : faSun} />
     {theme === 'dark' ? 'Dark' : 'Light'}
   </button>;
 }
