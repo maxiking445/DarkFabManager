@@ -95,6 +95,8 @@ In Settings → Providers, use **Set up application MCP**. Codex registration is
 
 Claude registration uses user scope for the account running the manager. In Docker that is the container account; the UI displays the command to run on the host for desktop Claude. Setup errors are displayed instead of reporting successful registration.
 
+All management tools, the admin token for sensitive operations and the error format are described in [docs/mcp.md](docs/mcp.md).
+
 Use MCP's `list_agents`, `get_agent`, `create_agent`, `update_agent` and `delete_agent` to manage worker profiles. Agent IDs are numeric and the `roles` array uses role catalog keys. Use `list_roles`, `get_role`, `create_role`, `update_role` and `delete_role` to manage the catalog. A role's key is fixed at creation. Use `project_id` on `update_role` to save a project's instructions for that role. Omit it to edit global instructions.
 
 DarkFab blocks agent deletion while any ticket assignment, reviewer chain or schedule refers to the agent. Built-in roles and roles assigned to any agent are protected. Deleting an unassigned custom role also removes its global and project instructions.

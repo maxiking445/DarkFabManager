@@ -8,7 +8,7 @@ import { activeTicketRun, assignManually, assigneeView, resumeFlag, syncAssignee
 import { update } from '../engine/events.ts';
 import { canMoveToTop, moveToTop } from '../engine/move-to-top.ts';
 import { bad, body, params } from '../http.ts';
-import { resumableFlags, ticketSchema } from '../schemas.ts';
+import { isResumable, ticketSchema } from '../schemas.ts';
 import { runView } from '../serializers.ts';
 
 const bulkMoveSchema = z.object({
@@ -255,7 +255,7 @@ export async function ticketRoutes(app: FastifyInstance) {
   app.post('/api/tickets/:id/resume', async (req: any, reply) => {
     const id = params(req), t = ticket(id);
     if (!t) return bad(reply, 'Ticket not found', 404);
-    if (!resumableFlags.includes(t.flag) && !(['question', 'needs_human'].includes(t.flag) && t.status !== 'draft')) return bad(reply, 'Ticket is not resumable');
+    if (!isResumable(t)) return bad(reply, 'Ticket is not resumable');
     // A human stepped in: the automatic retries and repair rounds start over.
     run('UPDATE tickets SET retry_count=0,repair_count=0 WHERE id=?', id);
     update(id, t.status === 'progress' ? 'todo' : t.status, resumeFlag(t));

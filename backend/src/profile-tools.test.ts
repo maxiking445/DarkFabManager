@@ -11,6 +11,8 @@ test('MCP manages the agent and role profiles used by the UI and REST API', asyn
   process.env.DATA_DIR = dir;
   process.env.PROJECT_ROOT = dir;
   process.env.NODE_ENV = 'test';
+  const token = 'test-admin-token-0123456789';
+  process.env.DARKFAB_MCP_ADMIN_TOKEN = token;
   const { app } = await import('./index.ts');
   const { db } = await import('./db.ts');
   t.after(async () => {
@@ -22,7 +24,7 @@ test('MCP manages the agent and role profiles used by the UI and REST API', asyn
   let nextRequestId = 0;
   async function rpc(method: string, params = {}) {
     const id = ++nextRequestId;
-    const response = await app.inject({ method: 'POST', url: '/mcp', payload: { jsonrpc: '2.0', id, method, params } });
+    const response = await app.inject({ method: 'POST', url: '/mcp', headers: { authorization: `Bearer ${token}` }, payload: { jsonrpc: '2.0', id, method, params } });
     assert.equal(response.statusCode, 200);
     const message = response.json();
     assert.equal(message.id, id);
@@ -62,8 +64,8 @@ test('MCP manages the agent and role profiles used by the UI and REST API', asyn
     const reply = await rpc('tools/list');
     const tools = Object.fromEntries(reply.result.tools.map((tool: any) => [tool.name, tool.inputSchema]));
     const required = {
-      list_agents: [], get_agent: ['id'], create_agent: ['name', 'provider'], update_agent: ['id'], delete_agent: ['id'],
-      list_roles: [], get_role: ['key'], create_role: ['name', 'key'], update_role: ['key'], delete_role: ['key'],
+      list_agents: [], get_agent: ['id'], create_agent: ['name', 'provider'], update_agent: ['id'], delete_agent: ['id', 'confirm'],
+      list_roles: [], get_role: ['key'], create_role: ['name', 'key'], update_role: ['key'], delete_role: ['key', 'confirm'],
     };
     for (const [name, keys] of Object.entries(required)) {
       assert.equal(tools[name].type, 'object');
@@ -110,7 +112,7 @@ test('MCP manages the agent and role profiles used by the UI and REST API', asyn
     uiState = await state();
     assert.deepEqual(uiState.agents.find((entry: any) => entry.id === id).roles, ['implement', key]);
 
-    await toolError('delete_role', { key }, new RegExp(`assigned to agent ${id}`));
+    await toolError('delete_role', { key, confirm: true }, new RegExp(`assigned to agent ${id}`));
     const restBlocked = await app.inject({ method: 'DELETE', url: `/api/roles/catalog/${key}` });
     assert.equal(restBlocked.statusCode, 409);
     assert.equal((await success('get_role', { key })).project_overrides.length, 1);
@@ -124,8 +126,8 @@ test('MCP manages the agent and role profiles used by the UI and REST API', asyn
     assert.equal(edited.enabled, false);
     assert.deepEqual(edited.permissions, { codexApproval: 'never' });
 
-    assert.deepEqual(await success('delete_agent', { id }), { id });
-    assert.deepEqual(await success('delete_role', { key }), { key });
+    assert.deepEqual(await success('delete_agent', { id, confirm: true }), { id });
+    assert.deepEqual(await success('delete_role', { key, confirm: true }), { key });
     uiState = await state();
     assert.ok(!uiState.agents.some((entry: any) => entry.id === id));
     assert.ok(!uiState.roleCatalog.some((role: any) => role.key === key));
@@ -143,12 +145,12 @@ test('MCP manages the agent and role profiles used by the UI and REST API', asyn
     await invalid('list_roles', null, /expected object/);
     await invalid('update_role', { key: 'test', project_id: -1 }, /project_id/);
     await toolError('update_agent', { id: 9999, name: 'Worker' }, /Agent 9999 not found/);
-    await toolError('delete_agent', { id: 9999 }, /Agent 9999 not found/);
+    await toolError('delete_agent', { id: 9999, confirm: true }, /Agent 9999 not found/);
     await toolError('create_agent', { name: 'Worker', provider: 'codex', roles: ['missing'] }, /Role "missing" not found/);
     await toolError('update_role', { key: 'missing', name: 'New name' }, /Role "missing" not found/);
-    await toolError('delete_role', { key: 'missing' }, /Role "missing" not found/);
+    await toolError('delete_role', { key: 'missing', confirm: true }, /Role "missing" not found/);
     await toolError('update_role', { key: 'test', project_id: 9999, instructions: 'New' }, /Project 9999 not found/);
-    await toolError('delete_role', { key: 'test' }, /built-in workflow role/);
+    await toolError('delete_role', { key: 'test', confirm: true }, /built-in workflow role/);
     await toolError('create_role', { key: 'TEST', name: 'Duplicate' }, /already exists/);
   });
 
@@ -173,9 +175,9 @@ test('MCP manages the agent and role profiles used by the UI and REST API', asyn
     });
     assert.equal(schedule.statusCode, 201);
     const ticketReference = new RegExp(`referenced by ticket DF-${ticket.json().id}`);
-    await toolError('delete_agent', { id: implementer }, ticketReference);
-    await toolError('delete_agent', { id: reviewer }, ticketReference);
-    await toolError('delete_agent', { id: scheduler }, new RegExp(`referenced by schedule ${schedule.json().id}`));
+    await toolError('delete_agent', { id: implementer, confirm: true }, ticketReference);
+    await toolError('delete_agent', { id: reviewer, confirm: true }, ticketReference);
+    await toolError('delete_agent', { id: scheduler, confirm: true }, new RegExp(`referenced by schedule ${schedule.json().id}`));
     const restBlocked = await app.inject({ method: 'DELETE', url: `/api/agents/${scheduler}` });
     assert.equal(restBlocked.statusCode, 409);
     for (const id of agents) assert.equal((await success('get_agent', { id })).id, id);

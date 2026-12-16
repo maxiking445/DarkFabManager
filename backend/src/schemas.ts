@@ -72,3 +72,8 @@ export const resumableFlags = [
   'interrupted', 'cancelled', 'blocked', 'auth', 'quota', 'environment', 'model',
   'approval_needed', 'capability', 'checks_failed', 'merge_wait', 'stale', 'paused', 'pr_closed', 'prerequisite', 'failure'
 ];
+
+/** Whether a human may resume the ticket. */
+export function isResumable(ticket: Record<string, any>) {
+  return resumableFlags.includes(ticket.flag) || (['question', 'needs_human'].includes(ticket.flag) && ticket.status !== 'draft');
+}

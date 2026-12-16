@@ -1,78 +1,55 @@
 // Minimal MCP (JSON-RPC over HTTP) server that exposes the manager to agents.
-import { rows, run } from '../db.ts';
-import { jobError, jobSchema, ticketSchema } from '../schemas.ts';
-import { nextRun } from '../engine/cron-jobs.ts';
 import { ProfileError } from '../profiles.ts';
-import { profileToolDefinitions, profileTools } from '../profile-tools.ts';
+import { ADMIN_TOKEN_VARIABLE, hasAdminScope } from './mcp-auth.ts';
+import { InvalidArguments, mcpTools, WorkflowError, type Api } from './mcp-tools.ts';
+import { redact, redactText } from './redact.ts';
 
-const text = (value: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
-
-const tools = [
-  { name: 'list_projects', description: 'List DarkFab projects', inputSchema: { type: 'object', properties: {} } },
-  { name: 'list_tickets', description: 'List tickets, optionally by project', inputSchema: { type: 'object', properties: { project_id: { type: 'number' } } } },
-  {
-    name: 'create_ticket', description: 'Create a draft ticket for an existing project',
-    inputSchema: {
-      type: 'object', required: ['project_id', 'title', 'desired_behavior', 'unacceptable_behavior'],
-      properties: { project_id: { type: 'number' }, title: { type: 'string' }, description: { type: 'string' }, desired_behavior: { type: 'string' }, unacceptable_behavior: { type: 'string' }, acceptance: { type: 'string' } }
-    }
-  },
-  {
-    name: 'create_schedule', description: 'Create a project or global scheduled runner job',
-    inputSchema: {
-      type: 'object', required: ['title', 'instructions'],
-      properties: { project_id: { type: 'number' }, scope: { type: 'string', enum: ['project', 'global'] }, title: { type: 'string' }, instructions: { type: 'string' }, utc_time: { type: 'string', description: 'Daily time HH:mm; required without cron' }, cron: { type: 'string', description: 'Five-field cron expression; replaces utc_time' }, timezone: { type: 'string' } }
-    }
-  },
-  ...profileToolDefinitions
-];
-
-function callTool(name: string, rawArgs: any) {
-  const profileTool = profileTools.get(name);
-  if (profileTool) return text(profileTool.call(rawArgs === undefined ? {} : rawArgs));
-  const args = rawArgs || {};
-  if (name === 'list_projects') return text(rows('SELECT id,name,repo_path,github_repo,target_branch FROM projects'));
-  if (name === 'list_tickets') {
-    return text(args.project_id
-      ? rows('SELECT id,project_id,title,status,flag FROM tickets WHERE project_id=?', Number(args.project_id))
-      : rows('SELECT id,project_id,title,status,flag FROM tickets'));
-  }
-  if (name === 'create_ticket') {
-    const parsed = ticketSchema.safeParse({ ...args, project_id: Number(args.project_id) });
-    if (!parsed.success) throw Error('Invalid ticket fields');
-    const t = parsed.data;
-    const id = run('INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance) VALUES (?,?,?,?,?,?)', Number(t.project_id), t.title, t.description || '', t.desired_behavior, t.unacceptable_behavior, t.acceptance || '').lastInsertRowid;
-    return text({ id: Number(id), status: 'draft' });
-  }
-  if (name === 'create_schedule') {
-    const parsed = jobSchema.safeParse({ ...args, scope: args.scope || 'global', project_id: args.project_id || null });
-    if (!parsed.success) throw Error(jobError(parsed.error));
-    const j = parsed.data;
-    const id = run('INSERT INTO scheduled_jobs(project_id,title,instructions,utc_time,timezone,enabled,scope,cron,next_run) VALUES (?,?,?,?,?,?,?,?,?)', j.project_id ?? null, j.title, j.instructions, j.utc_time, j.timezone, 1, j.scope, j.cron, nextRun(j)).lastInsertRowid;
-    return text({ id: Number(id) });
-  }
-  throw Error('Unknown MCP tool');
-}
+const definitions = [...mcpTools].map(([name, { description, inputSchema, admin }]) => ({
+  name,
+  description: admin ? `${description} (requires admin scope)` : description,
+  inputSchema,
+}));
 
 export type McpOutcome =
   | { kind: 'result'; id: unknown; result: unknown }
   | { kind: 'accepted' }
-  | { kind: 'error'; id: unknown; message: string; code?: number };
+  | { kind: 'error'; id: unknown; message: string; code: number };
 
-/** Handles one JSON-RPC message. */
-export function handleMcpMessage(message: any): McpOutcome {
+const content = (value: unknown) => [{ type: 'text', text: JSON.stringify(redact(value)) }];
+const failure = (id: unknown, message: string): McpOutcome =>
+  ({ kind: 'result', id, result: { isError: true, content: [{ type: 'text', text: redactText(message) }] } });
+const protocolError = (id: unknown, code: number, message: string): McpOutcome =>
+  ({ kind: 'error', id, code, message: redactText(message) });
+
+async function callTool(id: unknown, params: any, authorization: string | undefined, api: Api): Promise<McpOutcome> {
+  const tool = mcpTools.get(params?.name);
+  if (!tool) return protocolError(id, -32602, 'Unknown MCP tool');
+  if (tool.admin && !hasAdminScope(authorization)) {
+    return failure(id, `Admin scope required: send "Authorization: Bearer <${ADMIN_TOKEN_VARIABLE}>". The operation was not performed.`);
+  }
+  try {
+    const args = params.arguments === undefined ? {} : params.arguments;
+    return { kind: 'result', id, result: { content: content(await tool.call(args, api)) } };
+  } catch (e) {
+    if (e instanceof InvalidArguments || (e instanceof ProfileError && e.status === 400)) return protocolError(id, -32602, e.message);
+    if (e instanceof WorkflowError && e.details !== undefined) return { kind: 'result', id, result: { isError: true, content: content({ error: e.message, ...e.details as object }) } };
+    if (e instanceof WorkflowError || e instanceof ProfileError) return failure(id, e.message);
+    throw e;
+  }
+}
+
+/** Handles one JSON-RPC message. `api` performs requests against the app's own HTTP routes. */
+export async function handleMcpMessage(message: any, authorization: string | undefined, api: Api): Promise<McpOutcome> {
   const id = message.id ?? null;
   try {
+    if (typeof message.method !== 'string') return protocolError(id, -32600, 'Invalid JSON-RPC request');
     if (message.method === 'initialize') return { kind: 'result', id, result: { protocolVersion: '2025-03-26', serverInfo: { name: 'DarkFab Manager', version: '1.0' }, capabilities: { tools: {} } } };
     if (message.method === 'notifications/initialized') return { kind: 'accepted' };
-    if (message.method === 'tools/list') return { kind: 'result', id, result: { tools } };
-    if (message.method === 'tools/call') return { kind: 'result', id, result: callTool(message.params?.name, message.params?.arguments) };
-    throw Error('Unsupported MCP method');
-  } catch (e) {
-    if (e instanceof ProfileError) {
-      if (e.status === 400) return { kind: 'error', id, code: -32602, message: e.message };
-      return { kind: 'result', id, result: { isError: true, content: [{ type: 'text', text: e.message }] } };
-    }
-    return { kind: 'error', id, message: String(e) };
+    if (message.method === 'tools/list') return { kind: 'result', id, result: { tools: definitions } };
+    if (message.method === 'tools/call') return await callTool(id, message.params, authorization, api);
+    return protocolError(id, -32601, 'Unsupported MCP method');
+  } catch {
+    // Unexpected failures may quote files, commands or credentials.
+    return protocolError(id, -32603, 'Internal error');
   }
 }

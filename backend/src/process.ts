@@ -3,7 +3,9 @@ import { spawn, type ChildProcess } from 'node:child_process';
 export type Result = { code: number; stdout: string; stderr: string };
 export function command(bin: string, args: string[], cwd: string, timeout = 120000, input?: string, onLine?: (line:string)=>void, signal?: AbortSignal, env: NodeJS.ProcessEnv = process.env): Promise<Result> {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { cwd, env, stdio: ['pipe','pipe','pipe'], detached: true });
+    // Agents and other child processes must not inherit the MCP admin scope.
+    const { DARKFAB_MCP_ADMIN_TOKEN: _adminToken, ...childEnv } = env;
+    const child = spawn(bin, args, { cwd, env: childEnv, stdio: ['pipe','pipe','pipe'], detached: true });
     let stdout = '', stderr = '', buffer = '';
     let killTimer:ReturnType<typeof setTimeout>|undefined,stopping=false;
     const stop = () => { if(stopping)return; stopping=true; try { process.kill(-child.pid!, 'SIGTERM'); } catch { child.kill('SIGTERM'); }
