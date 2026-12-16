@@ -10,7 +10,7 @@ test('only explicit prerequisites gate a ticket; earlier open tickets and links 
   const { app } = await import('./app.ts');
   t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
   const { run, row } = await import('./db.ts');
-  const { requiredDone } = await import('./engine/dispatch.ts');
+  const { requiredDone, workerCandidates } = await import('./engine/queue-order.ts');
   const repo = join(dir, 'projects', 'gate');
   mkdirSync(repo, { recursive: true });
   const projectId = Number(run('INSERT INTO projects(name,repo_path) VALUES (?,?)', 'Gate', repo).lastInsertRowid);
@@ -29,10 +29,17 @@ test('only explicit prerequisites gate a ticket; earlier open tickets and links 
   assert.equal(requiredDone(free), true);
 
   // Informational links never become prerequisites.
-  const res = await app.inject({ method: 'POST', url: `/api/tickets/${linked}/links`, payload: { target_id: earlierOpen } });
-  assert.ok(res.statusCode < 500);
+  const res = await app.inject({ method: 'POST', url: `/api/tickets/${linked}/links`, payload: { ticket_id: earlierOpen } });
+  assert.equal(res.statusCode, 201);
+  assert.equal(row('SELECT COUNT(*) AS n FROM ticket_links WHERE ticket_low=? AND ticket_high=?', earlierOpen, linked)?.n, 1);
   assert.equal(requiredDone(linked), true);
   assert.equal(row('SELECT COUNT(*) AS n FROM dependencies WHERE ticket_id=?', linked)?.n, 0);
+
+  // The specification-conflict gate is independent of prerequisites.
+  const waiting = (id: number) => workerCandidates('todo').find(ticket => ticket.id === id)?.queue_position != null;
+  assert.equal(waiting(free), true);
+  run("UPDATE tickets SET flag='conflict' WHERE id=?", free);
+  assert.equal(waiting(free), false, 'unresolved specification conflict still gates');
 
   run("UPDATE tickets SET status='done' WHERE id=?", prerequisite);
   assert.equal(requiredDone(blocked), true, 'unblocks once the prerequisite is done');
