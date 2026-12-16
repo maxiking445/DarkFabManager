@@ -1,4 +1,6 @@
 import { useState, type Dispatch, type MouseEvent, type SetStateAction } from 'react';
+import { faGithub } from '@fortawesome/free-brands-svg-icons';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { api } from '../../services/client.ts';
 import type { Ticket, TicketDraft, TicketStatus } from '../../services/types.ts';
 import { Button, Page, PageTitle } from '../../components/ui/index.ts';
@@ -37,7 +39,7 @@ export function BoardView({ ticketOpen, draft, setDraft, saving, ticketError, on
       eyebrow="PROJECT BOARD"
       title={project?.name || 'Your workspace'}
       description={project ? <>{tickets.length} tickets · {repoUrl
-        ? <a href={repoUrl} target="_blank" rel="noopener noreferrer">{project.github_repo} on GitHub</a>
+        ? <a href={repoUrl} target="_blank" rel="noopener noreferrer"><FontAwesomeIcon icon={faGithub} /> {project.github_repo} on GitHub</a>
         : (project.github_repo || 'GitHub repository not set')}</> : 'Create a project to start managing work.'}
       actions={<div className="button-group board-actions">
         {project && <select aria-label="Filter by assignee" value={filter} onChange={event => setFilter(event.target.value)}>
