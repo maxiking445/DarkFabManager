@@ -19,14 +19,12 @@ const WORKER_ROLES = ['clarify', 'implement', 'test'];
 export function TicketEditorDialog({ draft, setDraft, agents, saving, error, onSave }: Props) {
   const update = (patch: Partial<TicketDraft>) => setDraft({ ...draft, ...patch });
   const reviewers = draft.review_agents || [];
-  const titleMissing = !draft.title.trim();
   return <Dialog title={draft.id ? 'Edit ticket' : 'New ticket'} description="Define the work in the main area and the worker chain on the right."
     onDismiss={() => { if (!saving) setDraft(null); }} error={error} wide bodyClassName="form ticket-editor"
-    actions={<Button disabled={saving || titleMissing} variant="primary" onClick={onSave}>{draft.id ? 'Save ticket' : 'Create draft'}</Button>}>
+    actions={<Button disabled={saving} variant="primary" onClick={onSave}>{draft.id ? 'Save ticket' : 'Create draft'}</Button>}>
     <div className="ticket-layout">
       <div>
-        <TextField required label="Title" value={draft.title} onChange={title => update({ title })} />
-        {titleMissing && <p className="field-hint" role="status">Enter a title to create this ticket.</p>}
+        <TextField label="Title" value={draft.title} onChange={title => update({ title })} />
         <SelectField label="Type" value={draft.ticket_type || 'feature'} onChange={e => update({ ticket_type: e.target.value as TicketType })}>
           <option value="feature">Feature</option>
           <option value="bugfix">Bug</option>

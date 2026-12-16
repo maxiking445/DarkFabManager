@@ -154,10 +154,6 @@ export function useTicketSession(options: Options) {
 
   const saveTicket = async () => {
     if (!draft || saving) return;
-    if (!draft.title.trim()) {
-      setDialogError('A title is required.');
-      return;
-    }
     setSaving(true);
     const session = sessionId.current;
     try {
