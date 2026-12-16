@@ -3,6 +3,7 @@ import { api } from '../../services/client.ts';
 import type { GithubRepo, Inspection, ModelChoice, ProjectDefinition, ProjectDraft } from '../../services/types.ts';
 import { Button, Dialog, FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
+import { RoleMark } from '../shared/RoleMark.tsx';
 import { MODEL_ROLES, ROLE_LABELS } from '../../lib/labels.ts';
 import { modelOptions } from '../../lib/models.ts';
 import { ProviderOptions } from '../shared/ProviderOptions.tsx';
@@ -89,12 +90,12 @@ export function ProjectForm({ draft, setDraft, onSave }: Props) {
         </SelectField>
       </FormGrid>
       {MODEL_ROLES.map(role => <FormGrid key={role}>
-        <SelectField label={`${ROLE_LABELS[role]} provider`} value={roleModel(role)?.provider || ''}
+        <SelectField label={<span><RoleMark role={role} />{ROLE_LABELS[role]} provider</span>} value={roleModel(role)?.provider || ''}
           onChange={e => setRoleModel(role, { provider: e.target.value, model: roleModel(role)?.model || '' })}>
           <option value="">Global default</option>
           <ProviderOptions />
         </SelectField>
-        <SelectField label={`${ROLE_LABELS[role]} model`} value={roleModel(role)?.model || ''}
+        <SelectField label={<span><RoleMark role={role} />{ROLE_LABELS[role]} model</span>} value={roleModel(role)?.model || ''}
           onChange={e => setRoleModel(role, { provider: roleModel(role)?.provider || 'codex', model: e.target.value })}>
           <option value="">Provider default</option>
           {modelOptions(roleModel(role)?.provider || 'codex', providers).map(model => <option key={model}>{model}</option>)}

@@ -1,3 +1,5 @@
+import { faArrowUpRightFromSquare } from '@fortawesome/free-solid-svg-icons';
+import { Fa } from '../../components/ui/Fa.tsx';
 import type { AssigneeInput, TicketDetail } from '../../services/types.ts';
 import { Badge, Button, PageTitle } from '../../components/ui/index.ts';
 import { RESUMABLE_FLAGS } from '../../lib/labels.ts';
@@ -36,7 +38,7 @@ export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, 
         <Badge status={ticket.status} />
         {ticket.flag && <Badge status={ticket.flag} />}
         <span>{ticket.ticket_type || 'story'}</span>
-        {ticket.pr_url && <a href={ticket.pr_url} target="_blank">Open pull request ↗</a>}
+        {ticket.pr_url && <a href={ticket.pr_url} target="_blank">Open pull request <Fa icon={faArrowUpRightFromSquare} /></a>}
       </div>
     </PageTitle>
     <TicketAssignee ticket={ticket} onChange={onAssignee} />

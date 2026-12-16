@@ -988,6 +988,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description Canonical Font Awesome Free Solid icon name without prefix.
+         * @enum {string}
+         */
+        RoleIcon: "code" | "vial" | "magnifying-glass" | "palette" | "shield" | "bug" | "gears" | "book" | "pen" | "rocket" | "list-check" | "comments" | "lightbulb" | "wrench" | "chart-line" | "lock" | "flask" | "sitemap" | "clipboard-check" | "user-tie";
         UserProfile: {
             name: string;
             /** @description Raster image data URL or an empty string */
@@ -2729,7 +2734,7 @@ export interface operations {
                 "application/json": {
                     key: string;
                     name: string;
-                    icon?: string;
+                    icon?: components["schemas"]["RoleIcon"];
                     instructions?: string;
                 };
             };
@@ -2763,7 +2768,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name?: string;
-                    icon?: string;
+                    icon?: components["schemas"]["RoleIcon"];
                     instructions?: string;
                     project_id?: number;
                 };
