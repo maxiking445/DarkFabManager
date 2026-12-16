@@ -11,7 +11,6 @@ function reserve(ticket:any,role:Role): number | undefined {
     const current=row('SELECT * FROM tickets WHERE id=?',ticket.id);
     if(!current||current.status!==ticket.status||activeTicketRun(ticket.id)) return;
     const config=roleSettings(current,role); const snapshot=effective(current,role);
-    if(role==='implement'&&current.flag==='repair') run('UPDATE tickets SET repair_count=repair_count+1 WHERE id=?',ticket.id);
     const origin=row('SELECT id,status,job_id,job_title,trigger_source FROM runs WHERE ticket_id=? AND job_id IS NOT NULL ORDER BY id LIMIT 1',ticket.id);
     const values=[role,config.provider,config.model,json(snapshot)];
     let id:number;

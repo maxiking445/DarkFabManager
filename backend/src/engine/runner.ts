@@ -8,7 +8,7 @@ import { project, prompt } from './context.ts';
 import { comment, event, publish, setting, update } from './events.ts';
 import { finishAgentAssignment } from './assignees.ts';
 import { git, keepUnfinishedWork, merging, pushBranch, setAsideLeftovers, workspace } from './git.ts';
-import { failTicket } from './retry.ts';
+import { failTicket, needHuman } from './retry.ts';
 import { createPr, merge, routeConflict, routeFailedChecks } from './pull-requests.ts';
 import { clearCooldown, requeueAfterQuota } from './cooldown.ts';
 import { controllers } from './run-control.ts';
@@ -16,6 +16,8 @@ import { tick } from './scheduler.ts';
 import { applySpecification } from './specification.ts';
 import { checks, structuredChecks } from './verification.ts';
 
+/** How often a tester or reviewer may send a ticket back before a human is asked. */
+const PING_PONG_LIMIT=3;
 async function conflictedFiles(cwd:string) {
   return (await command('git',['diff','--name-only','--diff-filter=U'],cwd)).stdout.split('\n').filter(Boolean);
 }
@@ -40,6 +42,42 @@ export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
   comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}`);
   return `\n\nMERGE CONFLICT TASK: The latest ${p.target_branch} was merged into this branch and left conflicts in: ${files.join(', ')}. First resolve every conflict so that both the ticket's changes and the changes already on ${p.target_branch} keep working, and remove all conflict markers (<<<<<<<, =======, >>>>>>>). Then run the build and tests. Do not run git commit or git push; the manager commits.`;
 }
+/**
+ * Merges the target branch before testing. The tester resolves conflicts itself, with write access;
+ * only if that fails the ticket goes back to the implementer. Returns false when testing cannot continue.
+ */
+export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,signal:AbortSignal) {
+  const identity=['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local'];
+  const base=await git(['rev-parse','FETCH_HEAD'],cwd);
+  const merged=await command('git',[...identity,'merge','--no-edit',base],cwd);
+  if(!merged.code) return true;
+  const files=await conflictedFiles(cwd);
+  if(!files.length) throw Error(`git merge: ${merged.stderr||merged.stdout}`);
+  const id=Number(record.id),snapshot=parse<any>(record.snapshot,{});
+  comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}. The tester resolves them.`);
+  const task=`\n\nMERGE CONFLICT TASK: ${p.target_branch} is being merged into this branch and left conflicts in: ${files.join(', ')}. Resolve them so that both the ticket's changes and the changes already on ${p.target_branch} keep working, remove all conflict markers, then run the build and tests. Do not run git commit, git push or git merge --abort; the manager commits.`;
+  const output=await executeAgent({role:'implement',provider:record.provider,model:record.model,prompt:prompt({...snapshot,role:'implement'})+task,cwd,signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null))}});
+  if(signal.aborted) throw Error('Run cancelled by user');
+  const abort=()=>command('git',['merge','--abort'],cwd);
+  if(output.outcome==='blocked') {
+    await abort();
+    if(output.errorType!=='quota'&&classify(output.summary)!=='quota') throw Error(output.summary);
+    run("UPDATE runs SET status='blocked',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json(output),id);
+    requeueAfterQuota(id,ticket,record.role,output.summary);
+    return false;
+  }
+  if(output.outcome==='pass'&&!(await unresolvedConflicts(cwd)).length) {
+    await git(['add','-A'],cwd);
+    if(await merging(cwd)) await git([...identity,'commit','--no-edit'],cwd);
+    if(await git(['merge-base','HEAD',base],cwd)===base) return true;
+  }
+  await abort();
+  const message=`The tester could not resolve the merge conflict in ${files.join(', ')}.`;
+  run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:message,files}),id);
+  event(id,'error',message);
+  routeConflict(ticket.id,message);
+  return false;
+}
 export async function perform(id:number) {
   const controller=new AbortController(); controllers.set(id,controller);
   const record=row('SELECT * FROM runs WHERE id=?',id)!; const ticket=row('SELECT * FROM tickets WHERE id=?',record.ticket_id)!; const p=project(ticket); const role=record.role as Role;
@@ -55,17 +93,7 @@ export async function perform(id:number) {
       const currentBase=await git(['rev-parse','FETCH_HEAD'],cwd);
       const mergeBase=await git(['merge-base','HEAD','FETCH_HEAD'],cwd);
       if(currentBase!==mergeBase) {
-        try { await git(['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local','merge','--no-edit','FETCH_HEAD'],cwd); }
-        catch(error) {
-          const files=await conflictedFiles(cwd);
-          await command('git',['merge','--abort'],cwd);
-          if(!files.length) throw error;
-          const message=`Target branch merge conflict in ${files.join(', ')}. The implementation agent resolves it next.`;
-          run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:message,files}),id);
-          event(id,'error',message);
-          routeConflict(ticket.id,message);
-          return;
-        }
+        if(!await mergeTargetForTest(ticket,p,cwd,record,controller.signal)) return;
         await pushBranch(cwd,ticket.branch||`darkfab/ticket-${ticket.id}`);
       }
     }
@@ -119,18 +147,24 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   const roleName=row('SELECT name FROM role_catalog WHERE key=?',role)?.name||labels[role]||role;
   const author=agent?.name ? `${agent.name} (${roleName})` : `${labels[role] ?? role} agent`;
   const identity={agentId:agent?.id??null,roleKey:role,agentName:agent?.name||'',roleName};
-  if(role==='clarify') {
-    if(applySpecification(ticket,out,author,identity)) { update(ticket.id,'ready_check','needs_human','Specification conflict: answer the question to continue'); return; }
-  }
+  // A clashing requirement is never one of the points clarification may settle itself.
+  if(role==='clarify'&&applySpecification(ticket,out,author,identity)) { update(ticket.id,'ready_check','needs_human','Specification conflict: answer the question to continue'); return; }
+  // A passing clarification has answered its own questions; an implementer's side questions do not stop finished work.
+  const answered=out.outcome==='pass'&&(role==='clarify'||role==='implement');
   if(out.conflicts.length) { comment(ticket.id,author,`Conflict: ${out.conflicts.join('\n')}`,identity); update(ticket.id,'draft','conflict','Decision required'); return; }
-  if(out.questions.length || (role==='clarify' && out.outcome==='fail')) {
+  if((out.questions.length&&!answered) || (role==='clarify' && out.outcome==='fail')) {
     comment(ticket.id,author,[out.summary,...out.questions.map(question=>`- ${question}`)].join('\n'),identity);
     if(role==='clarify') update(ticket.id,'draft','question','Answer questions and run Ready Check again');
     else update(ticket.id,role==='implement'?'progress':'test','question','Answer questions, then resume the ticket');
     return;
   }
+  if(role==='implement'&&answered&&out.questions.length) comment(ticket.id,author,['Open notes, not blocking:',...out.questions.map(note=>`- ${note}`)].join('\n'),identity);
   if(role==='clarify') {
-    if(out.outcome==='pass') { finishAgentAssignment(ticket.id,role); update(ticket.id,'todo'); return; }
+    if(out.outcome==='pass') {
+      const decisions=[...out.evidence,...out.questions].map(entry=>`- ${entry}`);
+      comment(ticket.id,author,[out.summary,...decisions].join('\n'),identity);
+      finishAgentAssignment(ticket.id,role); update(ticket.id,'todo'); return;
+    }
     const reason=out.errorType||reportedCategory(out.summary);
     if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; }
     failTicket(ticket.id,'ready_check',reason==='failure'?'blocked':reason,out.summary); return;
@@ -167,7 +201,10 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
     finishAgentAssignment(ticket.id,role);
     if(role==='review') run("DELETE FROM checks WHERE ticket_id=? AND kind='review'",ticket.id);
     comment(ticket.id,author,`${out.summary}\n${out.evidence.join('\n')}`,identity);
-    update(ticket.id,latest.repair_count>=3?'draft':'todo',latest.repair_count>=3?'needs_human':'repair',latest.repair_count>=3?'Three repair rounds failed':'Repair requested'); return;
+    // Back to Ready Check: the clarification agent looks at the findings before work continues.
+    if(latest.repair_count>=PING_PONG_LIMIT) needHuman(ticket.id,'draft',`Sent back ${PING_PONG_LIMIT} times and still failing. ${out.summary}`);
+    else { run('UPDATE tickets SET repair_count=repair_count+1 WHERE id=?',ticket.id); update(ticket.id,'ready_check'); }
+    return;
   }
   finishAgentAssignment(ticket.id,role);
   if(latest.revision!==latest.approved_revision) { update(ticket.id,'draft','stale','Requirements changed during work'); return; }

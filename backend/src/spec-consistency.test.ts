@@ -34,7 +34,7 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
   assert.equal(snapshot.relatedTickets[0].id, 1);
   assert.equal(snapshot.relatedTickets[0].status, 'done');
   assert.match(prompt(snapshot), /Related tickets \(all statuses\)/);
-  assert.match(prompt(snapshot), /SPECIFICATION CONSISTENCY/);
+  assert.match(prompt(snapshot), /Clarification rules[\s\S]*SPECIFICATION CONSISTENCY/);
 
   // The worker chain itself: run -> agent process -> conflict gate.
   const runId = Number(run("INSERT INTO runs(ticket_id,role,provider,snapshot,status) VALUES (2,'clarify','codex',?,'running')", JSON.stringify(snapshot)).lastInsertRowid);
@@ -155,4 +155,9 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
   assert.equal(row('SELECT flag FROM tickets WHERE id=2')!.flag, 'needs_human');
   assert.equal((await call('POST', '/api/tickets/2/move', { status: 'todo' })).statusCode, 409);
   assert.equal((await call('POST', '/api/tickets/2/move', { status: 'ready_check' })).statusCode, 200);
+
+  // A passing run that answered its own side questions proceeds and lifts the gate with it.
+  await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'pass', summary: 'ok', questions: ['Which header?'] }, clarifyRun, dir);
+  assert.equal(row('SELECT status FROM tickets WHERE id=2')!.status, 'todo');
+  assert.equal(rows('SELECT * FROM spec_conflicts').length, 0);
 });
