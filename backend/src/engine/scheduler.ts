@@ -16,6 +16,11 @@ export async function tick() {
   try {
     const now=new Date();
     for(const job of rows('SELECT * FROM scheduled_jobs WHERE enabled=1')) {
+      if(job.cron) {
+        // Occurrences missed during downtime or a pause collapse into this one run.
+        if(job.next_run&&job.next_run<=now.toISOString())triggerJob(job.id,job.next_run);
+        continue;
+      }
       const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:job.timezone||'UTC',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).map(part=>[part.type,part.value]));
       const date=`${parts.year}-${parts.month}-${parts.day}`,time=`${parts.hour}:${parts.minute}`;
       if(job.last_date===date||job.utc_time>time)continue;

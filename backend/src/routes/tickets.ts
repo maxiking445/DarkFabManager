@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { preview, publish, tick } from '../engine/index.ts';
 import { activeTicketRun, assignManually, assigneeView, resumeFlag, syncAssignee } from '../engine/assignees.ts';
 import { update } from '../engine/events.ts';
+import { canMoveToTop, moveToTop } from '../engine/move-to-top.ts';
 import { bad, body, params } from '../http.ts';
 import { resumableFlags, ticketSchema } from '../schemas.ts';
 import { runView } from '../serializers.ts';
@@ -76,6 +77,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     return {
       ...t,
       ...assigneeView(t),
+      can_move_to_top: canMoveToTop(t),
       role_models: parse(t.role_models, {}),
       check_config: parse(t.check_config, {}),
       agent_assignments: parse(t.agent_assignments, {}),
@@ -239,6 +241,15 @@ export async function ticketRoutes(app: FastifyInstance) {
     publish('ticket', { ticketId: id });
     void tick();
     return { ok: true };
+  });
+
+  app.post('/api/tickets/:id/move-to-top', async (req: any, reply) => {
+    const id = params(req), t = ticket(id);
+    if (!t) return bad(reply, 'Ticket not found', 404);
+    const result = moveToTop(t);
+    if (result === 'not_waiting') return bad(reply, 'Only tickets waiting in Ready Check, Todo or Test can be moved; running, blocked and paused tickets cannot', 409);
+    if (result === 'moved') publish('ticket', { ticketId: id });
+    return { ok: true, moved: result === 'moved' };
   });
 
   app.post('/api/tickets/:id/resume', async (req: any, reply) => {

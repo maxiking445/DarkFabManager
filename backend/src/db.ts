@@ -233,6 +233,9 @@ if(scheduledInfo.some(x=>x.name==='project_id'&&x.notnull===1)) {
 }
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='timezone'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'");
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='scope'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN scope TEXT NOT NULL DEFAULT 'project'");
+// Cron jobs leave the daily time unused and persist the next occurrence that has not started yet.
+for(const column of ['cron','next_run'])
+  if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name===column))db.exec(`ALTER TABLE scheduled_jobs ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
 
 if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='job_id')) {
   db.exec(`BEGIN IMMEDIATE;
