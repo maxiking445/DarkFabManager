@@ -1370,6 +1370,10 @@ export interface components {
             /** @description HH:mm in the job's timezone */
             utc_time: string;
             timezone: string;
+            /** @description Five-field cron expression in the job's timezone. Empty for daily jobs; otherwise utc_time is unused. */
+            cron?: string;
+            /** @description Cron jobs: next occurrence that has not started, ISO 8601 UTC. Empty for daily jobs. */
+            next_run?: string;
             /** @enum {integer} */
             enabled: 0 | 1;
             last_date?: string;
@@ -1386,6 +1390,7 @@ export interface components {
             /** @description UTC, YYYY-MM-DD HH:MM:SS */
             started_at: string;
         };
+        /** @description Needs either utc_time (daily) or a non-empty cron expression. */
         JobInput: {
             project_id?: number | null;
             agent_id?: number | null;
@@ -1393,7 +1398,9 @@ export interface components {
             scope?: "project" | "global";
             title: string;
             instructions: string;
-            utc_time: string;
+            utc_time?: string;
+            /** @description Five-field cron expression; replaces utc_time when not empty */
+            cron?: string;
             timezone?: string;
             enabled?: boolean | number;
         };
