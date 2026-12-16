@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 72,
+  "project_id": 1,
+  "title": "Use an app-styled confirmation dialog for ticket deletion",
+  "description": "Request 20 from the user's feature list. Ticket moves already use an in-app dialog; deletion still uses a browser-native prompt.",
+  "acceptance": "Delete opens the app dialog and requires explicit confirmation. Cancel and Escape leave the ticket unchanged. The dialog works by keyboard and on narrow screens.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Replace the browser confirmation for deleting a ticket with a DarkFab dialog showing the ticket ID/title, the consequence of deletion, Cancel and Delete. Match the app's existing modal design and keyboard behavior.",
+  "unacceptable_behavior": "A browser-native confirm, deleting on Cancel or Escape, or an ambiguous action without the ticket identity.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
