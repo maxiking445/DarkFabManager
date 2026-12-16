@@ -579,6 +579,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/{id}/move-to-top": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a waiting ticket ahead of all other waiting tickets in its status group and project */
+        post: operations["moveTicketToTop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets/{id}/resume": {
         parameters: {
             query?: never;
@@ -969,6 +988,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description Canonical Font Awesome Free Solid icon name without prefix.
+         * @enum {string}
+         */
+        RoleIcon: "code" | "vial" | "magnifying-glass" | "palette" | "shield" | "bug" | "gears" | "book" | "pen" | "rocket" | "list-check" | "comments" | "lightbulb" | "wrench" | "chart-line" | "lock" | "flask" | "sitemap" | "clipboard-check" | "user-tie";
         UserProfile: {
             name: string;
             /** @description Raster image data URL or an empty string */
@@ -1137,6 +1161,8 @@ export interface components {
         };
         /** @description Ticket as returned by `GET /api/tickets/{id}`. */
         TicketDetail: components["schemas"]["TicketBase"] & {
+            /** @description True while the ticket waits for a worker and may be moved to the top of its queue */
+            can_move_to_top: boolean;
             check_config: components["schemas"]["CheckConfig"];
             dependencies: number[];
             links: components["schemas"]["TicketLink"][];
@@ -2346,6 +2372,33 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    moveTicketToTop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description moved is false when the ticket was already first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        moved: boolean;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     resumeTicket: {
         parameters: {
             query?: never;
@@ -2681,7 +2734,7 @@ export interface operations {
                 "application/json": {
                     key: string;
                     name: string;
-                    icon?: string;
+                    icon?: components["schemas"]["RoleIcon"];
                     instructions?: string;
                 };
             };
@@ -2715,7 +2768,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name?: string;
-                    icon?: string;
+                    icon?: components["schemas"]["RoleIcon"];
                     instructions?: string;
                     project_id?: number;
                 };

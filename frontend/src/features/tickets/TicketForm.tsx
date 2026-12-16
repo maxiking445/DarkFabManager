@@ -1,8 +1,9 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { AgentProfile, CheckConfig, TicketDraft, TicketType } from '../../services/types.ts';
-import { FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
+import { FormGrid, IconSelect, SelectField, TextField } from '../../components/ui/index.ts';
 import { assignableAgents } from '../../lib/agents.ts';
 import { MODEL_ROLES, ROLES } from '../../lib/labels.ts';
+import { RoleMark } from '../shared/RoleMark.tsx';
 import { ProviderOptions } from '../shared/ProviderOptions.tsx';
 
 type Props = {
@@ -47,17 +48,19 @@ export function TicketForm({ draft, setDraft, agents, saving }: Props) {
       <TextField label="Credential environment variable" value={http?.credentialEnv || ''} onChange={credentialEnv => updateHttp({ credentialEnv })} />
     </FormGrid>
     <FormGrid>
-      {['implement', 'test'].map(role => <TextField key={role} label={`Required ${role} capabilities (comma separated)`}
+      {['implement', 'test'].map(role => <TextField key={role} label={<span><RoleMark role={role} />Required {role} capabilities (comma separated)</span>}
         value={(draft.required_capabilities?.[role] || []).join(', ')}
         onChange={value => update({ required_capabilities: { ...draft.required_capabilities, [role]: splitList(value) } })} />)}
-      {ROLES.map(role => <SelectField key={'assignment-' + role} label={`${role} profile`} value={draft.agent_assignments?.[role] || ''}
-        onChange={e => update({ agent_assignments: { ...draft.agent_assignments, [role]: Number(e.target.value) || 0 } })}>
-        <option value="">Project default</option>
-        {assignableAgents(agents, role).map(agent =>
-          <option key={agent.id} value={agent.id}>{agent.name} ({(agent.roles || [agent.role]).join(', ')}) · {agent.provider} {agent.model}</option>)}
-      </SelectField>)}
+      {ROLES.map(role => <IconSelect key={'assignment-' + role} label={<span><RoleMark role={role} />{role} profile</span>}
+        value={String(draft.agent_assignments?.[role] || '')} placeholder="Project default" disabled={saving}
+        options={[{ value: '', content: 'Project default' }, ...assignableAgents(agents, role).map(agent => ({
+          value: String(agent.id),
+          content: <>{agent.name} ({(agent.roles || [agent.role]).map((key, index) =>
+            <span key={key}>{index > 0 && ', '}<RoleMark role={key} />{key}</span>)}) · {agent.provider} {agent.model}</>
+        }))]}
+        onChange={value => update({ agent_assignments: { ...draft.agent_assignments, [role]: Number(value) || 0 } })} />)}
       {MODEL_ROLES.map(role => <div className="model-row" key={role}>
-        <span>{role} agent</span>
+        <span><RoleMark role={role} />{role} agent</span>
         <select value={draft.role_models?.[role]?.provider || ''} onChange={e => updateModel(role, { provider: e.target.value })}>
           <option value="">Project default</option>
           <ProviderOptions />

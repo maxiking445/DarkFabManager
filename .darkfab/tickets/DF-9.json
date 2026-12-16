@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 9,
+  "project_id": 1,
+  "title": "Use Font Awesome icons and offer 20 role icons in New Role",
+  "description": "The New Role dialog currently asks users to type an icon character, and the app uses inconsistent text or Unicode symbols as icons.",
+  "acceptance": "1. New Role and role editing show 20 visually distinct, relevant Font Awesome Free icon choices; users select one without typing a glyph. 2. The chosen icon is saved by stable identifier and shown on the role card, selectors and other role displays after reload. 3. Existing stored character icons receive a sensible migration or fallback. 4. Navigation, action and status icons use the same Font Awesome system consistently. 5. Icon buttons have accessible names and remain legible in light and dark themes.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Replace the free-text icon input in New Role with a visual picker containing exactly 20 context-appropriate Font Awesome Free icons. Use real Font Awesome icon assets consistently for navigation, actions, status and role cards across the app. Persist a stable icon identifier for each role.",
+  "unacceptable_behavior": "Typing an arbitrary character as a role icon, mixed emoji or Unicode placeholder icons, unavailable Font Awesome Pro assets, missing icons after reload, or icon-only controls without accessible labels.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

@@ -371,6 +371,18 @@ paths:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/move-to-top:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: moveTicketToTop
+      summary: Move a waiting ticket ahead of all other waiting tickets in its status group and project
+      responses:
+        '200':
+          description: moved is false when the ticket was already first
+          content: { application/json: { schema: { type: object, required: [ok, moved], properties: { ok: { type: boolean }, moved: { type: boolean } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/tickets/{id}/resume:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -525,7 +537,7 @@ paths:
       tags: [configuration]
       operationId: createRole
       summary: Add (or replace) a role in the catalog
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string }, icon: { type: string }, instructions: { type: string } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string }, icon: { $ref: "#/components/schemas/RoleIcon" }, instructions: { type: string } } } } } }
       responses:
         '200': { description: 'Stored role', content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string } } } } } }
         '400': { $ref: '#/components/responses/Error' }
@@ -535,7 +547,7 @@ paths:
     put:
       tags: [configuration]
       operationId: updateRole
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, icon: { type: string }, instructions: { type: string }, project_id: { type: integer, minimum: 0 } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, icon: { $ref: "#/components/schemas/RoleIcon" }, instructions: { type: string }, project_id: { type: integer, minimum: 0 } } } } } }
       responses:
         '200': { description: 'Updated role', content: { application/json: { schema: { type: object } } } }
         '400': { $ref: '#/components/responses/Error' }
@@ -612,6 +624,10 @@ components:
       description: Request failed
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   schemas:
+    RoleIcon:
+      type: string
+      description: Canonical Font Awesome Free Solid icon name without prefix.
+      enum: [code, vial, magnifying-glass, palette, shield, bug, gears, book, pen, rocket, list-check, comments, lightbulb, wrench, chart-line, lock, flask, sitemap, clipboard-check, user-tie]
     UserProfile:
       type: object
       required: [name, avatar]
@@ -835,8 +851,9 @@ components:
       allOf:
         - $ref: '#/components/schemas/TicketBase'
         - type: object
-          required: [check_config, dependencies, links, comments, runs, checks, assignment_activity]
+          required: [check_config, dependencies, links, comments, runs, checks, assignment_activity, can_move_to_top]
           properties:
+            can_move_to_top: { type: boolean, description: True while the ticket waits for a worker and may be moved to the top of its queue }
             check_config: { $ref: '#/components/schemas/CheckConfig' }
             dependencies: { type: array, items: { type: integer } }
             links: { type: array, items: { $ref: '#/components/schemas/TicketLink' } }
