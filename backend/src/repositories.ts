@@ -44,10 +44,16 @@ async function update(repo:string,branch:string,path:string,keepLocal:(file:stri
   try {
     for(const file of (await must('diff','--name-only','--no-renames','HEAD','FETCH_HEAD')).split('\n').filter(Boolean)) {
       const full=join(path,file);
-      const tracked=(await git('ls-files','--error-unmatch','--',file)).code===0;
-      if(tracked?(await git('diff','--quiet','HEAD','--',file)).code===0:!existsSync(full))continue;
+      // "Tracked" means committed: a file can also be staged without being part of HEAD.
+      const tracked=(await git('cat-file','-e',`HEAD:${file}`)).code===0;
+      const staged=!tracked&&(await git('ls-files','--error-unmatch','--',file)).code===0;
+      if(tracked?(await git('diff','--quiet','HEAD','--',file)).code===0:!staged&&!existsSync(full))continue;
       saved.push({file,content:existsSync(full)?readFileSync(full):null,tracked});
-      if(tracked)await must('checkout','HEAD','--',file); else rmSync(full,{force:true});
+      if(tracked)await must('checkout','HEAD','--',file);
+      else {
+        if(staged)await must('rm','--cached','--force','--quiet','--',file);
+        rmSync(full,{force:true});
+      }
     }
     if((await git('merge','--ff-only','FETCH_HEAD')).code!==0) {
       // Local commits that the remote does not have: keep them on a backup branch and follow the remote.

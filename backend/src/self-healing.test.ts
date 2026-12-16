@@ -23,13 +23,17 @@ test('local ticket file changes never block updating the managed clone', async t
   execFileSync('git', ['clone', '--bare', seed, remote], { stdio: 'pipe' });
   execFileSync('git', ['clone', remote, managed], { stdio: 'pipe' });
   writeFileSync(spec(managed, 2), 'local open ticket\n'); writeFileSync(spec(managed, 24), 'local merged ticket\n');
+  // Staged in the clone but never committed there, while the remote adds the same file.
+  writeFileSync(spec(managed, 43), 'local staged ticket\n'); gitIn(managed)('add', '-f', spec(managed, 43));
   writeFileSync(spec(seed, 2), 'upstream two\n'); writeFileSync(spec(seed, 24), 'upstream twenty-four\n');
-  git('commit', '-am', 'change tickets'); git('push', remote, 'main');
+  writeFileSync(spec(seed, 43), 'upstream forty-three\n');
+  git('add', '.'); git('commit', '-m', 'change tickets'); git('push', remote, 'main');
 
-  await refreshManagedBase('owner/demo', 'main', managed, file => file.endsWith('DF-2.json'));
+  await refreshManagedBase('owner/demo', 'main', managed, file => !file.endsWith('DF-24.json'));
   assert.equal(gitIn(managed)('rev-parse', 'HEAD'), git('rev-parse', 'HEAD'));
   assert.equal(readFileSync(spec(managed, 2), 'utf8'), 'local open ticket\n');
   assert.equal(readFileSync(spec(managed, 24), 'utf8'), 'upstream twenty-four\n');
+  assert.equal(readFileSync(spec(managed, 43), 'utf8'), 'local staged ticket\n');
 });
 
 test('technical errors get a retry time, real blockades stop for a human', async t => {
