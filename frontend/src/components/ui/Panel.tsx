@@ -1,3 +1,5 @@
+import { faXmark } from '@fortawesome/free-solid-svg-icons';
+import { Fa } from './Fa.tsx';
 import type { ReactNode } from 'react';
 
 type PanelProps = { children: ReactNode; className?: string };
@@ -19,5 +21,5 @@ export function PanelHead({ title, description, action, heading = 'h2' }:
 }
 
 export function CloseButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
-  return <button type="button" className="icon" aria-label="Close" disabled={disabled} onClick={onClick}>×</button>;
+  return <button type="button" className="icon" aria-label="Close" disabled={disabled} onClick={onClick}><Fa icon={faXmark} /></button>;
 }
