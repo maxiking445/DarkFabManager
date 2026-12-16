@@ -9,7 +9,8 @@
       "types": "./schema.d.ts"
     },
     "./ticket-status": "./ticket-status.ts",
-    "./role-icons": "./role-icons.ts"
+    "./role-icons": "./role-icons.ts",
+    "./cron": "./cron.ts"
   },
   "scripts": {
     "generate": "openapi-typescript openapi.yaml -o schema.d.ts",

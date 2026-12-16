@@ -579,6 +579,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/{id}/move-to-top": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a waiting ticket ahead of all other waiting tickets in its status group and project */
+        post: operations["moveTicketToTop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets/{id}/resume": {
         parameters: {
             query?: never;
@@ -1142,6 +1161,8 @@ export interface components {
         };
         /** @description Ticket as returned by `GET /api/tickets/{id}`. */
         TicketDetail: components["schemas"]["TicketBase"] & {
+            /** @description True while the ticket waits for a worker and may be moved to the top of its queue */
+            can_move_to_top: boolean;
             check_config: components["schemas"]["CheckConfig"];
             dependencies: number[];
             links: components["schemas"]["TicketLink"][];
@@ -1370,6 +1391,10 @@ export interface components {
             /** @description HH:mm in the job's timezone */
             utc_time: string;
             timezone: string;
+            /** @description Five-field cron expression in the job's timezone. Empty for daily jobs; otherwise utc_time is unused. */
+            cron?: string;
+            /** @description Cron jobs: next occurrence that has not started, ISO 8601 UTC. Empty for daily jobs. */
+            next_run?: string;
             /** @enum {integer} */
             enabled: 0 | 1;
             last_date?: string;
@@ -1386,6 +1411,7 @@ export interface components {
             /** @description UTC, YYYY-MM-DD HH:MM:SS */
             started_at: string;
         };
+        /** @description Needs either utc_time (daily) or a non-empty cron expression. */
         JobInput: {
             project_id?: number | null;
             agent_id?: number | null;
@@ -1393,7 +1419,9 @@ export interface components {
             scope?: "project" | "global";
             title: string;
             instructions: string;
-            utc_time: string;
+            utc_time?: string;
+            /** @description Five-field cron expression; replaces utc_time when not empty */
+            cron?: string;
             timezone?: string;
             enabled?: boolean | number;
         };
@@ -2349,6 +2377,33 @@ export interface operations {
             200: components["responses"]["Ok"];
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    moveTicketToTop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description moved is false when the ticket was already first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        moved: boolean;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     resumeTicket: {

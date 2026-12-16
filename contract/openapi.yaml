@@ -371,6 +371,18 @@ paths:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/move-to-top:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: moveTicketToTop
+      summary: Move a waiting ticket ahead of all other waiting tickets in its status group and project
+      responses:
+        '200':
+          description: moved is false when the ticket was already first
+          content: { application/json: { schema: { type: object, required: [ok, moved], properties: { ok: { type: boolean }, moved: { type: boolean } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/tickets/{id}/resume:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -839,8 +851,9 @@ components:
       allOf:
         - $ref: '#/components/schemas/TicketBase'
         - type: object
-          required: [check_config, dependencies, links, comments, runs, checks, assignment_activity]
+          required: [check_config, dependencies, links, comments, runs, checks, assignment_activity, can_move_to_top]
           properties:
+            can_move_to_top: { type: boolean, description: True while the ticket waits for a worker and may be moved to the top of its queue }
             check_config: { $ref: '#/components/schemas/CheckConfig' }
             dependencies: { type: array, items: { type: integer } }
             links: { type: array, items: { $ref: '#/components/schemas/TicketLink' } }
@@ -1047,6 +1060,8 @@ components:
         instructions: { type: string }
         utc_time: { type: string, description: 'HH:mm in the job''s timezone', pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
         timezone: { type: string }
+        cron: { type: string, description: 'Five-field cron expression in the job''s timezone. Empty for daily jobs; otherwise utc_time is unused.' }
+        next_run: { type: string, description: 'Cron jobs: next occurrence that has not started, ISO 8601 UTC. Empty for daily jobs.' }
         enabled: { type: integer, enum: [0, 1] }
         last_date: { type: string }
         last_run:
@@ -1065,7 +1080,8 @@ components:
         started_at: { type: string, description: 'UTC, YYYY-MM-DD HH:MM:SS' }
     JobInput:
       type: object
-      required: [title, instructions, utc_time]
+      required: [title, instructions]
+      description: Needs either utc_time (daily) or a non-empty cron expression.
       properties:
         project_id: { type: [integer, 'null'], minimum: 1 }
         agent_id: { type: [integer, 'null'], minimum: 1 }
@@ -1073,6 +1089,7 @@ components:
         title: { type: string, minLength: 1 }
         instructions: { type: string, minLength: 1 }
         utc_time: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+        cron: { type: string, description: 'Five-field cron expression; replaces utc_time when not empty' }
         timezone: { type: string }
         enabled: { type: [boolean, integer] }
     Settings:
