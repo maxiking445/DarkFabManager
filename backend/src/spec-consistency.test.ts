@@ -18,7 +18,7 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
   const { db, row, rows, run } = await import('./db.ts');
   const { effective, prompt } = await import('./engine/context.ts');
   const { applyResult, perform } = await import('./engine/runner.ts');
-  const { overrideConfirmed } = await import('./engine/specification.ts');
+  const { overrideConfirmed, proposalCode } = await import('./engine/specification.ts');
   t.after(async () => { process.env.PATH = oldPath; await app.close(); db.close(); rmSync(dir, { recursive: true, force: true }); });
   run("UPDATE settings SET value='true' WHERE key='paused'");
   run("INSERT INTO projects(name,repo_path) VALUES ('Example',?)", dir);
@@ -47,6 +47,8 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
   const override = { ticket_id: 1, previous: 'Button is blue', new_behavior: 'Button is red', scope: 'header', reason: 'rebrand', unchanged: 'size' };
   run("INSERT INTO runs(ticket_id,role,provider,snapshot,status) VALUES (2,'clarify','codex','{}','running')");
   const clarifyRun = Number(row('SELECT MAX(id) AS id FROM runs')!.id);
+  const code = proposalCode(2, override);
+  const confirm = `Confirm override DF-1 [${code}]`;
   // Unconfirmed override => conflict, ticket stays in Ready Check for a human.
   await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'pass', summary: 'ok', related: [1], overrides: [override] }, clarifyRun, dir);
   let detail = (await call('GET', '/api/tickets/2')).json();
@@ -56,7 +58,7 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
   assert.equal(detail.links[0].id, 1);
   assert.equal(rows('SELECT * FROM dependencies').length, 0);
   assert.equal(rows('SELECT * FROM spec_amendments').length, 0);
-  assert.match(detail.comments.at(-1).body, /DF-1/);
+  assert.ok(detail.comments.at(-1).body.includes(confirm));
 
   // Blocked for manual and API-driven moves, single and bulk.
   assert.equal((await call('POST', '/api/tickets/2/move', { status: 'todo' })).statusCode, 409);
@@ -68,14 +70,14 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
   await call('POST', '/api/tickets/2/comments', { body: 'Do not override DF-1; preserve its requirement' });
   assert.equal(row('SELECT flag FROM tickets WHERE id=2')!.flag, '', 'a human reply requeues clarification');
   assert.equal((await call('POST', '/api/tickets/2/move', { status: 'todo' })).statusCode, 409);
-  for (const rejected of ['I will not confirm override DF-1', 'Confirm override DF-1? No.', '> Confirm override DF-1', 'Confirm override DF-10']) {
+  for (const rejected of ['Confirm override DF-1', `I will not ${confirm}`, `${confirm}? No.`, `> ${confirm}`, `Confirm override DF-10 [${code}]`]) {
     await call('POST', '/api/tickets/2/comments', { body: rejected });
-    assert.equal(overrideConfirmed(2, 1), false, rejected);
+    assert.equal(overrideConfirmed(2, 1, code), false, rejected);
   }
-  await call('POST', '/api/tickets/2/comments', { body: 'Confirm override DF-1' });
-  assert.equal(overrideConfirmed(2, 1), true);
+  await call('POST', '/api/tickets/2/comments', { body: confirm });
+  assert.equal(overrideConfirmed(2, 1, code), true);
   await call('POST', '/api/tickets/2/comments', { body: 'I revoke the override of DF-1' });
-  assert.equal(overrideConfirmed(2, 1), false);
+  assert.equal(overrideConfirmed(2, 1, code), false);
 
   // A blocked run raises conflicts but records nothing and lifts no gate.
   run('DELETE FROM spec_conflicts');
@@ -88,7 +90,7 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
   await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'blocked', summary: 'spawn failed' }, clarifyRun, dir);
   assert.equal(rows('SELECT * FROM spec_conflicts').length, 1);
 
-  await call('POST', '/api/tickets/2/comments', { body: 'Decision:\nConfirm override DF-1' });
+  await call('POST', '/api/tickets/2/comments', { body: `Decision:\n${confirm}` });
   await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'pass', summary: 'ok', related: [1], overrides: [override] }, clarifyRun, dir);
   assert.equal(row('SELECT status FROM tickets WHERE id=2')!.status, 'todo');
   assert.equal(rows('SELECT * FROM spec_conflicts').length, 0);
@@ -103,6 +105,27 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
   await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'pass', summary: 'ok', overrides: [override] }, clarifyRun, dir);
   assert.equal(rows('SELECT * FROM spec_amendments').length, 1);
   assert.equal((effective(ticket(), 'clarify') as any).relatedTickets[0].amendments.length, 1);
+
+  // A confirmation is bound to the proposed change: a different one for the same ticket needs its own.
+  run("UPDATE tickets SET status='ready_check',flag='' WHERE id=2");
+  const broader = { ...override, new_behavior: 'Delete the button', scope: 'entire app' };
+  await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'pass', summary: 'ok', overrides: [broader] }, clarifyRun, dir);
+  assert.equal(row('SELECT flag FROM tickets WHERE id=2')!.flag, 'needs_human');
+  assert.equal(rows('SELECT * FROM spec_amendments').length, 1);
+  assert.equal((await call('POST', '/api/tickets/2/move', { status: 'todo' })).statusCode, 409);
+
+  // Confirming it records the presented text, even if the rerun no longer lists it.
+  await call('POST', '/api/tickets/2/comments', { body: `Confirm override DF-1 [${proposalCode(2, broader)}]` });
+  await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'pass', summary: 'ok' }, clarifyRun, dir);
+  assert.equal(row('SELECT status FROM tickets WHERE id=2')!.status, 'todo');
+  assert.deepEqual(rows('SELECT new_behavior FROM spec_amendments ORDER BY id').map(a => a.new_behavior), ['Button is red', 'Delete the button']);
+
+  // Tickets named in a reported conflict are linked even without "related".
+  run('DELETE FROM ticket_links');
+  run("UPDATE tickets SET status='ready_check',flag='' WHERE id=2");
+  await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'blocked', summary: 'unsure', specConflicts: ['DF-1: keep blue (A) or use red (B)?'] }, clarifyRun, dir);
+  assert.deepEqual(rows('SELECT ticket_low,ticket_high FROM ticket_links').map(l => [l.ticket_low, l.ticket_high]), [[1, 2]]);
+  assert.equal(rows('SELECT * FROM dependencies').length, 0);
 
   // Requirement clashes reported as "conflicts" gate the ticket too.
   run("UPDATE tickets SET status='ready_check',flag='' WHERE id=2");
