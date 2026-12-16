@@ -180,3 +180,28 @@ for (const provider of ['gemini', 'opencode']) {
     assert.equal(absolute.outcome, 'blocked'); assert.match(absolute.summary, /worktree changed during/);
   });
 }
+
+for (const provider of ['gemini', 'opencode']) {
+  test(`${provider}: a read-only role cannot touch ignored files of the original worktree`, async () => {
+    const cwd = repo(), ignored = join(cwd, 'deps', 'cache.txt');
+    writeFileSync(join(cwd, '.gitignore'), 'deps/\n'); git(cwd, 'add', '.'); git(cwd, 'commit', '-qm', 'ignore');
+    mkdirSync(join(cwd, 'deps')); writeFileSync(ignored, 'before');
+    const run = (script: string) => withPath(stub(provider, `if(process.argv[2]==='models')process.exit(1);const fs=require('fs'),p=${JSON.stringify(ignored)};${script}${reply(provider, report)}`), {},
+      () => executeAgent(base(provider, [], { role: 'review', cwd })));
+    // Writing ignored files inside the disposable copy (build output, caches) stays allowed.
+    assert.equal((await run(`fs.writeFileSync('deps/cache.txt','built');`)).outcome, 'pass');
+    assert.equal(readFileSync(ignored, 'utf8'), 'before');
+    for (const script of [
+      `fs.writeFileSync(p,'after!');`,
+      // Same size and restored mtime.
+      `const s=fs.statSync(p);fs.writeFileSync(p,'AFTER!');fs.utimesSync(p,s.atime,s.mtime);`,
+      `fs.writeFileSync(p+'.new','x');`,
+      `fs.unlinkSync(p);`,
+      // A write to both places must not be reported as discarded.
+      `fs.writeFileSync('a.txt','changed');fs.writeFileSync(p,'again');`,
+    ]) {
+      const out = await run(script);
+      assert.equal(out.outcome, 'blocked'); assert.match(out.summary, /worktree changed during.*deps\/cache\.txt/);
+    }
+  });
+}

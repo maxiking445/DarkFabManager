@@ -1,6 +1,6 @@
 import { createHash, type Hash } from 'node:crypto';
 import { constants, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
-import { cp, mkdtemp, rm } from 'node:fs/promises';
+import { cp, lstat, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -124,6 +124,23 @@ async function fingerprint(cwd: string): Promise<string | undefined> {
 }
 
 /**
+ * Metadata of every path in the checkout, ignored files included, without reading large dependency folders.
+ * A process cannot set ctime, so restoring the size and mtime does not hide a write.
+ */
+async function snapshot(root: string, dir = '', found = new Map<string, string>()) {
+  for (const name of await readdir(join(root, dir))) {
+    if (!dir && name === '.git') continue;
+    const path = join(dir, name), s = await lstat(join(root, path), { bigint: true });
+    // Directory times change with their entries, which are listed themselves.
+    found.set(path, s.isDirectory() ? `${s.mode}` : `${s.mode} ${s.size} ${s.mtimeNs} ${s.ctimeNs} ${s.ino}`);
+    if (s.isDirectory()) await snapshot(root, path, found);
+  }
+  return found;
+}
+const changedPaths = (before: Map<string, string>, after: Map<string, string>) =>
+  [...new Set([...before.keys(), ...after.keys()])].filter(path => before.get(path) !== after.get(path)).sort();
+
+/**
  * Copies the checkout, including uncommitted, untracked and ignored files, into `target` with its own git directory.
  * A linked worktree only points at the shared repository, so that is copied too: git commands in the copy stay in the copy.
  */
@@ -148,20 +165,24 @@ const blocked = (summary: string, errorType: string): AgentOutput => ({ outcome:
 export async function runCliProvider(provider: CliProvider, input: AgentInput, prompt: string, parseOutput: (t: string) => AgentOutput | undefined, classify: (e: string) => string): Promise<AgentOutput> {
   if (input.role === 'implement') return invoke(provider, input, prompt, parseOutput, classify);
   // Edit tools are denied per CLI, but a shell can still write. Read-only roles therefore work on a throwaway copy, and both
-  // the copy and the original (reachable through absolute paths) are verified afterwards.
+  // the copy and the original (reachable through absolute paths, ignored files included) are verified afterwards.
   const original = await fingerprint(input.cwd);
   if (!original) return blocked(`The read-only ${input.role} role needs a git checkout with at least one commit to enforce its restrictions.`, 'prerequisite');
+  const files = await snapshot(input.cwd);
   const temp = await mkdtemp(join(tmpdir(), 'darkfab-readonly-'));
   try {
     const cwd = join(temp, 'worktree');
     await disposableCopy(input.cwd, cwd);
     const before = await fingerprint(cwd);
     const result = await invoke(provider, { ...input, cwd }, prompt, parseOutput, classify);
+    // The original comes first: a change there is not discarded with the copy.
+    const touched = changedPaths(files, await snapshot(input.cwd));
+    if (touched.length || await fingerprint(input.cwd) !== original) {
+      const names = touched.length ? ` Changed: ${redact(touched.slice(0, 10).join(', '))}.` : '';
+      return blocked(`The worktree changed during the read-only ${input.role} run, so its result was rejected.${names} Inspect the worktree before resuming.`, 'failure');
+    }
     if (!before || await fingerprint(cwd) !== before) {
       return blocked(`The read-only ${input.role} role changed files, so its result was rejected. The changes were made in a disposable copy and discarded.`, 'failure');
-    }
-    if (await fingerprint(input.cwd) !== original) {
-      return blocked(`The worktree changed during the read-only ${input.role} run, so its result was rejected. Inspect the worktree before resuming.`, 'failure');
     }
     return result;
   } finally { await rm(temp, { recursive: true, force: true }); }

@@ -22,7 +22,7 @@ Gemini CLI and OpenCode have no **Sign in** button. Set them up once; all agent 
 - **Gemini Google sign-in:** run `docker compose exec manager gemini`, sign in, then exit. Headless runs reuse the cached sign-in.
 - **OpenCode:** run `docker compose exec manager opencode auth login` for each upstream provider you want.
 
-Model lists come from `opencode models` and, with an API key, from the Gemini API. You can also type a model ID. Gemini and OpenCode runs in non-implementation roles cannot use edit tools and work in a disposable copy of the worktree (including its git directory). Their result is rejected if tracked or non-ignored files changed. This is not an OS sandbox: a shell command using an absolute path can still reach other files; a change to the original worktree is detected and rejected, but not undone.
+Model lists come from `opencode models` and, with an API key, from the Gemini API. You can also type a model ID. Gemini and OpenCode runs in non-implementation roles cannot use edit tools and work in a disposable copy of the worktree (including its git directory). Their result is rejected if tracked or non-ignored files change in the copy, or if any file, including ignored ones, changes in the original worktree. This is not an OS sandbox: a shell command using an absolute path can still reach other files; a change to the original worktree is detected and rejected, but not undone.
 
 ## Start directly on Linux
 
