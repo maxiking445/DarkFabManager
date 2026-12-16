@@ -24,6 +24,8 @@ test('board search filters by title and exact ID, keeps the query across the dia
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/events') return route.fulfill({ status: 204 });
+    const moved = tickets.find(row => path === '/api/tickets/' + row.id + '/move');
+    if (moved) moved.status = route.request().postDataJSON().status;
     const ticket = tickets.find(row => path === '/api/tickets/' + row.id);
     return route.fulfill({ json: path === '/api/state'
       ? { projects: [{ id: 1, name: 'Demo' }, { id: 2, name: 'Other project' }], tickets, agents: [], roles: [], jobs: [], runs: [], settings: {}, profile: { name: 'Taylor', avatar: '' } }
@@ -62,6 +64,18 @@ test('board search filters by title and exact ID, keeps the query across the dia
   assert.equal(await search.inputValue(), ' 28 ');
   assert.deepEqual(await cards(), ['28']);
 
+  // drag-and-drop while filtered keeps the query and updates the counts
+  await search.fill('export');
+  const column = name => page.locator('.column').filter({ has: page.getByText(name, { exact: true }) });
+  await page.locator('.ticket-card[data-ticket-id="28"]').dragTo(column('Ready Check'));
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
+  await column('Ready Check').locator('.ticket-card[data-ticket-id="28"]').waitFor();
+  assert.equal(await column('Ready Check').locator('.column-title b').textContent(), '1');
+  assert.equal(await column('Todo').locator('.column-title b').textContent(), '0');
+  assert.equal(await search.inputValue(), 'export');
+  await search.fill('');
+  const movedCounts = await counts();
+
   // no results and clearing; numeric with no ticket does not fall back to titles
   await search.fill('99');
   assert.deepEqual(await cards(), []);
@@ -69,10 +83,10 @@ test('board search filters by title and exact ID, keeps the query across the dia
   assert.equal((await counts()).length, columns);
   await page.getByRole('button', { name: 'Clear search' }).last().click();
   assert.equal(await search.inputValue(), '');
-  assert.deepEqual(await counts(), fullCounts);
+  assert.deepEqual(await counts(), movedCounts);
   await search.fill('   ');
   assert.deepEqual((await cards()).sort(), allCards);
-  assert.deepEqual(await counts(), fullCounts);
+  assert.deepEqual(await counts(), movedCounts);
 
   // project isolation
   await search.fill('widget');
