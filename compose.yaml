@@ -11,6 +11,7 @@ services:
       HOST: 0.0.0.0
       PROJECT_ROOT: /data/repos
       OLLAMA_URL: http://host.docker.internal:11434
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     volumes:
       - ./data:/data
       - ${CODEX_HOME:-${HOME}/.codex}:/host-codex

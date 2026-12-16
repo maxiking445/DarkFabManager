@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { executeAgent } from './agents.ts';
 import { redact, geminiArgs, opencodeArgs, opencodeEnv, geminiStatus, opencodeStatus } from './cli-providers.ts';
@@ -49,7 +50,7 @@ test('unknown model yields model error without substituting another', async () =
 test('opencode headless run passes model and permissions and parses text events', async () => {
   const dir = stub('opencode', `
 const a=process.argv.slice(2);const perm=JSON.parse(process.env.OPENCODE_PERMISSION);
-if(a[0]!=='run'||a[a.indexOf('--model')+1]!=='anthropic/x'||perm.edit!=='allow'||!a.at(-1).includes('do it'))process.exit(9);
+if(a[0]!=='run'||a[a.indexOf('--model')+1]!=='anthropic/x'||perm.edit!=='allow'||!require('fs').readFileSync(0,'utf8').includes('do it'))process.exit(9);
 console.log(JSON.stringify({type:'text',part:{text:${JSON.stringify(report)}}}));
 console.log(JSON.stringify({type:'step_finish',part:{tokens:{input:5,output:6},cost:0.01}}));`);
   const logs: string[] = [];
@@ -84,7 +85,7 @@ test('status: gemini auth via key or cached login; opencode models discovered dy
   const home = mkdtempSync(join(tmpdir(), 'home-'));
   const run: any = async () => ({ code: 0, stdout: '0.1.0\n', stderr: '' });
   assert.equal((await geminiStatus({}, home, run)).authenticated, false);
-  assert.equal((await geminiStatus({ GEMINI_API_KEY: 'k' }, home, run)).authenticated, true);
+  assert.equal((await geminiStatus({ GEMINI_API_KEY: 'k' }, home, run, async () => new Response('{}'))).authenticated, true);
   mkdirSync(join(home, '.gemini')); writeFileSync(join(home, '.gemini', 'oauth_creds.json'), '{}');
   assert.equal((await geminiStatus({}, home, run)).authenticated, true);
   const oc: any = async (_b: string, args: string[]) => ({ code: 0, stdout: args[0] === 'models' ? 'anthropic/a\nopenai/b\n' : '1.0\n', stderr: '' });
@@ -93,6 +94,64 @@ test('status: gemini auth via key or cached login; opencode models discovered dy
 });
 test('redact and args helpers', () => {
   assert.equal(redact('x tok123456789 y', { MY_TOKEN: 'tok123456789' }), 'x [redacted] y');
-  assert.deepEqual(geminiArgs({ model: '' }).includes('--model'), false);
-  assert.deepEqual(opencodeArgs({ model: 'a/b', prompt: '' }), ['run', '--format', 'json', '--model', 'a/b']);
+  assert.deepEqual(geminiArgs({ model: '', role: 'implement' }).includes('--model'), false);
+  assert.deepEqual(opencodeArgs({ model: 'a/b' }), ['run', '--format', 'json', '--model', 'a/b']);
+});
+
+const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd });
+function repo() {
+  const dir = mkdtempSync(join(tmpdir(), 'repo-'));
+  git(dir, 'init', '-q'); writeFileSync(join(dir, 'a.txt'), 'one'); git(dir, 'add', '.'); git(dir, 'commit', '-qm', 'init');
+  return dir;
+}
+const reply = (provider: string, text: string) => `console.log(JSON.stringify(${provider === 'gemini'
+  ? `{type:'message',role:'assistant',content:${JSON.stringify(text)}}` : `{type:'text',part:{text:${JSON.stringify(text)}}}`}));`;
+
+for (const provider of ['gemini', 'opencode']) {
+  test(`${provider}: a read-only role that writes through the shell is rejected`, async () => {
+    const dir = stub(provider, `if(process.argv[2]==='models')process.exit(1);
+require('fs').writeFileSync('a.txt','changed');${reply(provider, report)}`);
+    const out = await withPath(dir, {}, () => executeAgent(base(provider, [], { role: 'review', cwd: repo() })));
+    assert.equal(out.outcome, 'blocked'); assert.match(out.summary, /read-only review role changed files/);
+    const writer = await withPath(dir, {}, () => executeAgent(base(provider, [], { cwd: repo() })));
+    assert.equal(writer.outcome, 'pass');
+  });
+  test(`${provider}: credentials are redacted from successful reports`, async () => {
+    const secret = 'SECRETKEY123';
+    const leak = JSON.stringify({ outcome: 'pass', summary: secret, evidence: [secret], questions: [secret], conflicts: [`stored-oauth-value-1 ${secret}`] });
+    const home = mkdtempSync(join(tmpdir(), 'home-'));
+    mkdirSync(join(home, '.gemini')); writeFileSync(join(home, '.gemini', 'oauth_creds.json'), '{"access_token":"stored-oauth-value-1"}');
+    const dir = stub(provider, `if(process.argv[2]==='models')process.exit(1);${reply(provider, leak)}`);
+    const logs: string[] = [];
+    const out = await withPath(dir, { GEMINI_API_KEY: secret, HOME: home }, () => executeAgent(base(provider, logs)));
+    assert.equal(out.outcome, 'pass');
+    assert.ok(!(JSON.stringify(out) + logs.join('\n')).match(/SECRETKEY123|stored-oauth/));
+  });
+}
+test('gemini: read-only roles get the deny policy, split fragments are joined and redacted', async () => {
+  assert.ok(geminiArgs({ model: '', role: 'test' }).includes('--admin-policy'));
+  assert.ok(!geminiArgs({ model: '', role: 'implement' }).includes('--admin-policy'));
+  assert.ok(geminiArgs({ model: '', role: 'implement' }).includes('--skip-trust'));
+  const part = (content: string) => `console.log(JSON.stringify({type:'message',role:'assistant',delta:true,content:${JSON.stringify(content)}}));`;
+  const dir = stub('gemini', `console.log(JSON.stringify({type:'error',severity:'warning',message:'loop'}));
+${part('key SECRET')}${part('KEY123\n')}console.log(JSON.stringify({type:'tool_use',tool_name:'x'}));${part(report.slice(0, 20))}${part(report.slice(20))}`);
+  const logs: string[] = [];
+  const out = await withPath(dir, { GEMINI_API_KEY: 'SECRETKEY123' }, () => executeAgent(base('gemini', logs)));
+  assert.equal(out.outcome, 'pass'); assert.ok(logs.includes('key [redacted]'));
+});
+test('real CLI authentication messages are classified as auth', async () => {
+  for (const message of ['[API Error: API key not valid. Please pass a valid API key.]', 'Please set an Auth method in your settings.json']) {
+    const dir = stub('gemini', `console.error(${JSON.stringify(message)});process.exit(41);`);
+    assert.equal((await withPath(dir, {}, () => executeAgent(base('gemini', [])))).errorType, 'auth');
+  }
+});
+test('opencode: a typed model that is not listed fails explicitly', async () => {
+  const dir = stub('opencode', `if(process.argv[2]==='models')console.log('a/b');else process.exit(9);`);
+  const out = await withPath(dir, {}, () => executeAgent(base('opencode', [], { model: 'a/missing' })));
+  assert.equal(out.errorType, 'model'); assert.match(out.summary, /Model unavailable: a\/missing/);
+});
+test('gemini: models are discovered with an API key', async () => {
+  const run: any = async () => ({ code: 0, stdout: '1\n', stderr: '' });
+  const request: any = async () => new Response(JSON.stringify({ models: [{ name: 'models/gemini-x', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-embed', supportedGenerationMethods: ['embedContent'] }] }));
+  assert.deepEqual((await geminiStatus({ GEMINI_API_KEY: 'k' }, tmpdir(), run, request)).models, ['gemini-x']);
 });

@@ -4,6 +4,7 @@ import type { GithubRepo, Inspection, ModelChoice, ProjectDefinition, ProjectDra
 import { Button, CheckboxOption, Dialog, FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { MODEL_ROLES, ROLE_LABELS } from '../../lib/labels.ts';
+import { ModelField } from '../shared/ModelField.tsx';
 import { modelOptions } from '../../lib/models.ts';
 import { ProviderOptions } from '../shared/ProviderOptions.tsx';
 
@@ -97,11 +98,9 @@ export function ProjectForm({ draft, setDraft, onSave }: Props) {
           <option value="">Global default</option>
           <ProviderOptions />
         </SelectField>
-        <SelectField label={`${ROLE_LABELS[role]} model`} value={roleModel(role)?.model || ''}
-          onChange={e => setRoleModel(role, { provider: roleModel(role)?.provider || 'codex', model: e.target.value })}>
-          <option value="">Provider default</option>
-          {modelOptions(roleModel(role)?.provider || 'codex', providers).map(model => <option key={model}>{model}</option>)}
-        </SelectField>
+        <ModelField label={`${ROLE_LABELS[role]} model`} provider={roleModel(role)?.provider || 'codex'} value={roleModel(role)?.model || ''}
+          placeholder="Provider default" options={modelOptions(roleModel(role)?.provider || 'codex', providers)}
+          onChange={model => setRoleModel(role, { provider: roleModel(role)?.provider || 'codex', model })} />
       </FormGrid>)}
       <TextField multiline label="Additional instructions" value={definition.notes} onChange={notes => updateDefinition({ notes })} />
     </details>

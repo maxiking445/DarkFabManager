@@ -1,0 +1,6 @@
+# Applied with --admin-policy to every non-implement Gemini run. It outranks --approval-mode yolo.
+[[rule]]
+toolName = ["write_file", "replace"]
+decision = "deny"
+priority = 999
+denyMessage = "This role is read-only and may not edit files."

@@ -4,6 +4,8 @@ const CODEX_MODELS = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-lu
 const CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'opus', 'sonnet', 'haiku'];
 const OLLAMA_FALLBACK = ['llama3.2', 'qwen2.5-coder', 'deepseek-coder-v2'];
 
+export const acceptsModelId = (provider: string) => provider === 'gemini' || provider === 'opencode';
+
 /** Model suggestions for a provider. The backend's live list wins; the constants only apply until it has loaded. */
 export function modelOptions(provider: string, providers: Providers): string[] {
   const installed = providers.ollama?.models;
