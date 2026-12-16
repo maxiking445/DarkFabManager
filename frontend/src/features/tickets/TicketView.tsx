@@ -5,6 +5,7 @@ import { Button, Dialog } from '../../components/ui/index.ts';
 import { TicketDialog } from './TicketDialog.tsx';
 import { TicketForm } from './TicketForm.tsx';
 import { TicketHeader } from './TicketHeader.tsx';
+import { QueuePosition } from './QueuePosition.tsx';
 import { ChecksPanel, DescriptionPanel, DiscussionPanel, InstructionsPanel, LinksPanel, WorkHistoryPanel } from './TicketPanels.tsx';
 import type { TicketSession } from './useTicketSession.ts';
 
@@ -45,6 +46,7 @@ export function TicketView({ id, loaded, session }: Props) {
             onApprove={() => act(() => api.approveTicket(detail.id), 'Ready Check started')}
             onResume={() => act(() => api.resumeTicket(detail.id), 'Resumed')}
             onPause={() => act(() => api.pauseTicket(detail.id), 'Paused')} />
+          <QueuePosition ticketId={detail.id} onFollow={followRun} />
           <div className="detail-grid">
             <div>
               <LinksPanel ticket={detail} projectId={ticketProject} projects={state.projects}
