@@ -308,10 +308,10 @@ export function specConflictMoveError(ticketId: number, status: string) {
 export function moveTicket(ticket: { id: number; status: string }, status: string, comment: string, synchronize: () => void) {
   transaction(() => {
     if (status === 'ready_check') {
-      db.prepare("UPDATE tickets SET status='ready_check',flag='',wait_reason='',approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(ticket.id);
+      db.prepare("UPDATE tickets SET status='ready_check',flag='',wait_reason='',retry_at='',retry_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(ticket.id);
     } else {
       const waitReason = status === 'todo' && ticket.status === 'done' ? 'Returned to Todo' : '';
-      db.prepare("UPDATE tickets SET status=?,flag='',wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status, waitReason, ticket.id);
+      db.prepare("UPDATE tickets SET status=?,flag='',wait_reason=?,retry_at='',retry_count=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status, waitReason, ticket.id);
     }
     if (comment) run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", ticket.id, 'User', comment);
     synchronize();
