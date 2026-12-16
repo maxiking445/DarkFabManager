@@ -11,8 +11,8 @@ const icons: Record<string, IconDefinition> = {
 };
 
 /** Status or flag label such as "checks failed". Underscores become spaces and dashes in the class. */
-export function Badge({ status }: { status: string }) {
+export function Badge({ status, label }: { status: string; label?: string }) {
   const cls = status.replaceAll('_', '-').replaceAll(' ', '-');
-  const label = status === 'needs_human' ? 'human clarification needed' : status.replaceAll('_', ' ');
-  return <span className={'badge ' + status.replaceAll('_', '-')}><Fa icon={icons[cls] ?? faCircleInfo} /> {label}</span>;
+  const text = label ?? (status === 'needs_human' ? 'human clarification needed' : status.replaceAll('_', ' '));
+  return <span className={'badge ' + status.replaceAll('_', '-')}><Fa icon={icons[cls] ?? faCircleInfo} /> {text}</span>;
 }
