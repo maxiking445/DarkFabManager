@@ -1,13 +1,24 @@
 import type { FastifyInstance } from 'fastify';
 import { row, rows } from '../db.ts';
-import { cancel, queue, triggerJob } from '../engine/index.ts';
-import { bad, params } from '../http.ts';
+import { cancel, publish, queue, triggerJob } from '../engine/index.ts';
+import { QUEUE_GROUPS, reorderQueue } from '../engine/queue-order.ts';
+import { bad, body, params } from '../http.ts';
 
 export async function runRoutes(app: FastifyInstance) {
   app.get('/api/runs/:id', async (req: any, reply) =>
     row('SELECT id,ticket_id,role,provider,model,status FROM runs WHERE id=?', params(req)) ?? bad(reply, 'Run unavailable', 404));
 
   app.get('/api/queue', async () => queue());
+
+  app.put('/api/queue/:status', async (req: any, reply) => {
+    const status = QUEUE_GROUPS.find(([name]) => name === req.params.status)?.[0];
+    const { ids, version } = body(req);
+    if (!status) return bad(reply, 'Unknown queue', 404);
+    if (!Array.isArray(ids) || !ids.every(Number.isInteger) || typeof version !== 'string') return bad(reply, 'ids and version are required');
+    if (!reorderQueue(status, ids, version)) return bad(reply, 'The queue changed in the meantime. Reorder the updated list.', 409);
+    publish('ticket', {});
+    return queue();
+  });
 
   app.get('/api/runs/:id/events', async (req: any) => rows('SELECT * FROM events WHERE run_id=? ORDER BY id', params(req)));
 

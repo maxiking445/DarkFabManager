@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 51,
+  "project_id": 1,
+  "title": "Reorder waiting jobs by drag and drop in Runs",
+  "description": "The Priority field is being removed from tickets (DF-33). The order in which waiting tickets are picked up by workers must still be controllable. Like ranking a Jira backlog, the user should be able to drag waiting tickets into the order they want. The Runs view has the tab \"Waiting for a worker\" (#/runs/queue) that lists these tickets.",
+  "acceptance": "1. Waiting tickets in each status group can be dragged to a new position in the Waiting for a worker tab. 2. The new order is persisted via the API (documented in contract/openapi.yaml) and survives reload and restart. 3. The scheduler selects waiting tickets in exactly this order. 4. Move up / Move down buttons work with keyboard and touch. 5. A failed save shows an error and restores the previous order. 6. Running tickets are not draggable. 7. Tickets that start waiting later are appended to the end of their group. 8. Backend and browser tests cover reordering and scheduler order.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "In the \"Waiting for a worker\" tab of the Runs view, the user can reorder waiting tickets by drag and drop. The order is saved immediately and is the order in which workers pick up tickets. Reordering works inside each status group (Ready Check, Todo, Test); the visible queue position numbers update. Provide a keyboard- and touch-friendly alternative to dragging (Move up / Move down buttons). New tickets that enter a queue are placed at the end (approval time, then ID). If saving fails, show an error and restore the previous order. Replace the old Priority-based ordering in worker selection with this explicit order.",
+  "unacceptable_behavior": "Reordering that is lost after refresh or restart. A displayed order that differs from the order the scheduler uses. Dragging a ticket into another status group (status changes stay on the board). Reordering tickets that are already running. Reintroducing a Priority field on tickets. Drag and drop as the only way to reorder.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

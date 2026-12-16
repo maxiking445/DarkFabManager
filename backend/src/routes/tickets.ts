@@ -118,6 +118,7 @@ export async function ticketRoutes(app: FastifyInstance) {
       run('DELETE FROM spec_proposals WHERE ticket_id=? OR affected_id=?', id, id);
       run('DELETE FROM ticket_next_agents WHERE ticket_id=?', id);
       run('DELETE FROM ticket_assignees WHERE ticket_id=?', id);
+      run('DELETE FROM queue_order WHERE ticket_id=?', id);
       run('DELETE FROM tickets WHERE id=?', id);
     });
     publish('ticket', { ticketId: id });
