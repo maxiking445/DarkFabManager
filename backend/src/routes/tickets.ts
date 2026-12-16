@@ -113,6 +113,8 @@ export async function ticketRoutes(app: FastifyInstance) {
       run('DELETE FROM runs WHERE ticket_id=?', id);
       run('DELETE FROM ticket_links WHERE ticket_low=? OR ticket_high=?', id, id);
       run('DELETE FROM assignment_activity WHERE ticket_id=?', id);
+      run('DELETE FROM spec_conflicts WHERE ticket_id=?', id);
+      run('DELETE FROM spec_amendments WHERE ticket_id=?', id);
       run('DELETE FROM ticket_next_agents WHERE ticket_id=?', id);
       run('DELETE FROM ticket_assignees WHERE ticket_id=?', id);
       run('DELETE FROM tickets WHERE id=?', id);
@@ -167,6 +169,12 @@ export async function ticketRoutes(app: FastifyInstance) {
     if (!ticket(id) || !b.body?.trim()) return bad(reply, 'Ticket and comment required');
     run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", id, 'User', b.body.trim());
     publish('ticket', { ticketId: id });
+    // A human reply to a specification conflict requeues clarification; the gate stays until a run passes.
+    const t = ticket(id)!;
+    if (t.status === 'ready_check' && t.flag === 'needs_human' && row('SELECT 1 FROM spec_conflicts WHERE ticket_id=?', id)) {
+      update(id, 'ready_check');
+      void tick();
+    }
     return reply.code(201).send({ ok: true });
   });
 

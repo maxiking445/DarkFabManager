@@ -13,45 +13,68 @@ export function relatedTicketContext(ticket: any) {
   }));
 }
 
-export const clarificationRules = `\n\nSPECIFICATION CONSISTENCY (clarification only): "Related tickets" lists every other ticket of the project in any status, including Done. Review this ticket against all relevant ones (functionality, components, requirements, existing links): descriptions, desired and unacceptable behavior and acceptance criteria, plus their "amendments" (the effective specification is the original plus amendments). Detect contradictions, incompatible behavior, regressions of implemented behavior and acceptance criteria this ticket would invalidate. Never assume the newer ticket wins and never modify unrelated criteria. Return: "related" = numbers of related tickets (non-blocking links, never dependencies); "specConflicts" = one entry per unresolved conflict, naming the affected tickets, the clash and the available options, whenever the intended behavior is unclear; "overrides" = intentional overrides (ticket_id, previous requirement, new_behavior, scope, reason, unchanged requirements). An override only counts once an explicit human comment on this ticket declares it (mention the affected DF number and the word override); without it, report it in specConflicts as a question instead. Do not repeat questions a human already answered in the comments.`;
+export const clarificationRules = `\n\nSPECIFICATION CONSISTENCY (clarification only): "Related tickets" lists every other ticket of the project in any status, including Done. Review this ticket against all relevant ones (functionality, components, requirements, existing links): descriptions, desired and unacceptable behavior and acceptance criteria, plus their "amendments" (the effective specification is the original plus amendments). Detect contradictions, incompatible behavior, regressions of implemented behavior and acceptance criteria this ticket would invalidate. Never assume the newer ticket wins and never modify unrelated criteria. Return: "related" = numbers of related tickets (non-blocking links, never dependencies); "specConflicts" = one entry per unresolved conflict, naming the affected tickets, the clash and the available options, whenever the intended behavior is unclear (use specConflicts, not conflicts, for clashing requirements); "overrides" = intentional overrides (ticket_id, previous requirement, new_behavior, scope, reason, unchanged requirements). An override only counts once a human comment on this ticket contains the line "Confirm override DF-<number>"; still list an unconfirmed one in overrides, and the manager asks the human. Do not repeat questions a human already answered in the comments.`;
 
-/** A human comment on the ticket that explicitly declares an override of the affected ticket. */
+/** The only wording that confirms an override; it must stand on its own line. */
+export const confirmationPhrase = (affected: number) => `Confirm override DF-${affected}`;
+
+/**
+ * True when a human comment on the ticket explicitly declares the override. Free text is never interpreted as approval:
+ * only the whole-line declaration counts, and a later human line rejecting the override withdraws it.
+ */
 export function overrideConfirmed(ticketId: number, affected: number) {
-  const humans = rows("SELECT body FROM comments WHERE ticket_id=? AND author_kind='human'", ticketId);
-  const mention = new RegExp(`(?:DF-|#)${affected}(?!\\d)`, 'i');
-  return humans.some(c => /overrid/i.test(c.body) && mention.test(c.body));
+  const reference = `(?:DF-|#)${affected}(?!\\d)`;
+  const declaration = new RegExp(`^(?:I )?confirm(?: the)? override(?: of)? ${reference}[.!]?$`, 'i');
+  const mention = new RegExp(reference, 'i');
+  let confirmed = false;
+  for (const { body } of rows("SELECT body FROM comments WHERE ticket_id=? AND author_kind='human' ORDER BY id", ticketId)) {
+    for (const line of String(body).split('\n').map(l => l.trim())) {
+      if (declaration.test(line)) confirmed = true;
+      else if (mention.test(line) && /overrid/i.test(line) && /\b(?:no|not|never|reject\w*|revoke\w*|withdraw\w*|cancel\w*)\b|n['’]t\b/i.test(line)) confirmed = false;
+    }
+  }
+  return confirmed;
 }
 
 const valid = (o: SpecOverride) => Number.isInteger(o?.ticket_id) && typeof o.previous === 'string' && typeof o.new_behavior === 'string';
 
+const list = (value: unknown): any[] => Array.isArray(value) ? value : value ? [value] : [];
+
 /**
  * Applies the specification results of a clarification run. Returns true when the ticket must stay in Ready Check
- * because of an unresolved conflict (human action required); false when it may proceed.
+ * because of an unresolved conflict (human action required); false when the normal outcome handling continues.
+ * A blocked run can raise a conflict, but never records overrides or lifts an existing gate.
  */
 export function applySpecification(ticket: any, out: AgentOutput, author: string, identity: any): boolean {
-  const exists = (id: number) => !!row('SELECT 1 FROM tickets WHERE id=? AND project_id=?', id, ticket.project_id);
-  const related = [...new Set((out.related ?? []).filter(id => Number.isInteger(id) && id !== ticket.id && exists(id)))];
-  const overrides = (out.overrides ?? []).filter(valid).filter(o => o.ticket_id !== ticket.id && exists(o.ticket_id));
+  const exists = (id: number) => Number.isInteger(id) && id !== ticket.id && !!row('SELECT 1 FROM tickets WHERE id=? AND project_id=?', id, ticket.project_id);
+  const reported = list(out.overrides);
+  const overrides: SpecOverride[] = reported.filter(o => valid(o) && exists(o.ticket_id));
+  const related: number[] = [...new Set([...list(out.related), ...overrides.map(o => o.ticket_id)].filter(exists))];
   const unconfirmed = overrides.filter(o => !overrideConfirmed(ticket.id, o.ticket_id));
-  const confirmed = overrides.filter(o => !unconfirmed.includes(o));
-  const questions = [...(out.specConflicts ?? [])];
-  for (const o of unconfirmed) questions.push(`DF-${o.ticket_id}: this ticket would override "${o.previous}" with "${o.new_behavior}" (scope: ${o.scope}; reason: ${o.reason}). Options: (A) confirm the override with a comment mentioning DF-${o.ticket_id} and "override", (B) change this ticket to keep the existing requirement.`);
+  const confirmed = out.outcome === 'blocked' ? [] : overrides.filter(o => !unconfirmed.includes(o));
+  // In clarification, "conflicts" are clashing requirements too, so they gate the ticket the same way.
+  const questions: string[] = [...list(out.specConflicts), ...list(out.conflicts)].map(String);
+  for (const o of unconfirmed) questions.push(`DF-${o.ticket_id}: this ticket would override "${o.previous}" with "${o.new_behavior}" (scope: ${o.scope}; reason: ${o.reason}). Options: (A) confirm it with a comment containing the line "${confirmationPhrase(o.ticket_id)}", (B) change this ticket to keep the existing requirement.`);
+  for (const o of reported.filter(o => !overrides.includes(o))) questions.push(`The reported override could not be matched to a ticket and requirement: ${JSON.stringify(o)}. Which ticket and requirement should change, or should the existing ones be kept?`);
+  const names = (ids: number[]) => ids.length ? [...new Set(ids)].map(id => `DF-${id}`).join(', ') : 'none';
   transaction(() => {
-    for (const other of [...related, ...overrides.map(o => o.ticket_id)])
+    for (const other of related)
       run('INSERT OR IGNORE INTO ticket_links(ticket_low,ticket_high) VALUES (?,?)', Math.min(ticket.id, other), Math.max(ticket.id, other));
     for (const o of confirmed) {
+      const detail = `Previous: ${o.previous}\nNew: ${o.new_behavior}\nScope: ${o.scope ?? ''}\nReason: ${o.reason ?? ''}\nUnchanged: ${o.unchanged ?? ''}`;
       const added = run('INSERT OR IGNORE INTO spec_amendments(ticket_id,source_ticket_id,previous,new_behavior,scope,reason,unchanged) VALUES (?,?,?,?,?,?,?)',
         o.ticket_id, ticket.id, o.previous, o.new_behavior, o.scope ?? '', o.reason ?? '', o.unchanged ?? '');
       if (!added.changes) continue;
-      comment(o.ticket_id, 'Manager', `Specification amendment from DF-${ticket.id} (append-only; the original requirements and the ticket status are unchanged).\nPrevious: ${o.previous}\nNew: ${o.new_behavior}\nScope: ${o.scope}\nReason: ${o.reason}\nUnchanged: ${o.unchanged}`);
-      comment(ticket.id, author, `Override of DF-${o.ticket_id} documented.\nPrevious: ${o.previous}\nNew: ${o.new_behavior}\nScope: ${o.scope}\nReason: ${o.reason}\nUnchanged: ${o.unchanged}`, identity);
+      comment(o.ticket_id, 'Manager', `Specification amendment from DF-${ticket.id} (append-only; the original requirements and the ticket status are unchanged).\n${detail}`);
+      comment(ticket.id, author, `Override of DF-${o.ticket_id} documented.\n${detail}`, identity);
     }
+    const report = `related tickets: ${names(related)}; confirmed overrides: ${names(confirmed.map(o => o.ticket_id))}`;
     if (questions.length) {
       run('INSERT OR REPLACE INTO spec_conflicts(ticket_id,detail) VALUES (?,?)', ticket.id, questions.join('\n'));
-      comment(ticket.id, author, [`Specification conflict: ${out.summary}`, ...questions.map(q => `- ${q}`)].join('\n'), identity);
-    } else {
+      comment(ticket.id, author, [`Specification conflict: ${out.summary}`, ...questions.map(q => `- ${q}`), `Review: ${report}.`, 'Answer in a comment to run Ready Check again.'].join('\n'), identity);
+    } else if (out.outcome === 'pass' && !list(out.questions).length) {
       run('DELETE FROM spec_conflicts WHERE ticket_id=?', ticket.id);
-      if (related.length || out.outcome === 'pass') comment(ticket.id, author, `Specification review: related tickets ${related.length ? related.map(id => `DF-${id}`).join(', ') : 'none'}; conflicts: none; confirmed overrides: ${confirmed.length ? confirmed.map(o => `DF-${o.ticket_id}`).join(', ') : 'none'}.`, identity);
+      comment(ticket.id, author, `Specification review: ${report}; conflicts: none.`, identity);
     }
   });
   return questions.length > 0;

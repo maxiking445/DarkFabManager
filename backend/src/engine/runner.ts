@@ -109,7 +109,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   const roleName=row('SELECT name FROM role_catalog WHERE key=?',role)?.name||labels[role]||role;
   const author=agent?.name ? `${agent.name} (${roleName})` : `${labels[role] ?? role} agent`;
   const identity={agentId:agent?.id??null,roleKey:role,agentName:agent?.name||'',roleName};
-  if(role==='clarify'&&out.outcome!=='blocked') {
+  if(role==='clarify') {
     if(applySpecification(ticket,out,author,identity)) { update(ticket.id,'ready_check','needs_human','Specification conflict: answer the question to continue'); return; }
   }
   if(out.conflicts.length) { comment(ticket.id,author,`Conflict: ${out.conflicts.join('\n')}`,identity); update(ticket.id,'draft','conflict','Decision required'); return; }
