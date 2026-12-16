@@ -2,10 +2,12 @@ import { app } from './app.ts';
 import { ensureInternalMcp } from './mcp-setup.ts';
 import { recover, tick } from './engine/index.ts';
 import { initializeAssignees } from './engine/assignees.ts';
+import { monitorProviders } from './engine/health.ts';
 
 if (process.env.NODE_ENV !== 'test') {
   recover();
   initializeAssignees();
+  monitorProviders();
   setInterval(() => void tick(), 5000);
   void tick();
   void ensureInternalMcp();

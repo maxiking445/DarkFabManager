@@ -1,39 +1,33 @@
 import { row, rows, parse, defaults, setting } from '../db.ts';
 import type { Role } from '../agents.ts';
+import { selectAgent, unavailableReason } from './selection.ts';
 
 export function project(ticket:any) { return row('SELECT * FROM projects WHERE id=?',ticket.project_id)!; }
-export function assignedAgent(ticket:any,role:Role) {
-  const next=row(`SELECT a.* FROM ticket_next_agents n JOIN agent_profiles a ON a.id=n.agent_id
-    WHERE n.ticket_id=? AND n.role=? AND a.enabled=1
-      AND a.provider!='' AND a.model!=''
-      AND (a.role=n.role OR EXISTS (SELECT 1 FROM json_each(a.roles) WHERE value=n.role))`,ticket.id,role);
-  if(next) return next;
-  const id=parse<Record<string,number>>(ticket.agent_assignments||'{}',{})[role];
-  if(id) return row('SELECT * FROM agent_profiles WHERE id=? AND enabled=1',id);
-  if(role==='review') {
-    const reviewers=parse<number[]>(ticket.review_agents||'[]',[]);
-    const passed=Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass'",ticket.id)?.n||0);
-    const reviewerId=reviewers[passed];
-    if(reviewerId) return row('SELECT * FROM agent_profiles WHERE id=? AND enabled=1',reviewerId);
-  }
-  return rows("SELECT * FROM agent_profiles WHERE enabled=1 AND provider!='' AND model!='' ORDER BY id")
-    .find(agent=>parse<string[]>(agent.roles||'[]',agent.role?[agent.role]:[]).includes(role));
+export function assignedAgent(ticket:any,role:Role) { return selectAgent(ticket,role).agent; }
+export function missingCapabilities(ticket:any,role:Role) { return selectAgent(ticket,role).missing; }
+/** Model configured on the ticket, project or settings; used when no agent profile covers the role. */
+function configuredModel(ticket:any,role:Role): {provider:string;model:string}|undefined {
+  const roleModels=parse<Record<string,{provider:string;model:string}>>(ticket.role_models,{}); const projectModels=parse<any>(project(ticket).definition,{}).roleModels||{}; const global=parse<{provider:string;model:string}|undefined>(setting(`role:${role}`),undefined);
+  return [roleModels[role],projectModels[role],global].find(entry=>entry?.provider);
 }
-export function missingCapabilities(ticket:any,role:Role) {
-  const required=parse<Record<string,string[]>>(ticket.required_capabilities||'{}',{})[role]||[];
-  if(!required.length)return [];
-  const agent=assignedAgent(ticket,role);
-  const offered=new Set(String(agent?.capabilities||'').split(/[,\n]/).map(value=>value.trim().toLowerCase()).filter(Boolean));
-  return required.filter(value=>!offered.has(value.trim().toLowerCase()));
+export function roleSettings(ticket:any,role:Role,agent=assignedAgent(ticket,role)): {provider:string;model:string} {
+  if(agent)return {provider:agent.provider,model:agent.model};
+  return configuredModel(ticket,role)??{provider:'codex',model:''};
 }
-export function roleSettings(ticket:any,role:Role) { const agent=assignedAgent(ticket,role); if(agent)return {provider:agent.provider,model:agent.model}; const roleModels=parse<Record<string,{provider:string;model:string}>>(ticket.role_models,{}); const projectModels=parse<any>(project(ticket).definition,{}).roleModels||{}; const fallback=parse<{provider:string;model:string}>(setting(`role:${role}`),{provider:'codex',model:''}); return roleModels[role]?.provider?roleModels[role]:projectModels[role]?.provider?projectModels[role]:fallback; }
-export function effective(ticket:any,role:Role) {
+/** Who takes the next run of a role, on which provider, or why the ticket has to wait. */
+export function assignment(ticket:any,role:Role) {
+  const selection=selectAgent(ticket,role);
+  const settings=roleSettings(ticket,role,selection.agent);
+  // Without any agent profile for the role, an explicitly configured model still works.
+  const reason=selection.noProfile&&!selection.missing.length&&configuredModel(ticket,role)?unavailableReason(settings.provider,settings.model):selection.reason;
+  return {...selection,...settings,reason};
+}
+export function effective(ticket:any,role:Role,agent=assignedAgent(ticket,role)) {
   const p=project(ticket), definition=parse<any>(p.definition,{});
   const global=row('SELECT instructions FROM role_profiles WHERE role=? AND project_id=0',role)?.instructions||defaults[role];
   const local=row('SELECT instructions FROM role_profiles WHERE role=? AND project_id=?',role,p.id)?.instructions||'';
   const dependencies=rows('SELECT d.depends_on,t.title,t.status FROM dependencies d JOIN tickets t ON t.id=d.depends_on WHERE d.ticket_id=?',ticket.id);
   const comments=rows('SELECT author,body FROM comments WHERE ticket_id=? ORDER BY id DESC LIMIT 20',ticket.id).reverse();
-  const agent=assignedAgent(ticket,role);
   return {project:{name:p.name,definition,repo_path:p.repo_path,github_repo:p.github_repo,target_branch:p.target_branch},role,agent:agent?{id:agent.id,name:agent.name,avatar:agent.avatar,capabilities:agent.capabilities,instructions:agent.instructions,thinkingLevel:agent.thinking_level,permissions:parse(agent.permissions,{})}:null,global,local,ticket:{id:ticket.id,type:ticket.ticket_type,title:ticket.title,description:ticket.description,desired_behavior:ticket.desired_behavior,unacceptable_behavior:ticket.unacceptable_behavior,required_capabilities:parse(ticket.required_capabilities,{}),acceptance:ticket.acceptance,instructions:ticket.instructions,test_instructions:ticket.test_instructions,check_config:parse(ticket.check_config,{}),revision:ticket.revision},dependencies,comments};
 }
 export function preview(ticketId:number,role:Role) { const ticket=row('SELECT * FROM tickets WHERE id=?',ticketId); if(!ticket) throw Error('Ticket not found'); return effective(ticket,role); }

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 76,
+  "project_id": 1,
+  "title": "Select eligible agents by availability and current load",
+  "description": "Automatic assignment currently picks the first enabled profile by ID for each role. Allstar supports clarify, implement, test, review and UX, but is normally chosen only for implement because earlier Codex profiles win the other roles.",
+  "acceptance": "Two eligible agents for a role receive work according to availability and current load rather than profile ID alone. When the Codex agent is unavailable and Allstar is eligible and free, the run starts with Allstar/Claude. Explicit assignments and existing worker limits remain effective, with a clear waiting reason when no eligible agent is available.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "For each worker role, select among enabled agents with that role, the required capabilities and a configured model/provider. Consider live provider/model availability, authentication, quota cooldowns, provider limits and each agent's current workload. Choose a free eligible agent with the lowest current load, using a stable fairness tie-breaker so equally available agents share work over time. If the usual Codex agent is unavailable or at capacity, dispatch to an eligible Claude agent such as Allstar instead of waiting. Respect explicit ticket or next-run agent assignments; if their chosen agent is unavailable, show why the ticket waits rather than silently overriding the user's choice.",
+  "unacceptable_behavior": "Always choosing the lowest profile ID, waiting for Codex while an eligible Claude agent is free, assigning an agent without the required role/capability, exceeding worker/provider limits, or silently replacing an explicit assignment.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
