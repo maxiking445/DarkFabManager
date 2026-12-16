@@ -6,6 +6,7 @@ import { event, publish, setting } from './events.ts';
 import { controllers } from './run-control.ts';
 import { syncAssignee } from './assignees.ts';
 import { redact, describeError, failureReport } from '../redact.ts';
+import { nextRun } from './cron-jobs.ts';
 
 async function performGlobalJob(job:any,id:number) {
   const agent=job.agent_id?row('SELECT * FROM agent_profiles WHERE id=?',job.agent_id):undefined;
@@ -26,18 +27,20 @@ async function performGlobalJob(job:any,id:number) {
     publish('runner',{jobId:job.id,error:message});
   } finally { controllers.delete(id); }
 }
-// Only automatic dispatch supplies a date and advances last_date.
+// Only automatic dispatch supplies the due occurrence: a local date for daily jobs, which advances
+// last_date, or the next_run instant for cron jobs, which advances next_run.
 export function triggerJob(jobId:number, date?:string) {
   const reservation=transaction(()=>{
     const job=row('SELECT * FROM scheduled_jobs WHERE id=?',jobId);
     if(!job)return {error:'Schedule not found',status:404};
     if(setting('paused')==='true')return {error:'Scheduler is paused',status:409};
-    if(date&&(!job.enabled||job.last_date===date))return {error:'Schedule is not due',status:409};
+    if(date&&(!job.enabled||(job.cron?job.next_run!==date:job.last_date===date)))return {error:'Schedule is not due',status:409};
     if(!date&&row(`SELECT 1 FROM runs WHERE job_id=? AND
       (status IN ('queued','running') OR requested_at >= datetime('now','-2 seconds'))`,jobId))
       return {error:'Job is already queued, running or just requested',status:409};
 
     let id:number;
+    const label=date&&job.cron?new Intl.DateTimeFormat('sv-SE',{timeZone:job.timezone||'UTC',dateStyle:'short',timeStyle:'short'}).format(new Date(date)):date||'manual';
     if(job.scope==='global'){
       const agent=job.agent_id?row('SELECT * FROM agent_profiles WHERE id=?',job.agent_id):undefined;
       const provider=agent?.provider||'codex';
@@ -50,13 +53,14 @@ export function triggerJob(jobId:number, date?:string) {
         VALUES (0,'implement',?,?,'running',?,CURRENT_TIMESTAMP)`,provider,agent?.model||'',json(job)).lastInsertRowid);
     }else{
       if(!row('SELECT 1 FROM projects WHERE id=?',job.project_id))return {error:'Project not found',status:409};
-      const ticketId=Number(run("INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,agent_assignments,status,approved_revision,approved_at) VALUES (?,?,?,?,?,?,?,?,?,1,CURRENT_TIMESTAMP)",job.project_id,`${job.title} (${date||'manual'})`,job.instructions,job.instructions,'Unintended changes to unrelated behavior or dependencies.',job.instructions,job.instructions,json(job.agent_id?{implement:job.agent_id}:{}),'ready_check').lastInsertRowid);
+      const ticketId=Number(run("INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,agent_assignments,status,approved_revision,approved_at) VALUES (?,?,?,?,?,?,?,?,?,1,CURRENT_TIMESTAMP)",job.project_id,`${job.title} (${label})`,job.instructions,job.instructions,'Unintended changes to unrelated behavior or dependencies.',job.instructions,job.instructions,json(job.agent_id?{implement:job.agent_id}:{}),'ready_check').lastInsertRowid);
       syncAssignee(ticketId);
       id=Number(run(`INSERT INTO runs(ticket_id,role,provider,status,snapshot)
         VALUES (?,'clarify','','queued',?)`,ticketId,json(job)).lastInsertRowid);
     }
     run('UPDATE runs SET job_id=?,job_title=?,trigger_source=?,requested_at=CURRENT_TIMESTAMP WHERE id=?',job.id,job.title,date?'scheduled':'manual',id);
-    if(date)run('UPDATE scheduled_jobs SET last_date=? WHERE id=?',date,job.id);
+    if(date&&job.cron)run('UPDATE scheduled_jobs SET next_run=? WHERE id=?',nextRun(job,new Date(Math.max(Date.now(),Date.parse(date)))),job.id);
+    else if(date)run('UPDATE scheduled_jobs SET last_date=? WHERE id=?',date,job.id);
     return {job,id};
   });
   if(!reservation.job)return reservation;

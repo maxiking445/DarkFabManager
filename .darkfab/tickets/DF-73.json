@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 73,
+  "project_id": 1,
+  "title": "Schedule jobs with cron expressions and readable timing",
+  "description": "The scheduler currently accepts only one fixed local time per day. Extend DF-53's scheduled-job overview with recurring cron schedules.",
+  "acceptance": "A job can run every three minutes or every Monday at 12:00 in its selected timezone. The UI shows a readable description and next run; invalid expressions show an error. Existing fixed-time jobs still run, and one scheduled occurrence starts at most once.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Let users choose between the existing daily time and a five-field cron expression in the job editor. Evaluate cron in the job's configured timezone; for example */3 * * * * means every three minutes and 0 12 * * 1 means every Monday at 12:00 noon. Translate the schedule into a clear human-readable phrase and show the next execution time in the editor and scheduler table. Keep existing daily jobs working unchanged and prevent duplicate runs for the same scheduled occurrence.",
+  "unacceptable_behavior": "Only one execution per day for cron jobs, ambiguous UTC/local times, accepting invalid cron silently, or duplicating a run after restart.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

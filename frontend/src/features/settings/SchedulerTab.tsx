@@ -4,7 +4,7 @@ import { Badge, Button, Panel, PanelHead } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { emptyJob } from '../../lib/drafts.ts';
 import { RunJobButton } from './RunJobButton.tsx';
-import { formatStarted, nextOccurrence, runOutcome } from '../../lib/schedule.ts';
+import { formatStarted, nextOccurrence, runOutcome, describeSchedule, zoneOffset } from '../../lib/schedule.ts';
 
 type Props = { onEdit: (job: JobDraft) => void };
 
@@ -21,14 +21,17 @@ export function SchedulerTab({ onEdit }: Props) {
       action={<Button variant="primary" onClick={() => onEdit(emptyJob())}>+ New job</Button>} />
     <div className="table-scroll" role="region" aria-label="Scheduled jobs" tabIndex={0}>
       <table className="job-table">
-        <thead><tr>{['Title', 'Scope', 'Next scheduled', 'Last run', 'Actions'].map(heading => <th key={heading} scope="col">{heading}</th>)}</tr></thead>
+        <thead><tr>{['Title', 'Scope', 'Schedule', 'Next scheduled', 'Last run', 'Actions'].map(heading => <th key={heading} scope="col">{heading}</th>)}</tr></thead>
         <tbody>{state.jobs.map(job => {
           const last = job.last_run;
           const outcome = last && runOutcome(last);
           return <tr key={job.id}>
             <th scope="row">{job.title}</th>
             <td>{job.scope === 'global' ? 'Global' : state.projects.find(project => project.id === job.project_id)?.name ?? 'Unknown project'}</td>
-            <td>{job.enabled ? <span title={job.timezone}>{nextOccurrence(job)}</span> : 'Disabled'}</td>
+            <td>{describeSchedule(job)}{job.cron && <><br /><code>{job.cron}</code></>}</td>
+            <td>{job.enabled
+              ? <><span>{nextOccurrence(job)}</span><br /><small>{job.timezone || 'UTC'}, {zoneOffset(job)}</small></>
+              : 'Disabled'}</td>
             <td>
               {last && outcome
                 ? <><span title={job.timezone}>{formatStarted(last.started_at, job.timezone)}</span> <Badge status={outcome.key} label={outcome.label} /></>
