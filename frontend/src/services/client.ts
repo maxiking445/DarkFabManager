@@ -1,3 +1,4 @@
+import type { RoleIconName } from '@darkfab/contract/role-icons';
 import createClient from 'openapi-fetch';
 import type { components, paths } from '@darkfab/contract/schema';
 
@@ -49,6 +50,7 @@ export const api = {
   moveTickets: (projectId: number, ids: number[], status: string, comment: string) =>
     unwrap(client.POST('/api/projects/{id}/tickets/move', { params: { path: { id: projectId } }, body: { ids, status, comment } })),
   approveTicket: (id: number) => unwrap(client.POST('/api/tickets/{id}/approve', { params: { path: { id } } })),
+  moveTicketToTop: (id: number) => unwrap(client.POST('/api/tickets/{id}/move-to-top', { params: { path: { id } } })),
   resumeTicket: (id: number) => unwrap(client.POST('/api/tickets/{id}/resume', { params: { path: { id } } })),
   pauseTicket: (id: number) => unwrap(client.POST('/api/tickets/{id}/pause', { params: { path: { id } } })),
   addComment: (id: number, body: string) => unwrap(client.POST('/api/tickets/{id}/comments', { params: { path: { id } }, body: { body } })),
@@ -71,6 +73,8 @@ export const api = {
   updateJob: (id: number, body: Body<'JobInput'>) => unwrap(client.PUT('/api/jobs/{id}', { params: { path: { id } }, body })),
   resumeModel: (provider: string, model: string) => unwrap(client.POST('/api/providers/{provider}/resume', { params: { path: { provider } }, body: { model } })),
   queue: () => unwrap(client.GET('/api/queue')),
+  reorderQueue: (status: 'ready_check' | 'todo' | 'test', body: Body<'QueueOrderInput'>) =>
+    unwrap(client.PUT('/api/queue/{status}', { params: { path: { status } }, body })),
   setJobEnabled: (id: number, enabled: boolean) => unwrap(client.PATCH('/api/jobs/{id}/enabled', { params: { path: { id } }, body: { enabled } })),
   runJob: (id: number) => unwrap(client.POST('/api/jobs/{id}/run', { params: { path: { id } } })),
 
@@ -79,7 +83,9 @@ export const api = {
   updateAgent: (id: number, body: Body<'AgentInput'>) => unwrap(client.PUT('/api/agents/{id}', { params: { path: { id } }, body })),
   deleteAgent: (id: number) => unwrap(client.DELETE('/api/agents/{id}', { params: { path: { id } } })),
   deleteRole: (role: string) => unwrap(client.DELETE('/api/roles/catalog/{role}', { params: { path: { role } } })),
-  createRole: (body: { key: string; name: string; icon?: string; instructions?: string }) => unwrap(client.POST('/api/roles/catalog', { body })),
+  createRole: (body: { key: string; name: string; icon?: RoleIconName; instructions?: string }) => unwrap(client.POST('/api/roles/catalog', { body })),
+  updateRole: (role: string, body: { icon?: RoleIconName; instructions?: string; project_id?: number }) =>
+    unwrap(client.PUT('/api/roles/catalog/{role}', { params: { path: { role } }, body })),
   saveRolePrompt: (role: string, project: number, instructions: string) =>
     unwrap(client.PUT('/api/roles/{role}/{project}', { params: { path: { role, project } }, body: { instructions } })),
   resetRolePrompt: (role: string, project: number) =>

@@ -601,6 +601,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/{id}/move-to-top": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a waiting ticket ahead of all other waiting tickets in its status group and project */
+        post: operations["moveTicketToTop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets/{id}/resume": {
         parameters: {
             query?: never;
@@ -743,6 +762,25 @@ export interface paths {
         /** Tickets that wait for a free worker, in dispatch order */
         get: operations["getQueue"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/queue/{status}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                status: "ready_check" | "todo" | "test";
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Save the order in which the waiting tickets of one status are picked up */
+        put: operations["reorderQueue"];
         post?: never;
         delete?: never;
         options?: never;
@@ -972,6 +1010,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description Canonical Font Awesome Free Solid icon name without prefix.
+         * @enum {string}
+         */
+        RoleIcon: "code" | "vial" | "magnifying-glass" | "palette" | "shield" | "bug" | "gears" | "book" | "pen" | "rocket" | "list-check" | "comments" | "lightbulb" | "wrench" | "chart-line" | "lock" | "flask" | "sitemap" | "clipboard-check" | "user-tie";
         UserProfile: {
             name: string;
             /** @description Raster image data URL or an empty string */
@@ -1140,6 +1183,8 @@ export interface components {
         };
         /** @description Ticket as returned by `GET /api/tickets/{id}`. */
         TicketDetail: components["schemas"]["TicketBase"] & {
+            /** @description True while the ticket waits for a worker and may be moved to the top of its queue */
+            can_move_to_top: boolean;
             check_config: components["schemas"]["CheckConfig"];
             dependencies: number[];
             links: components["schemas"]["TicketLink"][];
@@ -1380,6 +1425,14 @@ export interface components {
             reason: string;
             /** @description ISO time until the assigned agent is paused by a provider limit */
             paused_until: string | null;
+            /** @description Version of the order of its status group; send it back when reordering */
+            version: string;
+        };
+        QueueOrderInput: {
+            /** @description Every waiting ticket ID of the status, in the new order */
+            ids: number[];
+            /** @description The version of that group from the last read */
+            version: string;
         };
         ScheduledJob: {
             id: number;
@@ -1392,10 +1445,27 @@ export interface components {
             /** @description HH:mm in the job's timezone */
             utc_time: string;
             timezone: string;
+            /** @description Five-field cron expression in the job's timezone. Empty for daily jobs; otherwise utc_time is unused. */
+            cron?: string;
+            /** @description Cron jobs: next occurrence that has not started, ISO 8601 UTC. Empty for daily jobs. */
+            next_run?: string;
             /** @enum {integer} */
             enabled: 0 | 1;
             last_date?: string;
+            /** @description Run of this job with the latest actual start, ties broken by id. Null if it never ran. Only in GET /state. */
+            last_run?: components["schemas"]["JobLastRun"] | null;
+            /** @description A requested run has not started yet. Only in GET /state. */
+            queued?: boolean;
         };
+        JobLastRun: {
+            id: number;
+            status: string;
+            /** @description result.outcome of the run */
+            outcome?: string | null;
+            /** @description UTC, YYYY-MM-DD HH:MM:SS */
+            started_at: string;
+        };
+        /** @description Needs either utc_time (daily) or a non-empty cron expression. */
         JobInput: {
             project_id?: number | null;
             agent_id?: number | null;
@@ -1403,7 +1473,9 @@ export interface components {
             scope?: "project" | "global";
             title: string;
             instructions: string;
-            utc_time: string;
+            utc_time?: string;
+            /** @description Five-field cron expression; replaces utc_time when not empty */
+            cron?: string;
             timezone?: string;
             enabled?: boolean | number;
         };
@@ -1595,7 +1667,7 @@ export interface operations {
     getState: {
         parameters: {
             query?: {
-                /** @description Run id that is always included in `runs`, even when it is older than the latest 100. */
+                /** @description Run id that is always included in `runs`, even when it is older than the latest 100. Running runs are always included. */
                 run?: number;
             };
             header?: never;
@@ -2382,6 +2454,33 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    moveTicketToTop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description moved is false when the ticket was already first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        moved: boolean;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     resumeTicket: {
         parameters: {
             query?: never;
@@ -2537,6 +2636,35 @@ export interface operations {
             };
         };
     };
+    reorderQueue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                status: "ready_check" | "todo" | "test";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueOrderInput"];
+            };
+        };
+        responses: {
+            /** @description The updated queue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueEntry"][];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     createJob: {
         parameters: {
             query?: never;
@@ -2688,7 +2816,7 @@ export interface operations {
                 "application/json": {
                     key: string;
                     name: string;
-                    icon?: string;
+                    icon?: components["schemas"]["RoleIcon"];
                     instructions?: string;
                 };
             };
@@ -2722,7 +2850,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name?: string;
-                    icon?: string;
+                    icon?: components["schemas"]["RoleIcon"];
                     instructions?: string;
                     project_id?: number;
                 };
