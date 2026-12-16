@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 41,
+  "project_id": 1,
+  "title": "Not Every Ticekts depens on them before remove that",
+  "description": "Not Every Ticekts depens on them before remove that",
+  "acceptance": "..",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Not Every Ticekts depens on them before remove that",
+  "unacceptable_behavior": "..",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
