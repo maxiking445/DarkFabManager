@@ -8,8 +8,9 @@ import { executeAgent, redactOutput, type Role, type AgentOutput } from '../agen
 import { project, prompt } from './context.ts';
 import { comment, event, publish, setting, update } from './events.ts';
 import { finishAgentAssignment } from './assignees.ts';
-import { git, workspace } from './git.ts';
-import { createPr, merge, routeConflict } from './pull-requests.ts';
+import { git, keepUnfinishedWork, merging, pushBranch, setAsideLeftovers, workspace } from './git.ts';
+import { failTicket } from './retry.ts';
+import { createPr, merge, routeConflict, routeFailedChecks } from './pull-requests.ts';
 import { clearCooldown, requeueAfterQuota } from './cooldown.ts';
 import { controllers } from './run-control.ts';
 import { tick } from './scheduler.ts';
@@ -26,15 +27,16 @@ async function unresolvedConflicts(cwd:string) {
 /** Brings the target branch into the ticket branch before the implementer starts. Conflicts stay in the worktree for the agent to resolve. */
 export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
   await git(['fetch','origin',p.target_branch],cwd);
-  const pending=(await command('git',['rev-parse','-q','--verify','MERGE_HEAD'],cwd)).code===0;
-  if(!pending) {
+  let failure='';
+  if(!await merging(cwd)) {
     const base=await git(['rev-parse','FETCH_HEAD'],cwd);
     if(base===await git(['merge-base','HEAD','FETCH_HEAD'],cwd)) return '';
     const merged=await command('git',['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local','merge','--no-edit','FETCH_HEAD'],cwd);
     if(merged.code===0) return '';
+    failure=merged.stderr||merged.stdout;
   }
   const files=await conflictedFiles(cwd);
-  if(!files.length) return '';
+  if(!files.length) { if(failure) throw Error(`git merge: ${failure}`); return ''; }
   comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}`);
   return `\n\nMERGE CONFLICT TASK: The latest ${p.target_branch} was merged into this branch and left conflicts in: ${files.join(', ')}. First resolve every conflict so that both the ticket's changes and the changes already on ${p.target_branch} keep working, and remove all conflict markers (<<<<<<<, =======, >>>>>>>). Then run the build and tests. Do not run git commit or git push; the manager commits.`;
 }
@@ -44,14 +46,11 @@ export async function perform(id:number) {
   let cwd=resolve(p.repo_path);
   const request=`${role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`;
   try {
-    if(p.github_repo)await refreshManagedBase(p.github_repo,p.target_branch,p.repo_path);
+    // Local copies of open tickets stay authoritative; merged tickets follow the repository.
+    const keepLocal=(file:string)=>{const match=/^\.darkfab\/tickets\/DF-(\d+)\.json$/.exec(file);return match?row('SELECT status FROM tickets WHERE id=?',Number(match[1]))?.status!=='done':file==='.darkfab/project.json';};
+    if(p.github_repo)await refreshManagedBase(p.github_repo,p.target_branch,p.repo_path,keepLocal);
     if(role!=='clarify') cwd=await workspace(ticket,p);
-    if(role==='implement') {
-      const source=join(p.repo_path,'.darkfab','tickets',`DF-${ticket.id}.json`),target=join(cwd,'.darkfab','tickets',`DF-${ticket.id}.json`);
-      mkdirSync(resolve(target,'..'),{recursive:true}); copyFileSync(source,target);
-      const definition=join(p.repo_path,'.darkfab','project.json');
-      if(existsSync(definition))copyFileSync(definition,join(cwd,'.darkfab','project.json'));
-    }
+    if(role==='test'||role==='review') await setAsideLeftovers(ticket.id,cwd);
     if(role==='test'||role==='review') {
       await git(['fetch','origin',p.target_branch],cwd);
       const currentBase=await git(['rev-parse','FETCH_HEAD'],cwd);
@@ -61,17 +60,26 @@ export async function perform(id:number) {
         catch(error) {
           const files=await conflictedFiles(cwd);
           await command('git',['merge','--abort'],cwd);
-          const message=`Target branch merge conflict in ${files.join(', ')||'unknown files'}. The implementation agent resolves it next.`;
+          if(!files.length) throw error;
+          const message=`Target branch merge conflict in ${files.join(', ')}. The implementation agent resolves it next.`;
           run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:message,files,request}),id);
           event(id,'error',failureReport(request,{summary:message}));
           routeConflict(ticket.id,message);
           return;
         }
-        await git(['push','origin',ticket.branch],cwd);
+        await pushBranch(cwd,ticket.branch||`darkfab/ticket-${ticket.id}`);
       }
     }
     let extraPrompt='';
-    if(role==='implement') extraPrompt=await syncTargetBranch(ticket,p,cwd);
+    if(role==='implement') {
+      await keepUnfinishedWork(ticket.id,cwd);
+      extraPrompt=await syncTargetBranch(ticket,p,cwd);
+      // Copied after the merge, so the fresh ticket file can never block it.
+      const source=join(p.repo_path,'.darkfab','tickets',`DF-${ticket.id}.json`),target=join(cwd,'.darkfab','tickets',`DF-${ticket.id}.json`);
+      mkdirSync(resolve(target,'..'),{recursive:true}); copyFileSync(source,target);
+      const definition=join(p.repo_path,'.darkfab','project.json');
+      if(existsSync(definition))copyFileSync(definition,join(cwd,'.darkfab','project.json'));
+    }
     run('UPDATE runs SET worktree=? WHERE id=?',cwd,id);
     event(id,'start',`${role} via ${record.provider}${record.model?` (${record.model})`:''}`);
     const snapshot=parse<any>(record.snapshot,{});
@@ -94,7 +102,7 @@ export async function perform(id:number) {
     output=redactOutput(output);
     event(id,'result',output.summary);
     if(output.outcome!=='pass') event(id,'error',failureReport(request,output));
-    if(output.errorType!=='quota'&&classify(output.summary)!=='quota') { run("UPDATE tickets SET retry_count=0,retry_at='' WHERE id=?",ticket.id); clearCooldown(record.provider,record.model); }
+    if(output.errorType!=='quota'&&classify(output.summary)!=='quota') clearCooldown(record.provider,record.model);
     await applyResult(ticket,p,role,output,id,cwd);
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output.outcome==='pass'?output:{...output,request}),id);
   } catch(e) {
@@ -102,9 +110,11 @@ export async function perform(id:number) {
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',category==='cancelled'?'cancelled':'blocked',json({error:message,request}),id);
     event(id,'error',failureReport(request,{summary:message}));
     if(category==='quota') { requeueAfterQuota(id,ticket,role,message); return; }
-    update(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
+    failTicket(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
   } finally { controllers.delete(id); publish('ticket',{ticketId:ticket.id}); void tick(); }
 }
+/** Free text from an agent is only trusted for unmistakable categories; anything else is worth a retry. */
+function reportedCategory(summary:string) { const kind=classify(summary); return kind==='quota'||kind==='prerequisite'?kind:'blocked'; }
 export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,cwd:string) {
   const latest=row('SELECT * FROM tickets WHERE id=?',ticket.id)!;
   const { agent }=parse<any>(row('SELECT snapshot FROM runs WHERE id=?',id)?.snapshot||'{}',{});
@@ -121,11 +131,11 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   }
   if(role==='clarify') {
     if(out.outcome==='pass') { finishAgentAssignment(ticket.id,role); update(ticket.id,'todo'); return; }
-    const reason=out.errorType||classify(out.summary);
+    const reason=out.errorType||reportedCategory(out.summary);
     if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; }
-    update(ticket.id,'ready_check',reason==='failure'?'blocked':reason,out.summary); return;
+    failTicket(ticket.id,'ready_check',reason==='failure'?'blocked':reason,out.summary); return;
   }
-  if(out.outcome==='blocked') { const reason=out.errorType||classify(out.summary); if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; } update(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
+  if(out.outcome==='blocked') { const reason=out.errorType||reportedCategory(out.summary); if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; } failTicket(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
   if(role==='implement') {
     if(out.outcome==='fail') { comment(ticket.id,author,out.summary,identity); update(ticket.id,'draft','needs_human','Implementation could not complete'); return; }
     const ticketPath=`.darkfab/tickets/DF-${ticket.id}.json`;
@@ -146,7 +156,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
       const title=String(ticket.title).replace(/[\r\n]/g,' ');
       await git(['-c',`user.name=${author}`,'-c','user.email=agent@darkfab.local','commit','-m',`${ticket.ticket_type==='bugfix'?'fix':'feat'}: DF-${ticket.id} ${title} (${author})`],cwd);
     }
-    if(!latest.pr_number) await createPr(latest,p,cwd); else await git(['push','origin',latest.branch],cwd);
+    if(!latest.pr_number) await createPr(latest,p,cwd); else await pushBranch(cwd,latest.branch);
     finishAgentAssignment(ticket.id,role);
     update(ticket.id,'test'); return;
   }
@@ -167,7 +177,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   const state=await checks(latest,p,cwd,head,base);
   if(state==='pass') await merge(latest,p,cwd,head,base);
   else if(state==='pending') update(ticket.id,'test','checks_pending','Waiting for GitHub checks');
-  else update(ticket.id,'test','checks_failed','Required GitHub checks failed or are missing');
+  else routeFailedChecks(ticket.id);
 }
 export function recover() {
   // Work that a restart cut off goes straight back into the queue; no manual resume needed.

@@ -5,7 +5,8 @@ import { project } from './context.ts';
 import { update } from './events.ts';
 import { redact, describeError } from '../redact.ts';
 import { git, gh } from './git.ts';
-import { merge } from './pull-requests.ts';
+import { merge, routeFailedChecks } from './pull-requests.ts';
+import { failTicket } from './retry.ts';
 
 export async function checks(ticket:any,p:any,cwd:string,head:string,base:string) {
   const definition=parse<any>(p.definition,{}); const required: string[]=definition.requiredChecks||[];
@@ -58,17 +59,13 @@ export async function structuredChecks(ticket:any,p:any,cwd:string,runId:number,
 export async function pollChecks() {
   for(const ticket of rows("SELECT * FROM tickets WHERE status='test' AND flag='checks_pending'")) {
     try { const p=project(ticket), cwd=join(process.env.DATA_DIR||'./data','worktrees',`ticket-${ticket.id}`); await git(['fetch','origin',p.target_branch],cwd); const head=await git(['rev-parse','HEAD'],cwd), base=await git(['rev-parse','FETCH_HEAD'],cwd); const state=await checks(ticket,p,cwd,head,base);
-      if(state==='pass') {
-        const definition=parse<any>(p.definition,{});
-        if(definition.mergeAfterReview) await merge(ticket,p,cwd,head,base);
-        else update(ticket.id,'test','merge_wait','Review passed. Manual merge required by project policy.');
-      }
-      if(state==='fail') update(ticket.id,'test','checks_failed','Required GitHub checks failed or are missing');
+      if(state==='pass') await merge(ticket,p,cwd,head,base);
+      if(state==='fail') routeFailedChecks(ticket.id);
     } catch(e) {
       const error = String(e);
       const category = classify(error);
       if (category === 'environment' || category === 'quota') continue;
-      update(ticket.id,'test',category === 'failure' ? 'blocked' : category,error);
+      failTicket(ticket.id,'test',category,error);
     }
   }
 }
