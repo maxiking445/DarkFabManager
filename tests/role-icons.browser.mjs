@@ -89,6 +89,29 @@ test('role icons are picked without typing, persist across reload, fall back for
   await page.reload();
   await page.locator('.role-tile', { hasText: 'Implement' }).locator('svg[data-icon="code"]').waitFor();
 
+""  // The ticket reassignment selector shows the persisted role icon and works by keyboard.
+  const projectId = Number(db.prepare("INSERT INTO projects(name,repo_path) VALUES ('Icons',?)").run(dir).lastInsertRowid);
+  const ticketId = Number(db.prepare("INSERT INTO tickets(project_id,title,status) VALUES (?,'Pick me','draft')").run(projectId).lastInsertRowid);
+  await app.inject({ method: 'POST', url: '/api/agents', payload: { name: 'Coder', roles: ['implement'], provider: 'codex', model: 'm' } });
+  await page.goto(`http://localhost/#/ticket/${ticketId}?project=${projectId}`);
+  await page.reload();
+  const ticket = page.getByRole('dialog', { name: `Ticket DF-${ticketId}` });
+  const reassign = ticket.getByRole('button', { name: /^Reassign ticket/ });
+  await reassign.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  assert.equal(await reassign.getAttribute('aria-expanded'), 'false');
+  assert.equal(await ticket.count(), 1);
+  await page.keyboard.press('Enter');
+  const coder = ticket.getByRole('button', { name: 'Coder (Implement)' });
+  await coder.locator('svg[data-icon="code"]').waitFor();
+  await coder.focus();
+  await page.keyboard.press('Enter');
+  await ticket.locator('.assignee-identity svg[data-icon="code"]').waitFor();
+  await ticket.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.goto('http://localhost/#/settings');
+  await page.getByRole('link', { name: 'Roles', exact: true }).click();
+
   // Accessible names and legibility (contrast >= 3:1 for icons) in both themes.
   for (const theme of ['light', 'dark']) {
     await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), theme);

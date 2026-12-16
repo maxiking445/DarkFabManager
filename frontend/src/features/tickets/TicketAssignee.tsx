@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { RoleIcon } from '../settings/RoleIcon.tsx';
 import { Avatar } from '../../components/ui/Avatar.tsx';
+import { IconSelect } from '../../components/ui/IconSelect.tsx';
+import { RoleMark } from '../shared/RoleMark.tsx';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { ROLE_LABELS } from '../../lib/labels.ts';
 import type { Assignee, AssigneeInput, TicketDetail } from '../../services/types.ts';
@@ -30,15 +32,20 @@ export function TicketAssignee({ ticket, onChange }: { ticket: TicketDetail; onC
     (agent.roles || [agent.role]).filter(Boolean).map(role => ({
       value: `${agent.id}:${role}`,
       input: { kind: 'agent', agent_id: agent.id, role } as const,
-      label: `${agent.name} (${state.roleCatalog?.find(item => item.key === role)?.name ?? ROLE_LABELS[role] ?? role})`
+      content: <><RoleMark role={role} />{agent.name} ({state.roleCatalog?.find(item => item.key === role)?.name ?? ROLE_LABELS[role] ?? role})</>
     }))
   );
   return <div className="ticket-assignee">
     <div><small className="muted">Assignee</small><AssigneeIdentity assignee={ticket.assignee} /></div>
-    <label className="field">
-      <span>{ticket.needs_attention ? 'Agent for next run' : 'Reassign ticket'}</span>
-      <select value="" disabled={ticket.assignment_locked || saving} onChange={async event => {
-        const value = event.target.value;
+    <IconSelect label={ticket.needs_attention ? 'Agent for next run' : 'Reassign ticket'} value=""
+      placeholder={ticket.assignment_locked ? 'Run in progress' : 'Choose assignee'}
+      disabled={ticket.assignment_locked || saving}
+      options={[
+        ...(ticket.needs_attention ? [] : [{ value: 'human', content: state.profile?.name || 'Assigned to me' }]),
+        { value: 'unassigned', content: ticket.needs_attention ? 'Use workflow agent' : 'Unassigned' },
+        ...options
+      ]}
+      onChange={async value => {
         const agent = options.find(option => option.value === value);
         setSaving(true);
         try {
@@ -47,12 +54,6 @@ export function TicketAssignee({ ticket, onChange }: { ticket: TicketDetail; onC
         } finally {
           setSaving(false);
         }
-      }}>
-        <option value="" disabled>{ticket.assignment_locked ? 'Run in progress' : 'Choose assignee'}</option>
-        {!ticket.needs_attention && <option value="human">{state.profile?.name || 'Assigned to me'}</option>}
-        <option value="unassigned">{ticket.needs_attention ? 'Use workflow agent' : 'Unassigned'}</option>
-        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
-    </label>
+      }} />
   </div>;
 }

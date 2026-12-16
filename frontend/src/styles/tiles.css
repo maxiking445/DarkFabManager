@@ -5,7 +5,8 @@
 .role-tile strong,.role-tile small,.role-tile p{display:block}
 .role-tile small{color:#a990fb;margin-top:5px}
 .role-tile p{color:#8f95a8;font-size:12px;line-height:1.45;max-height:58px;overflow:hidden}
-.role-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#28213e;color:#d4c2ff;font-size:23px;margin-bottom:10px}
+.role-icon{margin-right:4px}
+.role-tile .role-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#28213e;color:#d4c2ff;font-size:23px;margin-bottom:10px}
 .profile-glyph{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#9d70ff,#4934a5);color:white;font-size:22px;margin-bottom:10px}
 .agent-tile{position:relative;align-items:flex-start;text-align:left;transition:.15s}
 .agent-tile.invalid{border-color:#b94f60;background:#321f28}

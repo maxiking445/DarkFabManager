@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { AgentProfile, TicketDraft, TicketType } from '../../services/types.ts';
 import { Button, Dialog, SelectField, TextField } from '../../components/ui/index.ts';
+import { RoleMark } from '../shared/RoleMark.tsx';
 import { assignableAgents } from '../../lib/agents.ts';
 
 type Props = {
@@ -36,13 +37,13 @@ export function TicketEditorDialog({ draft, setDraft, agents, saving, error, onS
       <aside className="ticket-sidebar">
         <h3>Workers</h3>
         <p className="muted">Empty means the default agent for that role.</p>
-        {WORKER_ROLES.map(role => <SelectField key={role} label={role} value={draft.agent_assignments?.[role] || ''}
+        {WORKER_ROLES.map(role => <SelectField key={role} label={<span><RoleMark role={role} />{role}</span>} value={draft.agent_assignments?.[role] || ''}
           onChange={e => update({ agent_assignments: { ...draft.agent_assignments, [role]: Number(e.target.value) || 0 } })}>
           <option value="">Default agent</option>
           {assignableAgents(agents, role).map(agent => <option value={agent.id} key={agent.id}>{agent.name}</option>)}
         </SelectField>)}
         <label className="field">
-          <span>Reviewers, in order</span>
+          <span><RoleMark role="review" />Reviewers, in order</span>
           <div className="checkbox-list">{assignableAgents(agents, 'review').map(agent => <label key={agent.id}>
             <input type="checkbox" checked={reviewers.includes(agent.id)}
               onChange={e => update({ review_agents: e.target.checked ? [...reviewers, agent.id] : reviewers.filter(id => id !== agent.id) })} /> {agent.name}

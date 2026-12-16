@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../services/client.ts';
 import type { QueueEntry } from '../../services/types.ts';
-import { Badge } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
+import { RoleMark } from '../shared/RoleMark.tsx';
 import { routeHash } from '../../lib/navigation.ts';
 
 /** Tickets that only wait for a free worker. Blocked tickets are not listed; they need a decision first. */
@@ -29,7 +29,7 @@ export function QueueTab() {
         </div>
         <div className="button-group">
           <small>{entry.agent || 'Any available worker'}</small>
-          <Badge status={entry.role} />
+          <span className={'badge ' + entry.role}><RoleMark role={entry.role} /> {entry.role}</span>
         </div>
       </a>)}
     </div>
