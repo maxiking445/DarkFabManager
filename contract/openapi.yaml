@@ -442,6 +442,18 @@ paths:
       summary: Tickets that wait for a free worker, in dispatch order
       responses:
         '200': { description: 'Waiting tickets', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/QueueEntry' } } } } }
+  /api/queue/{status}:
+    parameters: [{ name: status, in: path, required: true, schema: { type: string, enum: [ready_check, todo, test] } }]
+    put:
+      tags: [runs]
+      operationId: reorderQueue
+      summary: Save the order in which the waiting tickets of one status are picked up
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/QueueOrderInput' } } } }
+      responses:
+        '200': { description: 'The updated queue', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/QueueEntry' } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/jobs:
     post:
       tags: [runs]
@@ -1001,7 +1013,7 @@ components:
         instructions: { type: string }
     QueueEntry:
       type: object
-      required: [ticket_id, project_id, title, status, role, agent, position, reason, paused_until]
+      required: [ticket_id, project_id, title, status, role, agent, position, reason, paused_until, version]
       properties:
         ticket_id: { type: integer }
         project_id: { type: integer }
@@ -1012,6 +1024,13 @@ components:
         position: { type: integer, description: Place in the queue of its status column, starting at 1 }
         reason: { type: string, description: Why it is not running yet }
         paused_until: { type: [string, 'null'], description: ISO time until the assigned agent is paused by a provider limit }
+        version: { type: string, description: Version of the order of its status group; send it back when reordering }
+    QueueOrderInput:
+      type: object
+      required: [ids, version]
+      properties:
+        ids: { type: array, items: { type: integer }, description: 'Every waiting ticket ID of the status, in the new order' }
+        version: { type: string, description: The version of that group from the last read }
     ScheduledJob:
       type: object
       required: [id, scope, title, instructions, utc_time, timezone, enabled]
