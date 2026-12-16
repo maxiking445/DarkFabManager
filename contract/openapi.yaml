@@ -1026,6 +1026,20 @@ components:
         timezone: { type: string }
         enabled: { type: integer, enum: [0, 1] }
         last_date: { type: string }
+        last_run:
+          description: 'Run of this job with the latest actual start, ties broken by id. Null if it never ran. Only in GET /state.'
+          anyOf:
+            - $ref: '#/components/schemas/JobLastRun'
+            - type: 'null'
+        queued: { type: boolean, description: 'A requested run has not started yet. Only in GET /state.' }
+    JobLastRun:
+      type: object
+      required: [id, status, started_at]
+      properties:
+        id: { type: integer }
+        status: { type: string }
+        outcome: { type: [string, 'null'], description: 'result.outcome of the run' }
+        started_at: { type: string, description: 'UTC, YYYY-MM-DD HH:MM:SS' }
     JobInput:
       type: object
       required: [title, instructions, utc_time]
