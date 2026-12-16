@@ -1137,6 +1137,8 @@ export interface components {
         };
         /** @description Ticket as returned by `GET /api/tickets/{id}`. */
         TicketDetail: components["schemas"]["TicketBase"] & {
+            /** @description True while the ticket waits for a worker and may be moved to the top of its queue */
+            can_move_to_top: boolean;
             check_config: components["schemas"]["CheckConfig"];
             dependencies: number[];
             links: components["schemas"]["TicketLink"][];
@@ -1345,6 +1347,8 @@ export interface components {
             reason: string;
             /** @description ISO time until the assigned agent is paused by a provider limit */
             paused_until: string | null;
+            /** @description Version of the order of its status group; send it back when reordering */
+            version: string;
         };
         ScheduledJob: {
             id: number;
@@ -2337,7 +2341,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            200: components["responses"]["Ok"];
+            /** @description moved is false when the ticket was already first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        moved: boolean;
+                    };
+                };
+            };
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };

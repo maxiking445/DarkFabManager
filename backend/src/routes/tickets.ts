@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { preview, publish, tick } from '../engine/index.ts';
 import { activeTicketRun, assignManually, assigneeView, resumeFlag, syncAssignee } from '../engine/assignees.ts';
 import { update } from '../engine/events.ts';
-import { workerCandidates } from '../engine/dispatch.ts';
+import { canMoveToTop, moveToTop } from '../engine/move-to-top.ts';
 import { bad, body, params } from '../http.ts';
 import { resumableFlags, ticketSchema } from '../schemas.ts';
 import { runView } from '../serializers.ts';
@@ -77,6 +77,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     return {
       ...t,
       ...assigneeView(t),
+      can_move_to_top: canMoveToTop(t),
       role_models: parse(t.role_models, {}),
       check_config: parse(t.check_config, {}),
       agent_assignments: parse(t.agent_assignments, {}),
@@ -116,6 +117,7 @@ export async function ticketRoutes(app: FastifyInstance) {
       run('DELETE FROM assignment_activity WHERE ticket_id=?', id);
       run('DELETE FROM ticket_next_agents WHERE ticket_id=?', id);
       run('DELETE FROM ticket_assignees WHERE ticket_id=?', id);
+      run('DELETE FROM queue_order WHERE ticket_id=?', id);
       run('DELETE FROM tickets WHERE id=?', id);
     });
     publish('ticket', { ticketId: id });
@@ -244,17 +246,10 @@ export async function ticketRoutes(app: FastifyInstance) {
   app.post('/api/tickets/:id/move-to-top', async (req: any, reply) => {
     const id = params(req), t = ticket(id);
     if (!t) return bad(reply, 'Ticket not found', 404);
-    if (!['ready_check', 'todo', 'test'].includes(t.status)) return bad(reply, 'Only waiting Ready Check, Todo and Test tickets can be moved to the top of the queue', 409);
-    if (t.flag && !['dependency', 'repair', 'review_pending'].includes(t.flag)) return bad(reply, 'Blocked or paused tickets cannot be moved in the queue', 409);
-    if (activeTicketRun(id)) return bad(reply, 'A running ticket cannot be reordered', 409);
-    const queued = workerCandidates(t.status).filter(x => x.project_id === t.project_id);
-    if (queued[0]?.id === id) return { ok: true, moved: false };
-    transaction(() => {
-      const first = row('SELECT MIN(queue_order) AS n FROM tickets WHERE project_id=? AND status=?', t.project_id, t.status)?.n;
-      run('UPDATE tickets SET queue_order=? WHERE id=?', Math.min(Number(first ?? 0), 0) - 1, id);
-    });
-    publish('ticket', { ticketId: id });
-    return { ok: true, moved: true };
+    const result = moveToTop(t);
+    if (result === 'not_waiting') return bad(reply, 'Only tickets waiting in Ready Check, Todo or Test can be moved; running, blocked and paused tickets cannot', 409);
+    if (result === 'moved') publish('ticket', { ticketId: id });
+    return { ok: true, moved: result === 'moved' };
   });
 
   app.post('/api/tickets/:id/resume', async (req: any, reply) => {

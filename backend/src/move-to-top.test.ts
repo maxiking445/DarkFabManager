@@ -1,50 +1,66 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 
-test('move-to-top puts a waiting ticket first in its project status queue and persists it', async t => {
+test('move-to-top promotes a waiting ticket within its project and status, and the order survives a restart', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'darkfab-move-top-'));
   Object.assign(process.env, { DATA_DIR: join(dir, 'data'), PROJECT_ROOT: dir, NODE_ENV: 'test' });
   const { app } = await import('./app.ts');
   t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
-  const { run, rows } = await import('./db.ts');
-  const { workerCandidates } = await import('./engine/dispatch.ts');
-  const repo = join(dir, 'p');
-  mkdirSync(repo, { recursive: true });
-  const a = Number(run('INSERT INTO projects(name,repo_path) VALUES (?,?)', 'A', repo).lastInsertRowid);
-  const b = Number(run('INSERT INTO projects(name,repo_path) VALUES (?,?)', 'B', join(dir, 'q')).lastInsertRowid);
-  mkdirSync(join(dir, 'q'), { recursive: true });
-  const mk = (project: number, title: string, status = 'todo', flag = '') => Number(run(
-    "INSERT INTO tickets(project_id,title,status,flag,approved_at) VALUES (?,?,?,?,'2026-01-01 00:00:00')", project, title, status, flag).lastInsertRowid);
-  const [t1, t2, t3] = [mk(a, '1'), mk(a, '2'), mk(a, '3')];
-  const other = mk(b, 'other');
-  const draft = mk(a, 'draft', 'draft');
-  const blocked = mk(a, 'blocked', 'todo', 'paused');
-  const order = () => workerCandidates('todo').filter(x => x.project_id === a && x.id !== blocked).map(x => x.id);
-  const post = (id: number) => app.inject({ method: 'POST', url: `/api/tickets/${id}/move-to-top` });
+  const { run, moveTicket } = await import('./db.ts');
+  const { workerCandidates } = await import('./engine/queue-order.ts');
+  const { dispatchWorkers } = await import('./engine/dispatch.ts');
+  run("UPDATE settings SET value='true' WHERE key='paused'");
+  const project = (name: string) => {
+    mkdirSync(join(dir, name), { recursive: true });
+    return Number(run('INSERT INTO projects(name,repo_path) VALUES (?,?)', name, join(dir, name)).lastInsertRowid);
+  };
+  const a = project('a'), b = project('b');
+  const add = (id: number, projectId: number, status = 'todo', flag = '', approvedAt = `2026-01-0${id}`) =>
+    run('INSERT INTO tickets(id,project_id,title,status,flag,approved_at,role_models) VALUES (?,?,?,?,?,?,?)', id, projectId, `T${id}`, status, flag, approvedAt,
+      // Lets the dispatcher reserve a run without launching an external agent.
+      JSON.stringify({ implement: { provider: 'unavailable', model: '' } }));
+  run("UPDATE agent_profiles SET enabled=0 WHERE role='implement'");
+  add(1, a); add(2, b); add(3, a); add(4, a);
+  add(5, a, 'draft'); add(6, a, 'todo', 'paused'); add(7, a); add(8, a, 'ready_check', '', '2025-01-01');
+  run('INSERT INTO dependencies(ticket_id,depends_on) VALUES (7,5)');
 
-  assert.deepEqual(order(), [t1, t2, t3]);
-  assert.equal((await post(t3)).statusCode, 200);
-  assert.deepEqual(order(), [t3, t1, t2]);
-  assert.equal((await post(t2)).json().moved, true);
-  assert.deepEqual(order(), [t2, t3, t1]);
-  // Already first: idempotent no-op.
-  assert.equal((await post(t2)).json().moved, false);
-  assert.deepEqual(order(), [t2, t3, t1]);
-  // Other projects are untouched.
-  assert.equal(rows('SELECT queue_order FROM tickets WHERE id=?', other)[0].queue_order, null);
-  // Persisted to the ticket state file.
-  assert.equal(JSON.parse(readFileSync(join(dir, 'data', 'ticket-state', `DF-${t2}.json`), 'utf8')).queue_order, -2);
-  // Ineligible tickets are rejected.
-  assert.equal((await post(draft)).statusCode, 409);
-  assert.equal((await post(blocked)).statusCode, 409);
-  run("INSERT INTO runs(role,provider,model,snapshot,ticket_id,status) VALUES ('implement','x','','{}',?,'running')", t1);
-  assert.equal((await post(t1)).statusCode, 409);
-  assert.equal((await post(99999)).statusCode, 404);
-  // Changing status drops the explicit position (joins the end of the next queue).
-  const { update } = await import('./engine/events.ts');
-  update(t2, 'test');
-  assert.equal(rows('SELECT queue_order FROM tickets WHERE id=?', t2)[0].queue_order, null);
+  const order = () => workerCandidates('todo').filter(x => x.queue_position !== null).map(x => x.id);
+  const post = (id: number) => app.inject({ method: 'POST', url: `/api/tickets/${id}/move-to-top` });
+  const eligible = async (id: number) => (await app.inject(`/api/tickets/${id}`)).json().can_move_to_top;
+
+  assert.deepEqual(order(), [1, 2, 3, 4]);
+  assert.equal(await eligible(4), true);
+  assert.equal((await post(4)).json().moved, true);
+  assert.deepEqual(order(), [4, 2, 1, 3], 'project B keeps its slot, project A keeps its relative order');
+  assert.equal((await post(4)).json().moved, false);
+  assert.deepEqual(order(), [4, 2, 1, 3]);
+
+  // Draft, paused and dependency-blocked tickets are not eligible.
+  for (const id of [5, 6, 7]) {
+    assert.equal(await eligible(id), false, `${id}`);
+    assert.equal((await post(id)).statusCode, 409, `${id}`);
+  }
+  assert.equal((await post(999)).statusCode, 404);
+
+  // A ticket entering the status is appended, even with an older approval time.
+  moveTicket({ id: 8, status: 'ready_check' }, 'todo', '', () => {});
+  assert.deepEqual(order(), [4, 2, 1, 3, 8]);
+
+  // A fresh process on the same data sees the saved order.
+  const reloaded = execFileSync(process.execPath, [...process.execArgv, '--input-type=module', '-e',
+    `const { workerCandidates } = await import(${JSON.stringify(new URL('./engine/queue-order.ts', import.meta.url).href)});
+     console.log(JSON.stringify(workerCandidates('todo').filter(x => x.queue_position !== null).map(x => x.id))); process.exit(0);`], { encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(reloaded.trim().split('\n').at(-1)!), [4, 2, 1, 3, 8]);
+
+  // The dispatcher picks the promoted ticket first, after which it can no longer be moved.
+  run(`UPDATE settings SET value='{"clarify":0,"implement":1,"test":0}' WHERE key='limits'`);
+  dispatchWorkers();
+  assert.equal(workerCandidates('progress')[0].id, 4);
+  assert.equal(await eligible(4), false);
+  assert.equal((await post(4)).statusCode, 409);
+  await new Promise<void>(resolve => setImmediate(resolve));
 });
