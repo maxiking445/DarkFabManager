@@ -39,7 +39,7 @@ paths:
         - name: run
           in: query
           required: false
-          description: 'Run id that is always included in `runs`, even when it is older than the latest 100.'
+          description: 'Run id that is always included in `runs`, even when it is older than the latest 100. Running runs are always included.'
           schema: { type: integer }
       responses:
         '200': { description: 'Workspace state', content: { application/json: { schema: { $ref: '#/components/schemas/State' } } } }
@@ -371,6 +371,18 @@ paths:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/move-to-top:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: moveTicketToTop
+      summary: Move a waiting ticket ahead of all other waiting tickets in its status group and project
+      responses:
+        '200':
+          description: moved is false when the ticket was already first
+          content: { application/json: { schema: { type: object, required: [ok, moved], properties: { ok: { type: boolean }, moved: { type: boolean } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/tickets/{id}/resume:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -442,6 +454,18 @@ paths:
       summary: Tickets that wait for a free worker, in dispatch order
       responses:
         '200': { description: 'Waiting tickets', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/QueueEntry' } } } } }
+  /api/queue/{status}:
+    parameters: [{ name: status, in: path, required: true, schema: { type: string, enum: [ready_check, todo, test] } }]
+    put:
+      tags: [runs]
+      operationId: reorderQueue
+      summary: Save the order in which the waiting tickets of one status are picked up
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/QueueOrderInput' } } } }
+      responses:
+        '200': { description: 'The updated queue', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/QueueEntry' } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/jobs:
     post:
       tags: [runs]
@@ -513,7 +537,7 @@ paths:
       tags: [configuration]
       operationId: createRole
       summary: Add (or replace) a role in the catalog
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string }, icon: { type: string }, instructions: { type: string } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string }, icon: { $ref: "#/components/schemas/RoleIcon" }, instructions: { type: string } } } } } }
       responses:
         '200': { description: 'Stored role', content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string } } } } } }
         '400': { $ref: '#/components/responses/Error' }
@@ -523,7 +547,7 @@ paths:
     put:
       tags: [configuration]
       operationId: updateRole
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, icon: { type: string }, instructions: { type: string }, project_id: { type: integer, minimum: 0 } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, icon: { $ref: "#/components/schemas/RoleIcon" }, instructions: { type: string }, project_id: { type: integer, minimum: 0 } } } } } }
       responses:
         '200': { description: 'Updated role', content: { application/json: { schema: { type: object } } } }
         '400': { $ref: '#/components/responses/Error' }
@@ -600,6 +624,10 @@ components:
       description: Request failed
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   schemas:
+    RoleIcon:
+      type: string
+      description: Canonical Font Awesome Free Solid icon name without prefix.
+      enum: [code, vial, magnifying-glass, palette, shield, bug, gears, book, pen, rocket, list-check, comments, lightbulb, wrench, chart-line, lock, flask, sitemap, clipboard-check, user-tie]
     UserProfile:
       type: object
       required: [name, avatar]
@@ -823,8 +851,9 @@ components:
       allOf:
         - $ref: '#/components/schemas/TicketBase'
         - type: object
-          required: [check_config, dependencies, links, comments, runs, checks, assignment_activity]
+          required: [check_config, dependencies, links, comments, runs, checks, assignment_activity, can_move_to_top]
           properties:
+            can_move_to_top: { type: boolean, description: True while the ticket waits for a worker and may be moved to the top of its queue }
             check_config: { $ref: '#/components/schemas/CheckConfig' }
             dependencies: { type: array, items: { type: integer } }
             links: { type: array, items: { $ref: '#/components/schemas/TicketLink' } }
@@ -1001,7 +1030,7 @@ components:
         instructions: { type: string }
     QueueEntry:
       type: object
-      required: [ticket_id, project_id, title, status, role, agent, position, reason, paused_until]
+      required: [ticket_id, project_id, title, status, role, agent, position, reason, paused_until, version]
       properties:
         ticket_id: { type: integer }
         project_id: { type: integer }
@@ -1012,6 +1041,13 @@ components:
         position: { type: integer, description: Place in the queue of its status column, starting at 1 }
         reason: { type: string, description: Why it is not running yet }
         paused_until: { type: [string, 'null'], description: ISO time until the assigned agent is paused by a provider limit }
+        version: { type: string, description: Version of the order of its status group; send it back when reordering }
+    QueueOrderInput:
+      type: object
+      required: [ids, version]
+      properties:
+        ids: { type: array, items: { type: integer }, description: 'Every waiting ticket ID of the status, in the new order' }
+        version: { type: string, description: The version of that group from the last read }
     ScheduledJob:
       type: object
       required: [id, scope, title, instructions, utc_time, timezone, enabled]
@@ -1024,11 +1060,28 @@ components:
         instructions: { type: string }
         utc_time: { type: string, description: 'HH:mm in the job''s timezone', pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
         timezone: { type: string }
+        cron: { type: string, description: 'Five-field cron expression in the job''s timezone. Empty for daily jobs; otherwise utc_time is unused.' }
+        next_run: { type: string, description: 'Cron jobs: next occurrence that has not started, ISO 8601 UTC. Empty for daily jobs.' }
         enabled: { type: integer, enum: [0, 1] }
         last_date: { type: string }
+        last_run:
+          description: 'Run of this job with the latest actual start, ties broken by id. Null if it never ran. Only in GET /state.'
+          anyOf:
+            - $ref: '#/components/schemas/JobLastRun'
+            - type: 'null'
+        queued: { type: boolean, description: 'A requested run has not started yet. Only in GET /state.' }
+    JobLastRun:
+      type: object
+      required: [id, status, started_at]
+      properties:
+        id: { type: integer }
+        status: { type: string }
+        outcome: { type: [string, 'null'], description: 'result.outcome of the run' }
+        started_at: { type: string, description: 'UTC, YYYY-MM-DD HH:MM:SS' }
     JobInput:
       type: object
-      required: [title, instructions, utc_time]
+      required: [title, instructions]
+      description: Needs either utc_time (daily) or a non-empty cron expression.
       properties:
         project_id: { type: [integer, 'null'], minimum: 1 }
         agent_id: { type: [integer, 'null'], minimum: 1 }
@@ -1036,6 +1089,7 @@ components:
         title: { type: string, minLength: 1 }
         instructions: { type: string, minLength: 1 }
         utc_time: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+        cron: { type: string, description: 'Five-field cron expression; replaces utc_time when not empty' }
         timezone: { type: string }
         enabled: { type: [boolean, integer] }
     Settings:

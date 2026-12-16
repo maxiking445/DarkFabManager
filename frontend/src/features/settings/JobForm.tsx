@@ -1,4 +1,5 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
+import { dailyCron, previewSchedule } from '../../lib/schedule.ts';
 import { api } from '../../services/client.ts';
 import type { JobDraft } from '../../services/types.ts';
 import { Button, CheckboxOption, Dialog, FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
@@ -13,7 +14,11 @@ export function JobForm({ draft, setDraft }: Props) {
   const { state, setState, projectId, act } = useWorkspace();
   const update = (patch: Partial<JobDraft>) => setDraft({ ...draft, ...patch });
 
+  const [mode, setMode] = useState<'daily' | 'cron'>(draft.cron ? 'cron' : 'daily');
+  const preview = previewSchedule(draft, mode);
+
   const save = () => act(async () => {
+    if (preview.error) throw Error(preview.error);
     const body = {
       ...draft,
       project_id: draft.scope === 'global' ? null : Number(draft.project_id) || null,
@@ -42,11 +47,25 @@ export function JobForm({ draft, setDraft }: Props) {
         <option value="">Default worker</option>
         {state.agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
       </SelectField>
-      <label className="field"><span>Time</span>
-        <input type="time" value={draft.utc_time} onChange={e => update({ utc_time: e.target.value })} />
-      </label>
+      <SelectField label="Schedule" value={mode}
+        onChange={e => {
+          const next = e.target.value as 'daily' | 'cron';
+          setMode(next);
+          update({ cron: next === 'cron' ? dailyCron(draft.utc_time) : '' });
+        }}>
+        <option value="daily">Daily at a fixed time</option>
+        <option value="cron">Cron expression</option>
+      </SelectField>
+      {mode === 'daily'
+        ? <label className="field"><span>Time</span>
+          <input type="time" value={draft.utc_time} onChange={e => update({ utc_time: e.target.value })} />
+        </label>
+        : <TextField label="Cron expression" placeholder="*/3 * * * *" value={draft.cron} onChange={cron => update({ cron })} />}
       <TextField label="Timezone" value={draft.timezone} onChange={timezone => update({ timezone })} />
     </FormGrid>
+    {preview.error
+      ? <p className="schedule-preview error" role="alert">{preview.error}</p>
+      : <p className="schedule-preview" role="status">{preview.description}. Next run: {preview.next} ({draft.timezone || 'UTC'}, {preview.offset})</p>}
     <CheckboxOption checked={!!draft.enabled} onChange={enabled => update({ enabled: enabled ? 1 : 0 })}>Enabled</CheckboxOption>
   </Dialog>;
 }

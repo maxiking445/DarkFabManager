@@ -3,3 +3,12 @@
 .role-checks{display:grid;gap:8px;padding:10px;max-height:180px;overflow:auto}
 .role-checks label{font-size:11px;color:#b8bdcb;font-weight:500}
 .role-checks input{width:auto}
+.icon-select-trigger, .icon-select-options button {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  border: 1px solid var(--control); border-radius: 7px; background: var(--input); color: var(--text); padding: 8px 12px; cursor: pointer;
+}
+.icon-select-trigger { justify-content: space-between; }
+.icon-select-trigger:disabled { cursor: default; opacity: .6; }
+.icon-select-options { display: grid; gap: 4px; max-height: 220px; overflow: auto; padding: 4px; }
+.icon-select-options button:hover, .icon-select-options button[aria-pressed="true"] { background: var(--highlight); }
+.icon-select :focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }

@@ -5,7 +5,7 @@ import { availability } from '../agents.ts';
 import { listeners, tick } from '../engine/index.ts';
 import { clearCooldown, cooldowns } from '../engine/cooldown.ts';
 import { bad, body } from '../http.ts';
-import { projectView, runView, settings, ticketListView } from '../serializers.ts';
+import { jobView, projectView, runView, settings, ticketListView } from '../serializers.ts';
 import { saveUserProfile, userProfile, userProfileSchema } from '../user-profile.ts';
 import { publish } from '../engine/events.ts';
 
@@ -20,9 +20,9 @@ export async function systemRoutes(app: FastifyInstance) {
     roles: rows('SELECT * FROM role_profiles'),
     roleCatalog: rows('SELECT * FROM role_catalog ORDER BY key'),
     agents: listAgents(),
-    jobs: rows('SELECT * FROM scheduled_jobs ORDER BY id'),
-    // The latest 100 runs plus the run named by ?run=, so a link to an older run can show it.
-    runs: rows('SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE id=? ORDER BY id DESC', Number(req.query.run) || 0).map(runView)
+    jobs: rows('SELECT * FROM scheduled_jobs ORDER BY id').map(jobView),
+    // The latest 100 runs, every running one (board cards show them) and the run named by ?run=, so a link to an older run can show it.
+    runs: rows("SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE status='running' OR id=? ORDER BY id DESC", Number(req.query.run) || 0).map(runView)
   }));
 
   app.put('/api/profile', async (req, reply) => {

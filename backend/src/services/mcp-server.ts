@@ -1,6 +1,7 @@
 // Minimal MCP (JSON-RPC over HTTP) server that exposes the manager to agents.
 import { rows, run } from '../db.ts';
-import { jobSchema, ticketSchema } from '../schemas.ts';
+import { jobError, jobSchema, ticketSchema } from '../schemas.ts';
+import { nextRun } from '../engine/cron-jobs.ts';
 import { ProfileError } from '../profiles.ts';
 import { profileToolDefinitions, profileTools } from '../profile-tools.ts';
 
@@ -19,8 +20,8 @@ const tools = [
   {
     name: 'create_schedule', description: 'Create a project or global scheduled runner job',
     inputSchema: {
-      type: 'object', required: ['title', 'instructions', 'utc_time'],
-      properties: { project_id: { type: 'number' }, scope: { type: 'string', enum: ['project', 'global'] }, title: { type: 'string' }, instructions: { type: 'string' }, utc_time: { type: 'string' }, timezone: { type: 'string' } }
+      type: 'object', required: ['title', 'instructions'],
+      properties: { project_id: { type: 'number' }, scope: { type: 'string', enum: ['project', 'global'] }, title: { type: 'string' }, instructions: { type: 'string' }, utc_time: { type: 'string', description: 'Daily time HH:mm; required without cron' }, cron: { type: 'string', description: 'Five-field cron expression; replaces utc_time' }, timezone: { type: 'string' } }
     }
   },
   ...profileToolDefinitions
@@ -44,8 +45,10 @@ function callTool(name: string, rawArgs: any) {
     return text({ id: Number(id), status: 'draft' });
   }
   if (name === 'create_schedule') {
-    const j = jobSchema.parse({ ...args, scope: args.scope || 'global', project_id: args.project_id || null });
-    const id = run('INSERT INTO scheduled_jobs(project_id,title,instructions,utc_time,timezone,enabled,scope) VALUES (?,?,?,?,?,?,?)', j.project_id ?? null, j.title, j.instructions, j.utc_time, j.timezone, 1, j.scope).lastInsertRowid;
+    const parsed = jobSchema.safeParse({ ...args, scope: args.scope || 'global', project_id: args.project_id || null });
+    if (!parsed.success) throw Error(jobError(parsed.error));
+    const j = parsed.data;
+    const id = run('INSERT INTO scheduled_jobs(project_id,title,instructions,utc_time,timezone,enabled,scope,cron,next_run) VALUES (?,?,?,?,?,?,?,?,?)', j.project_id ?? null, j.title, j.instructions, j.utc_time, j.timezone, 1, j.scope, j.cron, nextRun(j)).lastInsertRowid;
     return text({ id: Number(id) });
   }
   throw Error('Unknown MCP tool');

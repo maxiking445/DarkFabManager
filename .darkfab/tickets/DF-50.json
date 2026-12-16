@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 50,
+  "project_id": 1,
+  "title": "Find tickets on the Board by ID or title",
+  "description": "As a daily DarkFab user, I want to find a known ticket from the project Board without scanning six status columns. The DarkFab Board currently shows all 49 project tickets and offers no search field. DF-4 covers searching for a ticket to link from inside ticket details. This story covers finding and opening tickets directly from the Board.",
+  "acceptance": "1. On a project with tickets in multiple statuses, typing a case-insensitive title fragment filters cards in place. Leading and trailing whitespace is ignored. An input of DF-28, df-28, or 28 shows only ticket DF-28 when it exists in the selected project, even if DF-280 exists or another title contains 28.\n2. All six columns stay visible in their existing order, and column counts reflect the cards shown. A query with no matches shows a clear empty state and an available Clear search action. Clearing the query or entering only whitespace restores the full Board and its original counts.\n3. Opening a match uses the existing ticket dialog. Closing it restores the filtered Board. Existing card link behavior and drag-and-drop remain available for visible cards. Switching projects clears the query and shows only tickets from the newly selected project.\n4. Add a browser regression test that covers title and exact ID matching, no results and clearing, dialog round-trip, and project isolation using fixtures across multiple columns and two projects.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Add a keyboard-accessible Search tickets field and Clear search action to the project Board. Filter the current project's cards as the user types. Match case-insensitive title fragments and exact ticket IDs entered as either DF-28 or 28. Keep matches in their existing status columns and order, and show how many tickets match. Preserve the query when a ticket is opened and its dialog is closed. Clear the query when switching projects.",
+  "unacceptable_behavior": "Showing cards from other projects, changing the order or status of tickets through search, opening the wrong ticket for an exact ID, losing the query when closing ticket details, or regressing existing card links and drag-and-drop. Keep the scope to the Board UI, with no API, dependency, or workflow changes.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 41,
+  "project_id": 1,
+  "title": "Not Every Ticekts depens on them before remove that",
+  "description": "Not Every Ticekts depens on them before remove that",
+  "acceptance": "An eligible ticket with no explicit dependency can run while unrelated earlier/lower-ID tickets remain open. Explicit prerequisites block until Done. Informational links never gate work. Unresolved specification conflicts still gate. Existing worker-capacity and run-safety limits remain. The ticket dialog has no all-project dependency checklist.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Not Every Ticekts depens on them before remove that",
+  "unacceptable_behavior": "Implicit all-earlier-tickets dependencies, automatic conversion of related links into prerequisites, deleting explicit prerequisites, or bypassing conflict gates.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

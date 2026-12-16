@@ -17,6 +17,7 @@
     "contract:generate": "npm run generate -w contract",
     "contract:check": "npm run check -w contract",
     "test:dialog": "node --test tests/ticket-dialog.mjs",
+    "test:board": "node --test tests/board-search.mjs",
     "test:dialogs": "npm run build -w frontend && node --test test/dialogs.test.mjs"
   },
   "devDependencies": {
