@@ -57,13 +57,13 @@ export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,
   comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}. The tester resolves them.`);
   const task=`\n\nMERGE CONFLICT TASK: ${p.target_branch} is being merged into this branch and left conflicts in: ${files.join(', ')}. Resolve them so that both the ticket's changes and the changes already on ${p.target_branch} keep working, remove all conflict markers, then run the build and tests. Do not run git commit, git push or git merge --abort; the manager commits.`;
   const output=redactOutput(await executeAgent({role:'implement',provider:record.provider,model:record.model,prompt:prompt({...snapshot,role:'implement'})+task,cwd,signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null))}}));
-  const request=`${record.role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`;
+  const request=redact(`${record.role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`);
   if(signal.aborted) throw Error('Run cancelled by user');
   const abort=()=>command('git',['merge','--abort'],cwd);
   if(output.outcome==='blocked') {
     await abort();
     if(output.errorType!=='quota'&&classify(output.summary)!=='quota') throw Error(output.summary);
-    run("UPDATE runs SET status='blocked',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({...output,request:redact(request)}),id);
+    run("UPDATE runs SET status='blocked',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({...output,request}),id);
     event(id,'error',failureReport(request,output));
     requeueAfterQuota(id,ticket,record.role,output.summary);
     return false;
@@ -75,7 +75,7 @@ export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,
   }
   await abort();
   const message=`The tester could not resolve the merge conflict in ${files.join(', ')}.`;
-  run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:redact(message),files:files.map(file=>redact(file)),request:redact(request)}),id);
+  run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:redact(message),files:files.map(file=>redact(file)),request}),id);
   event(id,'error',failureReport(request,{summary:message}));
   routeConflict(ticket.id,message);
   return false;
@@ -84,7 +84,7 @@ export async function perform(id:number) {
   const controller=new AbortController(); controllers.set(id,controller);
   const record=row('SELECT * FROM runs WHERE id=?',id)!; const ticket=row('SELECT * FROM tickets WHERE id=?',record.ticket_id)!; const p=project(ticket); const role=record.role as Role;
   let cwd=resolve(p.repo_path);
-  const request=`${role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`;
+  const request=redact(`${role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`);
   try {
     // Local copies of open tickets stay authoritative; merged tickets follow the repository.
     const keepLocal=(file:string)=>{const match=/^\.darkfab\/tickets\/DF-(\d+)\.json$/.exec(file);return match?row('SELECT status FROM tickets WHERE id=?',Number(match[1]))?.status!=='done':file==='.darkfab/project.json';};
