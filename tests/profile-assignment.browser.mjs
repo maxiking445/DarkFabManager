@@ -90,7 +90,10 @@ test('profile setup, live avatars, Board filters and ticket notifications work t
   assert.equal(await cards.count(), 1);
   await cards.getByText('Open task').click();
   const open = page.getByRole('dialog', { name: 'Ticket DF-3' });
-  await open.getByLabel('Reassign ticket').selectOption({ label: 'Kara "Starbuck" Thrace (Implement)' });
+  await open.getByRole('button', { name: /^Reassign ticket/ }).click();
+  const kara = open.getByRole('button', { name: 'Kara "Starbuck" Thrace (Implement)' });
+  assert.equal(await kara.locator('svg[data-icon]').count(), 1);
+  await kara.click();
   await open.locator('.ticket-assignee').getByText('Kara "Starbuck" Thrace', { exact: true }).waitFor();
   await open.getByText(/Assignee changed from Unassigned to Kara/).waitFor();
   await second.locator('.ticket-card').filter({ hasText: 'Open task' })

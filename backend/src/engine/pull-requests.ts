@@ -14,6 +14,7 @@ export function routeConflict(ticketId:number,detail:string) {
     return true;
   }
   comment(ticketId,'Manager',`${detail} Conflict resolution attempt ${count+1} of ${CONFLICT_LIMIT} goes to the implementation agent; the existing pull request is updated and the ticket is re-tested afterwards.`);
+  run('UPDATE tickets SET repair_count=repair_count+1 WHERE id=?',ticketId);
   update(ticketId,'todo','repair','Resolve the target branch merge conflict');
   return false;
 }
@@ -22,6 +23,7 @@ export function routeFailedChecks(ticketId:number) {
   const detail='Required GitHub checks failed or are missing.';
   if(Number(row('SELECT repair_count FROM tickets WHERE id=?',ticketId)?.repair_count||0)>=CONFLICT_LIMIT) return needHuman(ticketId,'test',detail);
   comment(ticketId,'Manager',`${detail} The implementation agent repairs the pull request.`);
+  run('UPDATE tickets SET repair_count=repair_count+1 WHERE id=?',ticketId);
   update(ticketId,'todo','repair',detail);
 }
 /** Another merge attempt for an already verified ticket, without running the tester again. */
@@ -84,10 +86,7 @@ async function mergeUnlocked(ticket:any,p:any,cwd:string,head:string,base:string
   if(data.headRefOid!==head) { update(ticket.id,'test'); return; }
   const method=parse<any>(p.definition,{}).mergeMethod==='merge'?'--merge':'--squash';
   try { await gh(['pr','merge',String(ticket.pr_number),'--repo',p.github_repo,method],cwd); }
-  catch(error) {
-    if(/conflict|not mergeable/i.test(String(error))) { routeConflict(ticket.id,'GitHub reports merge conflicts for the pull request.'); return; }
-    failTicket(ticket.id,'test','merge_wait',String(error)); return;
-  }
+  catch(error) { failTicket(ticket.id,'test','merge_wait',String(error)); return; }
   const after=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state'],cwd));
   if(after.state==='MERGED') update(ticket.id,'done'); else failTicket(ticket.id,'test','merge_wait','Merge awaits GitHub requirements');
 }

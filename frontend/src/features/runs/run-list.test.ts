@@ -74,7 +74,7 @@ test('failed runs show a red Failed badge, error summary and details', () => {
   const failed = { ...runs[0], status: 'fail', result: { outcome: 'fail', summary: 'Tests broke', evidence: ['HTTP 500 POST /api/x'], diagnostics: 'exit code: 1' } };
   const html = renderToStaticMarkup(createElement(RunList, { runs: [failed], selected: failed, events: [], placeholder: '', projectId: 8, cancel: () => {} }));
   assert.equal(runStatusLabel('fail'), 'failed');
-  assert.match(html, /class="badge failed">failed</);
+  assert.match(html, /class="badge failed">.*?\sfailed<\/span>/);
   assert.match(html, /Error summary<\/strong> <span>Tests broke/);
   assert.match(html, /HTTP 500 POST \/api\/x\nexit code: 1/);
 });
@@ -90,7 +90,7 @@ test('cancelled and interrupted runs keep their labels and show errors when pres
   for (const status of ['cancelled', 'interrupted']) {
     const run = { ...runs[0], status, result: { error: 'Error: stopped early' } };
     const html = renderToStaticMarkup(createElement(RunList, { runs: [run], selected: run, events: [], placeholder: '', projectId: 8, cancel: () => {} }));
-    assert.match(html, new RegExp(`>${status}</`));
+    assert.match(html, new RegExp(`class="badge ${status}">.*?\\s${status}</span>`));
     assert.match(html, /Error summary<\/strong> <span>Error: stopped early/);
   }
 });

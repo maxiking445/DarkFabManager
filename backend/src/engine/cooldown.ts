@@ -68,8 +68,6 @@ export function requeueAfterQuota(runId: number, ticket: any, role: Role, messag
   pauseAgent(record.provider, record.model, message);
   if (role !== 'implement') return;
   const current = row('SELECT repair_count FROM tickets WHERE id=?', ticket.id)!;
-  // The dispatcher counted this attempt as a repair round when it started; a quota stop must not use one up.
   const repairing = Number(current.repair_count) > 0;
-  if (repairing) run('UPDATE tickets SET repair_count=repair_count-1 WHERE id=?', ticket.id);
   update(ticket.id, 'todo', repairing ? 'repair' : '');
 }
