@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 21,
+  "project_id": 1,
+  "title": "Add Notification Bell with Severity-Based Status Badges",
+  "description": "Currently, users have no centralized overview of open questions, agent errors, blocked tickets, or quota-related issues. Important events can easily go unnoticed unless the user actively monitors individual tickets or runs.",
+  "acceptance": "A Font Awesome notification bell is visible in the top navigation bar across all application views.\n\nA numeric badge displays the total number of unresolved notifications.\n\nCritical errors are indicated by a red badge.\n\nOpen questions, blockers, and quota-related issues are indicated by a yellow badge.\n\nRed takes precedence over yellow when both severity levels are present.\n\nClicking the bell opens a notification panel.\n\nNotifications provide direct navigation to the associated ticket or run, where applicable.\n\nNotification counts and severity update automatically without requiring a page refresh.\n\nResolved issues are automatically removed from the active notification count.\n\nThe badge disappears when no unresolved notifications remain.\n\nNotification state remains consistent across page refreshes and navigation.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Add a notification bell using the Font Awesome fa-bell icon to the application's top navigation bar.\n\nThe notification bell should display a numeric badge indicating the total number of unresolved notifications that require attention.\n\nNotifications should be categorized by severity:\n\nRed: Errors, failed agent executions, and other critical failures.\n\nYellow: Open questions, blocked tickets, exceeded quotas, rate limits, and other issues requiring attention.\n\nNo badge: No unresolved notifications.\n\nIf multiple notification severities exist simultaneously, the badge should display the highest active severity.\n\nClicking the notification bell should open a dropdown or notification panel containing all unresolved notifications. Each notification should include its type, description, timestamp, associated agent, and a direct link to the relevant ticket or run, where applicable.\n\nThe notification count and severity should update automatically when new issues occur or existing issues are resolved.",
+  "unacceptable_behavior": "Requiring a page refresh to update notifications.\n\nDisplaying outdated or incorrect notification counts.\n\nCounting resolved issues as active notifications.\n\nCreating duplicate notifications for the same unresolved issue.\n\nDisplaying notifications without sufficient context.\n\nAllowing critical errors to be visually overridden by warnings.\n\nRemoving unresolved notifications simply because the user has viewed them.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

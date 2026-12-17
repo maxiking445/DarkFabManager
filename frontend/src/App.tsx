@@ -19,6 +19,7 @@ import { useExpandedRun, useRunEvents } from './hooks/useRunConsole.ts';
 import { useSettingsSession } from './hooks/useSettingsSession.ts';
 import { useWorkspaceData } from './hooks/useWorkspaceData.ts';
 import { useCanonicalUrl } from './hooks/useCanonicalUrl.ts';
+import { api } from './services/client.ts';
 import { emptyProject, emptyTicket } from './lib/drafts.ts';
 import { routeHash, type View } from './lib/navigation.ts';
 import type { ProjectDraft } from './services/types.ts';
@@ -63,7 +64,7 @@ export function App() {
       <main>
         <Header view={view} projects={state.projects} projectId={projectId}
           onSelectProject={id => goTo('board', 0, id)}
-          profile={state.profile} attention={state.tickets.filter(t => t.needs_attention)}
+          profile={state.profile} notifications={state.notifications} tickets={state.tickets} onResolveRun={id => api.resolveRunNotification(id).then(refresh).catch(e => setError(String(e)))}
           onEditProfile={() => setEditingProfile(true)} onOpenTicket={session.showTicket} />
         {loaded && requested > 0 && !selected && requested !== projectId && <Alert kind="warning">Project unavailable. Showing the default workspace.</Alert>}
         {invalid && <Alert kind="warning">Unknown link. Showing the board.</Alert>}

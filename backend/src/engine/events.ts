@@ -1,5 +1,6 @@
 import { row, run, transaction } from '../db.ts';
-import { syncAssignee } from './assignees.ts';
+import { needsAttention, syncAssignee } from './assignees.ts';
+import { rememberFailure } from './notifications.ts';
 import { redact } from '../redact.ts';
 
 export { setting } from '../db.ts';
@@ -17,10 +18,14 @@ export function comment(ticketId:number,author:string,text:string,agent?:Comment
   publish('ticket',{ticketId});
   return Number(inserted.lastInsertRowid);
 }
-export function update(ticketId:number,status:string,flag='',reason='',retryAt='') {
+/** `retry` marks a flag that is cleared only to try again, which does not resolve an open failure. */
+export function update(ticketId:number,status:string,flag='',reason='',retryAt='',retry=false) {
   const waitReason=redact(reason);
   transaction(() => {
-    const before = row('SELECT id,status,flag FROM tickets WHERE id=?',ticketId);
+    const before = row('SELECT * FROM tickets WHERE id=?',ticketId);
+    // Clearing a flag that waited for a human resolves it; any other change keeps an open failure.
+    if(!retry&&!flag&&before&&needsAttention(before)) run("UPDATE tickets SET failure='' WHERE id=?",ticketId);
+    else rememberFailure(ticketId);
     run('UPDATE tickets SET status=?,flag=?,wait_reason=?,retry_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',status,flag,waitReason,retryAt,ticketId);
     // The retry budget starts over once the ticket has really moved on.
     const advanced=status==='done'||status==='draft'||(status==='test'&&before?.status!=='test')||(status==='todo'&&before?.status==='ready_check');

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../services/client.ts';
 import type { LiveEvent, RunEvent, State } from '../services/types.ts';
 
-const EMPTY_STATE: State = { projects: [], tickets: [], roles: [], roleCatalog: [], agents: [], jobs: [], runs: [], settings: {}, profile: null,
+const EMPTY_STATE: State = { projects: [], tickets: [], roles: [], roleCatalog: [], agents: [], jobs: [], runs: [], settings: {}, profile: null, notifications: { count: 0, severity: 'none', items: [] },
   onboarding: { status: 'dismissed', step: 'provider', skipped: [], project_id: 0 } };
 
 type Options = {

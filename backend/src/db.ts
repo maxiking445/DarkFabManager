@@ -81,7 +81,7 @@ for (let i = 0; i < migrations.length; i++) {
 
 const dataDir=process.env.DATA_DIR||'./data';
 const ticketColumns=['id','project_id','title','description','acceptance','instructions','test_instructions','role_models','check_config','ticket_type','desired_behavior','unacceptable_behavior','agent_assignments','review_agents','required_capabilities'];
-const runtimeColumns=['status','flag','wait_reason','revision','approved_revision','branch','pr_number','pr_url','repair_count','approved_at','created_at','updated_at','retry_at','retry_count'];
+const runtimeColumns=['status','flag','wait_reason','revision','approved_revision','branch','pr_number','pr_url','repair_count','approved_at','created_at','updated_at','retry_at','retry_count','failure'];
 function ticketPaths(project:any,id:number) { return {spec:join(project.repo_path,'.darkfab','tickets',`DF-${id}.json`),state:join(dataDir,'ticket-state',`DF-${id}.json`)}; }
 function writeIfChanged(path:string,value:string) { if(existsSync(path)&&readFileSync(path,'utf8')===value)return; mkdirSync(dirname(path),{recursive:true}); const temp=`${path}.${process.pid}.tmp`; writeFileSync(temp,value); renameSync(temp,path); }
 function persistTicket(ticket:any,dependencies:number[]) {
@@ -94,7 +94,7 @@ function persistTicket(ticket:any,dependencies:number[]) {
   persistTicketState(ticket, paths.state);
 }
 function persistTicketState(ticket: Record<string, any>, path: string) {
-  const state = Object.fromEntries(runtimeColumns.map(key => [key, ticket[key] ?? (key === 'retry_at' ? '' : key === 'retry_count' ? 0 : null)]));
+  const state = Object.fromEntries(runtimeColumns.map(key => [key, ticket[key] ?? (key === 'retry_at' || key === 'failure' ? '' : key === 'retry_count' ? 0 : null)]));
   writeIfChanged(path, JSON.stringify(state, null, 2) + '\n');
 }
 if(!db.prepare('SELECT 1 FROM schema_migrations WHERE version=3').get()) {
@@ -117,7 +117,9 @@ db.exec(`CREATE TEMP TABLE tickets (
   revision INTEGER NOT NULL DEFAULT 1, approved_revision INTEGER, branch TEXT NOT NULL DEFAULT '',
   pr_number INTEGER, pr_url TEXT NOT NULL DEFAULT '', repair_count INTEGER NOT NULL DEFAULT 0,
   approved_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  retry_at TEXT NOT NULL DEFAULT '', retry_count INTEGER NOT NULL DEFAULT 0
+  retry_at TEXT NOT NULL DEFAULT '', retry_count INTEGER NOT NULL DEFAULT 0,
+  -- The failure that needed a human and is not resolved yet, kept across retries and later flags.
+  failure TEXT NOT NULL DEFAULT ''
 ); CREATE INDEX temp.tickets_queue ON tickets(status,approved_at,id);`);
 if(!(db.prepare('PRAGMA table_info(tickets)').all() as any[]).some(x=>x.name==='review_agents'))db.exec("ALTER TABLE tickets ADD COLUMN review_agents TEXT NOT NULL DEFAULT '[]'");
 export function importProjectTickets(projectId:number) {
@@ -133,7 +135,7 @@ export function importProjectTickets(projectId:number) {
     let tracked=false;
     try {execFileSync('git',['ls-files','--error-unmatch',`.darkfab/tickets/${name}`],{cwd:project.repo_path,stdio:'ignore'});tracked=true}catch{}
     const now=new Date().toISOString();
-    const item={description:'',acceptance:'',instructions:'',test_instructions:'',ticket_type:'story',desired_behavior:'',unacceptable_behavior:'',status:tracked?'done':'draft',flag:'',wait_reason:'',revision:1,approved_revision:null,branch:'',pr_number:null,pr_url:'',repair_count:0,approved_at:null,created_at:now,updated_at:now,retry_at:'',retry_count:0,...spec,...state,project_id:project.id};
+    const item={description:'',acceptance:'',instructions:'',test_instructions:'',ticket_type:'story',desired_behavior:'',unacceptable_behavior:'',status:tracked?'done':'draft',flag:'',wait_reason:'',revision:1,approved_revision:null,branch:'',pr_number:null,pr_url:'',repair_count:0,approved_at:null,created_at:now,updated_at:now,retry_at:'',retry_count:0,failure:'',...spec,...state,project_id:project.id};
     item.role_models=JSON.stringify(spec.role_models||{}); item.check_config=JSON.stringify(spec.check_config||{}); item.agent_assignments=JSON.stringify(spec.agent_assignments||{}); item.review_agents=JSON.stringify(spec.review_agents||[]); item.required_capabilities=JSON.stringify(spec.required_capabilities||{});
     const columns=[...ticketColumns,...runtimeColumns];
     db.prepare(`INSERT INTO temp.tickets(${columns.join(',')}) VALUES (${columns.map(()=>'?').join(',')})`).run(...columns.map(key=>item[key]??null));
@@ -237,6 +239,21 @@ if(scheduledInfo.some(x=>x.name==='project_id'&&x.notnull===1)) {
       SELECT id,project_id,agent_id,title,instructions,utc_time,timezone,enabled,last_date FROM scheduled_jobs_legacy;
     DROP TABLE scheduled_jobs_legacy;`);
 }
+if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='resolved_at'))db.exec('ALTER TABLE runs ADD COLUMN resolved_at TEXT');
+// Tickets are a temp table, so triggers that touch them must be temporary too.
+db.exec(`CREATE TEMP TRIGGER ticket_recovery_resolves_failure AFTER UPDATE OF status ON runs
+  WHEN NEW.status IN ('pass','done') AND NEW.ticket_id!=0
+  BEGIN
+    UPDATE tickets SET failure='' WHERE id=NEW.ticket_id;
+    UPDATE runs SET resolved_at=CURRENT_TIMESTAMP WHERE ticket_id=NEW.ticket_id AND id<NEW.id AND resolved_at IS NULL AND status NOT IN ('queued','running','pending');
+  END;
+  CREATE TEMP TRIGGER ticket_done_resolves_failure AFTER UPDATE OF status ON tickets
+  WHEN NEW.status='done' BEGIN UPDATE tickets SET failure='' WHERE id=NEW.id; END;`);
+// Clearing a ticket flag (or finishing the ticket) persistently resolves its finished runs, so old failures never reappear.
+db.exec(`DROP TRIGGER IF EXISTS ticket_flag_resolves_runs;
+  CREATE TRIGGER ticket_flag_resolves_runs AFTER UPDATE OF flag,status ON tickets
+  WHEN (OLD.flag!='' AND NEW.flag='') OR (NEW.status='done' AND OLD.status!='done')
+  BEGIN UPDATE runs SET resolved_at=CURRENT_TIMESTAMP WHERE ticket_id=NEW.id AND resolved_at IS NULL AND status NOT IN ('queued','running','pending'); END;`);
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='timezone'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'");
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='scope'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN scope TEXT NOT NULL DEFAULT 'project'");
 // Cron jobs leave the daily time unused and persist the next occurrence that has not started yet.
@@ -294,7 +311,7 @@ for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringif
 export function rows(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).all(...args) as Record<string, any>[]; }
 export function row(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).get(...args) as Record<string, any>|undefined; }
 export function setting(key:string) { return row('SELECT value FROM settings WHERE key=?',key)?.value||''; }
-export function run(sql: string, ...args: (string|number|null)[]) { const result=db.prepare(sql).run(...args); if(/\b(tickets|dependencies)\b/i.test(sql)) { if(inTransaction)pendingFlush=true; else flushTickets(); } if(/\b(tickets|dependencies|runs)\b/i.test(sql)) { if(inTransaction)pendingQueueSync=true; else syncQueue(); } return result; }
+export function run(sql: string, ...args: (string|number|null)[]) { const result=db.prepare(sql).run(...args); if(/\b(tickets|dependencies)\b|^UPDATE runs SET status\b/i.test(sql)) { if(inTransaction)pendingFlush=true; else flushTickets(); } if(/\b(tickets|dependencies|runs)\b/i.test(sql)) { if(inTransaction)pendingQueueSync=true; else syncQueue(); } return result; }
 export function json(value: unknown) { return JSON.stringify(value); }
 export function parse<T>(value: string, fallback: T): T { try { return JSON.parse(value) as T; } catch { return fallback; } }
 export function transaction<T>(callback: () => T): T {
@@ -311,10 +328,10 @@ export function transaction<T>(callback: () => T): T {
 export function moveTicket(ticket: { id: number; status: string }, status: string, comment: string, synchronize: () => void) {
   transaction(() => {
     if (status === 'ready_check') {
-      db.prepare("UPDATE tickets SET status='ready_check',flag='',wait_reason='',retry_at='',retry_count=0,repair_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(ticket.id);
+      db.prepare("UPDATE tickets SET status='ready_check',flag='',failure='',wait_reason='',retry_at='',retry_count=0,repair_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(ticket.id);
     } else {
       const waitReason = status === 'todo' && ticket.status === 'done' ? 'Returned to Todo' : '';
-      db.prepare("UPDATE tickets SET status=?,flag='',wait_reason=?,retry_at='',retry_count=0,repair_count=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status, waitReason, ticket.id);
+      db.prepare("UPDATE tickets SET status=?,flag='',failure='',wait_reason=?,retry_at='',retry_count=0,repair_count=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status, waitReason, ticket.id);
     }
     if (comment) run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", ticket.id, 'User', comment);
     synchronize();

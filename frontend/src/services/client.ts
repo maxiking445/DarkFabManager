@@ -27,6 +27,7 @@ export const api = {
   // system
   state: () => unwrap(client.GET('/api/state')),
   saveProfile: (body: Body<'UserProfileInput'>) => unwrap(client.PUT('/api/profile', { body })),
+  resolveRunNotification: (id: number) => unwrap(client.POST('/api/notifications/runs/{id}/resolve', { params: { path: { id } } })),
   saveOnboarding: (body: Body<'OnboardingPatch'>) => unwrap(client.PUT('/api/onboarding', { body })),
   providers: () => unwrap(client.GET('/api/providers')),
   providerUsage: (provider: string, refresh = false) =>

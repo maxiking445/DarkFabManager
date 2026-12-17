@@ -36,7 +36,7 @@ export function healStuckTickets(now = new Date()) {
       if (PERMANENT.test(ticket.wait_reason)) needHuman(ticket.id, ticket.status, ticket.wait_reason);
       else update(ticket.id, ticket.status, ticket.flag, ticket.wait_reason, now.toISOString());
     } else if (ticket.flag === 'stale' && !ticket.wait_reason.startsWith('Requirements changed')) {
-      update(ticket.id, ticket.status);
+      update(ticket.id, ticket.status, '', '', '', true);
     } else if (ticket.status === 'progress' && !ticket.flag &&
         !row("SELECT 1 FROM ticket_assignees WHERE ticket_id=? AND kind='human' AND manual=1", ticket.id)) {
       update(ticket.id, 'todo');

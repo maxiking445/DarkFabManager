@@ -43,6 +43,14 @@ paths:
           schema: { type: integer }
       responses:
         '200': { description: 'Workspace state', content: { application/json: { schema: { $ref: '#/components/schemas/State' } } } }
+  /api/notifications/runs/{id}/resolve:
+    post:
+      tags: [system]
+      operationId: resolveRunNotification
+      summary: Mark a failed ticketless run as resolved so it stops counting
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: Resolved, content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean } } } } } }
   /api/providers:
     get:
       tags: [integrations]
@@ -1321,7 +1329,7 @@ components:
         project_id: { type: integer, minimum: 0 }
     State:
       type: object
-      required: [onboarding, projects, tickets, settings, roles, roleCatalog, agents, jobs, runs, profile]
+      required: [onboarding, projects, tickets, settings, roles, roleCatalog, agents, jobs, runs, profile, notifications]
       properties:
         profile:
           anyOf:
@@ -1336,6 +1344,32 @@ components:
         agents: { type: array, items: { $ref: '#/components/schemas/AgentProfile' } }
         jobs: { type: array, items: { $ref: '#/components/schemas/ScheduledJob' } }
         runs: { type: array, description: The latest 100 runs, items: { $ref: '#/components/schemas/Run' } }
+        notifications: { $ref: '#/components/schemas/Notifications' }
+    Notifications:
+      type: object
+      description: Unresolved issues that need a human, across all projects. Derived from live state, never from what was viewed.
+      required: [count, severity, items]
+      properties:
+        count: { type: integer }
+        severity: { type: string, enum: [none, yellow, red], description: Highest active severity }
+        items: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+    Notification:
+      type: object
+      required: [id, severity, kind, type, title, reasons, project_id, project_name, ticket_id, run_id, agent, created_at, link]
+      properties:
+        id: { type: string, description: 'Stable key: ticket:<id>, run:<id> or provider:<name>:<model>' }
+        severity: { type: string, enum: [red, yellow] }
+        kind: { type: string, enum: [ticket, run, provider] }
+        type: { type: string }
+        title: { type: string }
+        reasons: { type: array, items: { type: string } }
+        project_id: { type: integer }
+        project_name: { type: string }
+        ticket_id: { type: integer }
+        run_id: { type: integer }
+        agent: { type: string }
+        created_at: { type: string }
+        link: { type: string, description: Hash route of the ticket, run or provider settings }
     ProviderStatus:
       type: object
       required: [available, detail, models]
