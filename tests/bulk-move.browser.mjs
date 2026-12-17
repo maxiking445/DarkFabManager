@@ -13,6 +13,7 @@ test('board selection, group drag, keyboard and touch moves share the same workf
   const dir = mkdtempSync(join(tmpdir(), 'bulk-move-browser-'));
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
   const { app } = await import('../backend/src/index.ts');
+  await app.inject({ method: 'PUT', url: '/api/onboarding', payload: { status: 'dismissed' } });
   await app.inject({ method: 'PUT', url: '/api/profile', payload: { name: 'Browser User' } });
   const { run } = await import('../backend/src/db.ts');
   run("INSERT INTO projects(id,name,repo_path) VALUES (1,'Example',?)", dir);

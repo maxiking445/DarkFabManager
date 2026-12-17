@@ -10,6 +10,7 @@ test('profile setup, live avatars, Board filters and ticket notifications work t
   const dir = mkdtempSync(join(tmpdir(), 'darkfab-browser-profile-'));
   Object.assign(process.env, { DATA_DIR: join(dir, 'data'), NODE_ENV: 'test' });
   const { app } = await import('../backend/src/app.ts');
+  await app.inject({ method: 'PUT', url: '/api/onboarding', payload: { status: 'dismissed' } });
   const { db, run } = await import('../backend/src/db.ts');
   const { update } = await import('../backend/src/engine/events.ts');
   const root = await app.listen({ host: '127.0.0.1', port: 0 });

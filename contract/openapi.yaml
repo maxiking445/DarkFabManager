@@ -59,6 +59,15 @@ paths:
       responses:
         '200': { description: 'Saved profile', content: { application/json: { schema: { $ref: '#/components/schemas/UserProfile' } } } }
         '400': { $ref: '#/components/responses/Error' }
+  /api/onboarding:
+    put:
+      tags: [system]
+      operationId: saveOnboarding
+      summary: Update the installation-wide progress of the setup guide
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OnboardingPatch' } } } }
+      responses:
+        '200': { description: 'Saved progress', content: { application/json: { schema: { $ref: '#/components/schemas/Onboarding' } } } }
+        '400': { $ref: '#/components/responses/Error' }
   /api/events:
     get:
       tags: [system]
@@ -315,10 +324,81 @@ paths:
     post:
       tags: [tickets]
       operationId: addTicketComment
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string } } } } } }
+      description: |
+        JSON adds a human text comment. Multipart attaches one screenshot from a running agent run and
+        needs an upload token (`Authorization: Bearer`), which only the manager's capture helper receives.
+        The image must be a single-frame PNG or JPEG of at most 5 MiB, 4096 pixels per side and 16777216 pixels.
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [body], properties: { body: { type: string } } } }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [body, runId, screenshot]
+              properties:
+                body: { type: string }
+                runId: { type: integer }
+                screenshot: { type: string, format: binary }
       responses:
         '201': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/screenshots:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: requestTicketScreenshot
+      description: |
+        Used by a running agent run. The manager captures the page with headless Chromium and attaches it
+        to a ticket comment. Needs the run's request token (`Authorization: Bearer`); it cannot upload images.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, body]
+              properties:
+                url: { type: string, description: http or https only }
+                body: { type: string }
+                width: { type: integer, minimum: 1, maximum: 4096 }
+                height: { type: integer, minimum: 1, maximum: 4096 }
+                fullPage: { type: boolean }
+      responses:
+        '201': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/attachments/{attachmentId}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { name: attachmentId, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [tickets]
+      operationId: getTicketAttachment
+      responses:
+        '200': { description: Full-size screenshot, content: { image/png: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/attachments/{attachmentId}/thumbnail:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { name: attachmentId, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [tickets]
+      operationId: getTicketAttachmentThumbnail
+      responses:
+        '200': { description: Thumbnail fitted within 320x180, content: { image/png: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } } }
+        '404': { $ref: '#/components/responses/Error' }
   /api/tickets/{id}/move:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -903,6 +983,21 @@ components:
         role_name: { type: string, description: Role label snapshot used if the role was removed }
         body: { type: string }
         created_at: { type: string }
+        attachment:
+          oneOf:
+            - { $ref: '#/components/schemas/Attachment' }
+            - { type: 'null' }
+    Attachment:
+      type: object
+      required: [id, run_id, width, height, url, thumbnail_url, available]
+      properties:
+        id: { type: integer }
+        run_id: { type: integer }
+        width: { type: integer }
+        height: { type: integer }
+        url: { type: string }
+        thumbnail_url: { type: string }
+        available: { type: boolean, description: False when a stored file is missing }
     Check:
       type: object
       required: [id, ticket_id, kind, status, evidence]
@@ -1124,14 +1219,31 @@ components:
         'role:review': { $ref: '#/components/schemas/ModelChoice' }
         'role:ux': { $ref: '#/components/schemas/ModelChoice' }
       additionalProperties: false
+    Onboarding:
+      type: object
+      required: [status, step, skipped, project_id]
+      properties:
+        status: { type: string, enum: [pending, dismissed, completed], description: The guide opens by itself while pending }
+        step: { type: string, enum: [provider, project, team] }
+        skipped: { type: array, items: { type: string, enum: [provider, project] } }
+        project_id: { type: integer, description: Project shown in the team step, 0 for none }
+    OnboardingPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [pending, dismissed, completed] }
+        step: { type: string, enum: [provider, project, team] }
+        skipped: { type: array, items: { type: string, enum: [provider, project] } }
+        project_id: { type: integer, minimum: 0 }
     State:
       type: object
-      required: [projects, tickets, settings, roles, roleCatalog, agents, jobs, runs, profile]
+      required: [onboarding, projects, tickets, settings, roles, roleCatalog, agents, jobs, runs, profile]
       properties:
         profile:
           anyOf:
             - $ref: '#/components/schemas/UserProfile'
             - type: 'null'
+        onboarding: { $ref: '#/components/schemas/Onboarding' }
         projects: { type: array, items: { $ref: '#/components/schemas/Project' } }
         tickets: { type: array, items: { $ref: '#/components/schemas/Ticket' } }
         settings: { $ref: '#/components/schemas/Settings' }

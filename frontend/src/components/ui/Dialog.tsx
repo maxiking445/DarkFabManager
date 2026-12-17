@@ -13,12 +13,14 @@ type DialogProps = {
   restoreFocus?: () => HTMLElement | null;
   bodyClassName?: string;
   wide?: boolean;
+  /** Label of the button next to the actions that closes the dialog. */
+  dismissLabel?: string;
 };
 
 export const DialogErrorContext = createContext('');
 
 export function Dialog({
-  title, description, onDismiss, actions, children, error, restoreFocus, bodyClassName, wide,
+  title, description, onDismiss, actions, children, error, restoreFocus, bodyClassName, wide, dismissLabel = 'Cancel',
 }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -78,7 +80,7 @@ export function Dialog({
       <div ref={body} className={bodyClassName ? `dialog-body ${bodyClassName}` : 'dialog-body'}>{children}</div>
       {message && <div className="dialog-error" role="alert">{message}</div>}
       <div className="dialog-actions">
-        <button type="button" className="ghost" onClick={onDismiss}>Cancel</button>
+        <button type="button" className="ghost" onClick={onDismiss}>{dismissLabel}</button>
         {actions}
       </div>
     </dialog>,
