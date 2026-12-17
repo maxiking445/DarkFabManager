@@ -88,7 +88,7 @@ async function ollama(input:AgentInput): Promise<AgentOutput> {
       input.log(`${name}: ${redact(output,input.env).slice(0,500)}`); messages.push({role:'tool',content:output});
     }
   }
-  return {outcome:'blocked',summary:'Tool cycle limit reached',evidence:[],questions:[],conflicts:[]};
+  return {outcome:'blocked',summary:'Tool cycle limit reached',evidence:[],questions:[],conflicts:[],errorType:'failure'};
 }
 /** Runs an agent. Everything it reports is redacted here, before callers store or stream it. */
 export async function executeAgent(input: AgentInput): Promise<AgentOutput> {

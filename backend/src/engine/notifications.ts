@@ -20,13 +20,21 @@ const flagLabels: Record<string, string> = {
   stale: 'Stale', prerequisite: 'Missing prerequisite', quota: 'Quota or rate limit reached'
 };
 /** Flags that mean a run stopped; only these inherit red from a failed run, so a question never revives an old failure. */
-const stoppedByFailure = new Set(['blocked', 'needs_human', 'capability', 'auth', 'model', 'prerequisite']);
+const stoppedByFailure = new Set(['blocked', 'needs_human', 'capability', 'auth', 'model', 'prerequisite', 'approval_needed']);
 const failedRun = new Set(['failed', 'fail']);
 const oneLine = (text: unknown) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
 
 function runError(run: any) {
   const result = parse<any>(run.result, {});
   return oneLine(result.error || (failedRun.has(run.status) || run.status === 'blocked' ? result.summary : ''));
+}
+
+/** A blocked run is a failure when it threw, or when its structured outcome names a technical error. */
+function isFailure(run: any) {
+  if (failedRun.has(run.status)) return true;
+  if (run.status !== 'blocked') return false;
+  const { error, errorType } = parse<any>(run.result, {});
+  return !!error || (!!errorType && errorType !== 'quota');
 }
 
 function agentName(run: any) {
@@ -49,7 +57,7 @@ export function notifications(): NotificationItem[] {
     if (ticket.flag === 'quota' && latest) quotaAgents.push({ provider: String(latest.provider || ''), model: String(latest.model || '') });
     // An unresolved failure stays active while a retry is queued or running, so judge by the last finished run.
     const finished = row("SELECT * FROM runs WHERE ticket_id=? AND status NOT IN ('queued','running','pending') AND resolved_at IS NULL ORDER BY id DESC LIMIT 1", ticket.id);
-    const failed = !!finished && (failedRun.has(finished.status) || (finished.status === 'blocked' && !!parse<any>(finished.result, {}).error)) && stoppedByFailure.has(ticket.flag);
+    const failed = !!finished && isFailure(finished) && stoppedByFailure.has(ticket.flag);
     const red = failureFlags.has(ticket.flag) || failed;
     const reasons = [flagLabels[ticket.flag] || ticket.flag];
     for (const extra of [oneLine(ticket.wait_reason), finished && (failed || red) ? runError(finished) : '']) {

@@ -91,5 +91,19 @@ test('old failures do not revive, retries keep failures, unrelated providers sti
   const item = notifications().find(i => i.ticket_id === 30)!;
   assert.equal(item.severity, 'red');
   assert.ok(item.reasons.includes('tool crashed'));
+  // Structured blocked outcomes carry errorType and summary instead of error.
+  const blockedOutcome = (id: number, result: object, flag: string) => {
+    run("INSERT INTO tickets(id,project_id,title) VALUES (?,1,'Structured')", id);
+    run("INSERT INTO runs(ticket_id,role,provider,status,snapshot,result) VALUES (?,'implement','codex','blocked','{}',?)", id, JSON.stringify(result));
+    update(id, 'progress', flag, 'stuck');
+    return notifications().find(i => i.ticket_id === id)!;
+  };
+  for (const [id, errorType, flag] of [[40, 'failure', 'blocked'], [41, 'environment', 'needs_human'], [42, 'prerequisite', 'prerequisite'], [43, 'approval_needed', 'approval_needed']] as const) {
+    const structured = blockedOutcome(id, { outcome: 'blocked', errorType, summary: 'Execution crashed' }, flag);
+    assert.equal(structured.severity, 'red', errorType);
+    assert.ok(structured.reasons.includes('Execution crashed'));
+  }
+  // A blocker the agent reports without a technical error stays yellow.
+  assert.equal(blockedOutcome(44, { outcome: 'blocked', summary: 'Waiting for access' }, 'blocked').severity, 'yellow');
   await app.close(); db.close(); rmSync(dir, { recursive: true, force: true });
 });
