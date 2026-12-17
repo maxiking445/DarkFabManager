@@ -161,6 +161,39 @@ test('blocks committed database passwords by file name and by content', async ()
   assert.ok(!existsSync(join(hub, 'me', 'database.git')));
 });
 
+test('blocks committed API keys and other generic secrets', async () => {
+  const { repo, id } = await project('api-keys');
+  // Assembled at run time so that no secret-shaped text is stored in this repository.
+  const value = ['q8Rk2', 'mZ7pLw4Tn'].join('');
+  const files: Record<string, string> = {
+    'settings.json': `{"api_key": "${value}"}\n`,
+    'client.ts': `const stripeApiKey: string = '${value}';\n`,
+    'settings.py': `SECRET_KEY = '${value}'\n`,
+    'service.yml': `auth_token: ${value}\n`,
+    'app.properties': `app.client.secret=${value}\n`,
+    'map.php': `$config['access_token'] = '${value}';\n`,
+    'request.sh': `curl -H "Authorization: Bearer ${value}${value}" https://example.invalid\n`,
+    'web.config': `<add value="Server=db;Password=${value};" />\n`,
+    'pom.xml': `<password>${value}</password>\n`,
+    'remote.txt': `https://deploy:${value}@example.invalid/app.git\n`
+  };
+  for (const [file, content] of Object.entries(files)) commit(repo, file, content);
+  // The blocker lists ten files by name.
+  const view = await preview(id);
+  for (const file of Object.keys(files)) assert.ok(view.blockers.join('\n').includes(file), file);
+  assert.equal((await publish(id, 'api-keys', view.commit)).statusCode, 409);
+  assert.ok(!existsSync(join(hub, 'me', 'api-keys.git')));
+});
+
+test('allows key and token fields that hold no literal secret', async () => {
+  const { repo, id } = await project('no-keys');
+  commit(repo, 'api.ts', "const apiKey = process.env.API_KEY;\nconst TOKEN = 'access_token';\nconst headers = { apiKey: 'X-API-KEY', token: '' };\nlet token: string;\nconst key = 'darkfab-project-id';\n");
+  commit(repo, 'ci.yml', 'api_key: ${{ secrets.API_KEY }}\ntoken: <your token>\nsecretName: my-tls-secret\nsecrets: inherit\nid-token: write\n');
+  commit(repo, 'package.json', '{"dependencies": {"js-tokens": "^4.0.0", "csrf-token": "^1.0.0-beta.1"}}\n');
+  commit(repo, 'docs.md', 'Send `Authorization: Bearer <token>`.\n');
+  assert.deepEqual((await preview(id)).blockers, []);
+});
+
 test('allows password fields that hold no literal password', async () => {
   const { repo, id } = await project('no-passwords');
   commit(repo, 'login.ts', "const password = req.body.password;\nconst user = { password: '', kind: 'password' };\nif (password === 'abc') {}\n");

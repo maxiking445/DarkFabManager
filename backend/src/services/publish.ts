@@ -29,26 +29,44 @@ const TEMPLATE = /\.(example|sample|template|dist)$/i;
 const SECRET_TOKEN = [
   '-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----', 'gh[pousr]_[A-Za-z0-9]{36}', 'github_pat_[A-Za-z0-9_]{60}', 'glpat-[A-Za-z0-9_-]{20}',
   'sk-ant-[A-Za-z0-9_-]{40}', 'sk-(proj|svcacct)-[A-Za-z0-9_-]{40}', 'sk_live_[A-Za-z0-9]{24}', '(AKIA|ASIA)[0-9A-Z]{16}',
-  'AIza[0-9A-Za-z_-]{35}', 'xox[abprs]-[0-9]{8,}-[A-Za-z0-9-]{10,}', 'npm_[A-Za-z0-9]{36}'
+  'AIza[0-9A-Za-z_-]{35}', 'xox[abprs]-[0-9]{8,}-[A-Za-z0-9-]{10,}', 'npm_[A-Za-z0-9]{36}', 'sk-[A-Za-z0-9]{32,}',
+  'eyJ[A-Za-z0-9_-]{10,}[.]eyJ[A-Za-z0-9_-]{10,}[.][A-Za-z0-9_-]{10,}'
 ].join('|');
 /** Credential settings with a literal value (matched ignoring case). */
 const SECRET_SETTING = '(aws_?secret_?access_?key|secret_?access_?key|aws_?session_?token|client_?secret|accountkey)["\']?[[:space:]]*[:=][[:space:]]*["\']?[A-Za-z0-9/+_~-]{32,}';
 
-// Passwords have no fixed shape: git finds candidate lines, which are then checked for a literal value.
+// Passwords, API keys and other secrets have no fixed shape: git finds candidate lines, which are then checked for a literal value.
 /** POSIX extended regular expression for `git log -G`, matched ignoring case. */
-const PASSWORD_CANDIDATE = '(password|passwd|pwd)["\'`]?[[:space:]]*[:=]|://[^/[:space:]]*:[^/[:space:]]+@';
-/** `password = "value"` in any file, also with a type annotation. */
-const QUOTED_PASSWORD = /(?:password|passwd|pwd)["'`]?\]?(?:\s*:\s*\w+(?=\s*=))?\s*(?:=>|:=|[:=])\s*(["'`])((?:(?!\1)\S){3,})\1/i;
-/** `password: value` without quotes, which is only a literal in configuration files. */
-const PLAIN_PASSWORD = /^\s*(?:-\s+)?(?:export\s+|ENV\s+)?[\w.-]*(?:password|passwd|pwd)\s*[:=]\s*([^\s"'`#]{3,})\s*(?:#.*)?$/i;
+const VALUE_CANDIDATE = '(password|passwd|pwd|passphrase|secret|key|token|key[_-]?base)["\'`]?]?[[:space:]]*[:=]|://[^/[:space:]]*:[^/[:space:]]+@|bearer[[:space:]]+[A-Za-z0-9._~+/-]{20}|<(password|passwd|pwd)>';
+const PASSWORD_KEY = /(?:password|passwd|pwd|passphrase)/.source;
+/** Setting names that hold a generic secret, also as the end of a longer name such as `STRIPE_API_KEY`. */
+const SECRET_KEY = /(?:api[_-]?key|secret|secret[_-]?key(?:[_-]?base)?|access[_-]?key|private[_-]?key|auth[_-]?key|encryption[_-]?key|signing[_-]?key|token)/.source;
+/** `key = "value"` in any file, also with a type annotation. */
+const quoted = (key: string) => new RegExp(key + /["'`]?\]?(?:\s*:\s*\w+(?=\s*=))?\s*(?:=>|:=|[:=])\s*(["'`])((?:(?!\1)\S){3,})\1/.source, 'i');
+/** `key: value` without quotes, which is only a literal in configuration files. */
+const plain = (key: string) => new RegExp(/^\s*(?:-\s+)?(?:export\s+|ENV\s+)?[\w.-]*/.source + key + /\s*[:=]\s*([^\s"'`#]{3,})\s*(?:#.*)?$/.source, 'i');
+const QUOTED_PASSWORD = quoted(PASSWORD_KEY), PLAIN_PASSWORD = plain(PASSWORD_KEY);
+const QUOTED_SECRET = quoted(SECRET_KEY), PLAIN_SECRET = plain(SECRET_KEY);
+/** `Password=value` inside a connection string. */
+const CONNECTION_PASSWORD = /;\s*(?:password|pwd)\s*=\s*([^;"'\s]{3,})/i;
+const XML_PASSWORD = /<(?:password|passwd|pwd)>([^<\s]{3,})<\//i;
+const BEARER = /\bbearer\s+((?=[A-Za-z._~+/-]*\d)[A-Za-z0-9._~+/-]{20,})/i;
 const CONFIG_FILE = /(\.(ya?ml|ini|properties|conf|cfg|cnf|toml|env)|(^|\/)(\.env|Dockerfile)[^/]*)$/i;
-const URL_PASSWORD = /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|amqps?)(?:\+\w+)?:\/\/[^/\s:@"']*:([^/\s@"']+)@/i;
+const URL_PASSWORD = /\b(?:https?|ftp|postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|amqps?)(?:\+\w+)?:\/\/[^/\s:@"']*:([^/\s@"']+)@/i;
 /** References to a value stored elsewhere and obvious placeholders. */
 const PLACEHOLDER = /^([$<{%!*&|>[]|\/run\/secrets\/|(null|nil|none|true|false|string|undefined|change[-_]?me|x+|~)[,;]?$)/i;
 
-function hasPassword(file: string, line: string) {
-  const values = [QUOTED_PASSWORD.exec(line)?.[2], URL_PASSWORD.exec(line)?.[1], CONFIG_FILE.test(file) ? PLAIN_PASSWORD.exec(line)?.[1] : undefined];
-  return values.some(value => value !== undefined && !PLACEHOLDER.test(value));
+/** Names of settings, headers or storage entries (`access_token`, `X-API-KEY`) and version ranges, not secrets. */
+const NAME = /^(?:(?:[a-z]+|[A-Z]+)(?:[_.:\/-](?:[a-z]+|[A-Z]+))+[,;]?$|[\^~>=])/;
+
+function hasSecret(file: string, line: string) {
+  const config = CONFIG_FILE.test(file);
+  const passwords = [QUOTED_PASSWORD.exec(line)?.[2], config ? PLAIN_PASSWORD.exec(line)?.[1] : undefined,
+    URL_PASSWORD.exec(line)?.[1], CONNECTION_PASSWORD.exec(line)?.[1], XML_PASSWORD.exec(line)?.[1], BEARER.exec(line)?.[1]];
+  // Generic keys also name many harmless settings, so their value must look like a secret.
+  const secrets = [QUOTED_SECRET.exec(line)?.[2], config ? PLAIN_SECRET.exec(line)?.[1] : undefined]
+    .filter(value => value !== undefined && value.length >= 8 && !NAME.test(value));
+  return [...passwords, ...secrets].some(value => value !== undefined && !PLACEHOLDER.test(value));
 }
 
 async function exec(bin: string, args: string[], cwd: string, timeout = 120000) {
@@ -96,12 +114,12 @@ async function inspect(p: any) {
     const search = async (...pattern: string[]) => paths(await git(cwd, ...log, '--text', ...pattern, commit));
     const secrets = [...new Set([...await search(`-G${SECRET_TOKEN}`), ...await search('--regexp-ignore-case', `-G${SECRET_SETTING}`)])];
     if (secrets.length) blockers.push(`Possible access tokens or private keys were found in the history of: ${list(secrets)}. Remove them from the history before publishing.`);
-    const passwords: string[] = [];
-    for (const file of await search('--regexp-ignore-case', `-G${PASSWORD_CANDIDATE}`)) {
+    const literals: string[] = [];
+    for (const file of await search('--regexp-ignore-case', `-G${VALUE_CANDIDATE}`)) {
       const patch = await git(cwd, 'log', '-m', '--root', '--no-renames', '--no-textconv', '--no-ext-diff', '--no-color', '--text', '--format=', '-p', '--unified=0', commit, '--', `:(literal)${file}`);
-      if (patch.split('\n').some(line => line.startsWith('+') && !line.startsWith('+++ ') && hasPassword(file, line.slice(1)))) passwords.push(file);
+      if (patch.split('\n').some(line => line.startsWith('+') && !line.startsWith('+++ ') && hasSecret(file, line.slice(1)))) literals.push(file);
     }
-    if (passwords.length) blockers.push(`Possible passwords were found in the history of: ${list(passwords)}. Remove them from the history before publishing.`);
+    if (literals.length) blockers.push(`Possible passwords, API keys or other secrets were found in the history of: ${list(literals)}. Remove them from the history before publishing.`);
     // Commit messages are pushed as well.
     const messages = (await git(cwd, 'log', '-E', `--grep=${SECRET_TOKEN}`, '--format=%h', commit)).split('\n').filter(Boolean);
     if (messages.length) blockers.push(`Possible access tokens or private keys were found in the messages of commits: ${list(messages)}. Remove them from the history before publishing.`);
