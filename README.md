@@ -114,18 +114,20 @@ The end-to-end GitHub flow needs a valid authenticated `gh` session, reachable G
 
 **Settings → Tools** is the catalog of MCP tools for the agents DarkFab runs. It contains the built-in **DarkFab** tool (server name `darkfab-manager`); installing other tools is not supported. DarkFab is enabled for Codex and Claude by default. Ollama and GitHub are not supported.
 
-The global switch and each provider link are saved in the database and applied immediately and at every start to the CLI configuration of the DarkFab process of the container (`./data/home`). When DarkFab runs outside Docker it does not read or change any CLI configuration and shows the links as **unverified**; disabled links still block the tool for new runs. Disabling blocks the tool for new runs and removes only a `darkfab-manager` registration that DarkFab recorded writing itself. Any other registration is left alone, even one with this app's own address. This includes registrations made by earlier releases, which kept no such record; to remove one, run `claude mcp remove --scope user darkfab-manager` or `codex mcp remove darkfab-manager` inside the container. A link shows **configured** only after the provider CLI reports the registration and tool discovery succeeds; otherwise it shows **unverified** or **failed**. The switches control the MCP registration, they are not a security boundary: an agent with a shell can still reach the local HTTP API.
+The global switch and each provider link are saved in the database and applied immediately and at every start to the CLI configuration of the DarkFab process of the container (`./data/home`). When DarkFab runs outside Docker it does not read or change any CLI configuration and shows the links as **unverified**; disabled links still block the tool for new runs. Disabling blocks the tool for new runs and removes only a `darkfab-manager` registration that DarkFab recorded writing itself. Any other registration is left alone, even one with this app's own address. This includes registrations made by earlier releases, which kept no such record; to remove one, run `claude mcp remove --scope user darkfab-manager` or `codex mcp remove darkfab-manager` inside the container. DarkFab registers the tool with a reference to `DARKFAB_MCP_TOKEN` (never the value), which the agents it starts inherit; a registration without it shows **failed**. A link shows **configured** only after the provider CLI reports the registration and tool discovery succeeds; otherwise it shows **unverified** or **failed**. The switches control the MCP registration, they are not a security boundary: an agent with a shell can still reach the local HTTP API.
 
 ### Access from your own computer
 
 **Set up host access** on the same tab shows the commands to copy into your own terminal, for example:
 
 ```sh
-claude mcp add --scope user --transport http darkfab-manager http://127.0.0.1:3000/mcp
-codex mcp add darkfab-manager --url http://127.0.0.1:3000/mcp
+claude mcp add --scope user --transport http darkfab-manager http://127.0.0.1:3000/mcp --header 'Authorization: Bearer ${DARKFAB_MCP_TOKEN}'
+codex mcp add darkfab-manager --url http://127.0.0.1:3000/mcp --bearer-token-env-var DARKFAB_MCP_TOKEN
 ```
 
 DarkFab does not change your computer's configuration and Docker Compose mounts no host CLI directory. Recreate containers from earlier versions with `docker compose up -d --build` to drop the old mount.
+
+MCP requests need a bearer token: set `DARKFAB_MCP_TOKEN` for your own CLI and `DARKFAB_MCP_ADMIN_TOKEN` for sensitive operations. Tokens, all management tools and the error format are described in [docs/mcp.md](docs/mcp.md).
 
 Use MCP's `list_agents`, `get_agent`, `create_agent`, `update_agent` and `delete_agent` to manage worker profiles. Agent IDs are numeric and the `roles` array uses role catalog keys. Use `list_roles`, `get_role`, `create_role`, `update_role` and `delete_role` to manage the catalog. A role's key is fixed at creation. Use `project_id` on `update_role` to save a project's instructions for that role. Omit it to edit global instructions.
 

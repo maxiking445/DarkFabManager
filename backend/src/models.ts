@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process';
 /** One request against `codex app-server`; undefined when the CLI is missing, fails or does not answer in time. */
 export function codexRequest(method:string,params?:unknown,timeout=8000):Promise<any> {
   return new Promise(resolve=>{
-    const child=spawn('codex',['app-server','--listen','stdio://'],{stdio:['pipe','pipe','pipe'],env:process.env});
+    const {DARKFAB_MCP_ADMIN_TOKEN:_adminToken,...env}=process.env;
+    const child=spawn('codex',['app-server','--listen','stdio://'],{stdio:['pipe','pipe','pipe'],env});
     let finished=false,buffer='';
     const finish=(result?:unknown)=>{if(finished)return;finished=true;clearTimeout(timer);child.kill('SIGTERM');resolve(result)};
     const timer=setTimeout(()=>finish(),timeout);

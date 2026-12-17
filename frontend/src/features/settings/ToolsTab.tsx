@@ -10,8 +10,8 @@ const label = (provider: string) => provider === 'github' ? 'GitHub' : provider[
 function hostCommands() {
   const url = `${location.origin}/mcp`;
   return [
-    { provider: 'Claude', command: `claude mcp add --scope user --transport http darkfab-manager ${url}` },
-    { provider: 'Codex', command: `codex mcp add darkfab-manager --url ${url}` },
+    { provider: 'Claude', command: `claude mcp add --scope user --transport http darkfab-manager ${url} --header 'Authorization: Bearer \${DARKFAB_MCP_TOKEN}'` },
+    { provider: 'Codex', command: `codex mcp add darkfab-manager --url ${url} --bearer-token-env-var DARKFAB_MCP_TOKEN` },
   ];
 }
 
@@ -22,6 +22,7 @@ function HostAccess() {
     <Button aria-expanded={open} onClick={() => setOpen(!open)}>Set up host access</Button>
     {open && <>
       <p className="muted">To use DarkFab from your own Claude or Codex, run the command in a terminal on your computer, then restart the CLI. DarkFab does not change your computer's configuration.</p>
+      <p className="muted">Requests need a token. Set <code>DARKFAB_MCP_TOKEN</code> to the same value (at least 16 characters) for DarkFab and in the environment of your CLI.</p>
       {hostCommands().map(({ provider, command }) => <div key={provider}>
         <strong>{provider}</strong>
         <pre className="snapshot">{command}</pre>

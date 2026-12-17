@@ -1,3 +1,4 @@
+import { ServiceError } from './services/errors.ts';
 import { z } from 'zod';
 import { roleIconNames } from '@darkfab/contract/role-icons';
 import { defaults, json, parse, row, rows, run, transaction } from './db.ts';
@@ -5,9 +6,9 @@ import { refreshQueuedAssignees } from './engine/assignees.ts';
 import { publish } from './engine/events.ts';
 const defaultRoleIcon = 'gears';
 
-export class ProfileError extends Error {
-  constructor(message: string, readonly status: 400 | 404 | 409) {
-    super(message);
+export class ProfileError extends ServiceError {
+  constructor(message: string, status: 400 | 404 | 409) {
+    super(message, status);
   }
 }
 

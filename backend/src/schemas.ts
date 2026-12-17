@@ -69,12 +69,32 @@ export const runHistorySchema = z.object({
   limit: z.coerce.number().int().positive().max(1_000_000).default(100)
 });
 
-export const settingKeys = [
-  'paused', 'limits', 'providerLimits', 'autoRetryQuota', 'retryMinutes', 'agentPermissions',
-  'role:clarify', 'role:implement', 'role:test', 'role:review', 'role:ux'
-];
+/** The roles a ticket passes through. */
+export const workflowRoles = ['clarify', 'implement', 'test', 'review', 'ux'] as const;
+
+const modelChoice = z.looseObject({ provider: z.string().optional(), model: z.string().optional() });
+const concurrency = z.record(z.string(), z.number().int().nonnegative());
+
+/** Any subset of the manager settings (SettingsPatch in the contract). Unknown keys are rejected. */
+export const settingsSchema = z.strictObject({
+  paused: z.boolean(),
+  limits: concurrency,
+  providerLimits: concurrency,
+  autoRetryQuota: z.boolean(),
+  retryMinutes: z.number().nonnegative(),
+  agentPermissions: z.looseObject({
+    codexApproval: z.string().optional(), claudeMode: z.string().optional(), claudeAllowedTools: z.string().optional()
+  }),
+  'role:clarify': modelChoice, 'role:implement': modelChoice, 'role:test': modelChoice,
+  'role:review': modelChoice, 'role:ux': modelChoice
+}).partial();
 
 export const resumableFlags = [
   'interrupted', 'cancelled', 'blocked', 'auth', 'quota', 'environment', 'model',
   'approval_needed', 'capability', 'checks_failed', 'merge_wait', 'stale', 'paused', 'pr_closed', 'prerequisite', 'failure'
 ];
+
+/** Whether a human may resume the ticket. */
+export function isResumable(ticket: Record<string, any>) {
+  return resumableFlags.includes(ticket.flag) || (['question', 'needs_human'].includes(ticket.flag) && ticket.status !== 'draft');
+}

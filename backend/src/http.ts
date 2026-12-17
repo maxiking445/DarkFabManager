@@ -1,10 +1,21 @@
 import { resolve } from 'node:path';
 import type { FastifyReply } from 'fastify';
 import { managedRepoPath } from './repositories.ts';
+import { ServiceError } from './services/errors.ts';
 
 /** Sends the contract's `Error` body. */
 export function bad(reply: FastifyReply, message: string, status = 400) {
   return reply.code(status).send({ error: message });
+}
+
+/** Runs a service operation and maps ServiceError to the contract's Error body. */
+export async function respond(reply: FastifyReply, operation: () => unknown, status = 200) {
+  try {
+    return reply.code(status).send(await operation());
+  } catch (error) {
+    if (error instanceof ServiceError) return bad(reply, error.message, error.status);
+    throw error;
+  }
 }
 
 /** Numeric `:id` path parameter. */

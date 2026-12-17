@@ -3,21 +3,25 @@
 import { existsSync } from 'node:fs';
 import { command, type Result } from './process.ts';
 import { redact } from './redact.ts';
+import { CLIENT_TOKEN_VARIABLE } from './services/mcp-auth.ts';
 import {
   MCP_PROVIDERS, TOOL_CATALOG, TOOL_PROVIDERS, isMcpProvider, mcpUrl, profileNames, savedSwitch, saveSwitch, seedSwitch,
   toolActive, ownedUrl, saveOwnedUrl, forgetOwnedUrl, type McpProvider, type Tool,
 } from './tool-catalog.ts';
 
 export type LinkState = 'configured' | 'unverified' | 'failed' | 'disabled' | 'unsupported';
+// Only a reference to the variable is stored: both CLIs read the token from their environment.
+const AUTH_HEADER = `Authorization: Bearer \${${CLIENT_TOKEN_VARIABLE}}`;
+
 type Status = { state: LinkState; message: string };
-export type ToolDeps = { execute: typeof command; discover: (url: string) => Promise<string[]>; env: NodeJS.ProcessEnv; inDocker: boolean };
+export type ToolDeps = { execute: typeof command; discover: (url: string, token?: string) => Promise<string[]>; env: NodeJS.ProcessEnv; inDocker: boolean };
 
 /** MCP handshake and tool discovery against the registered URL. */
-export async function discoverTools(url: string): Promise<string[]> {
+export async function discoverTools(url: string, token = process.env[CLIENT_TOKEN_VARIABLE]): Promise<string[]> {
   const call = async (id: number, method: string, params: unknown) => {
     const response = await fetch(url, {
       method: 'POST', signal: AbortSignal.timeout(5000),
-      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token ?? ''}` },
       body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
     });
     const body = await response.json() as any;
@@ -33,7 +37,7 @@ const defaultDeps = (): ToolDeps => ({ execute: command, discover: discoverTools
 type Registration =
   | { kind: 'absent' }
   | { kind: 'unreadable'; error: string }
-  | { kind: 'present'; url: string; enabled: boolean; connected: boolean; detail: string };
+  | { kind: 'present'; url: string; authorized: boolean; enabled: boolean; connected: boolean; detail: string };
 
 const cli = (deps: ToolDeps, provider: McpProvider, args: string[]) =>
   deps.execute(provider, args, process.cwd(), 30000, undefined, undefined, undefined, deps.env);
@@ -54,12 +58,12 @@ async function registration(deps: ToolDeps, provider: McpProvider, tool: Tool): 
   if (provider === 'codex') {
     try {
       const saved = JSON.parse(result.stdout);
-      return { kind: 'present', url: saved.transport?.url || '', enabled: saved.enabled !== false, connected: true, detail: '' };
+      return { kind: 'present', url: saved.transport?.url || '', authorized: saved.transport?.bearer_token_env_var === CLIENT_TOKEN_VARIABLE, enabled: saved.enabled !== false, connected: true, detail: '' };
     } catch { return { kind: 'unreadable', error: 'Codex returned an unreadable configuration' }; }
   }
   const field = (name: string) => new RegExp(`^\\s*${name}:\\s*(.+)$`, 'm').exec(result.stdout)?.[1].trim() || '';
   const status = field('Status');
-  return { kind: 'present', url: field('URL'), enabled: true, connected: /\bconnected\b/i.test(status) && !/fail|not /i.test(status), detail: status };
+  return { kind: 'present', url: field('URL'), authorized: result.stdout.split('\n').some(line => line.trim() === AUTH_HEADER), enabled: true, connected: /\bconnected\b/i.test(status) && !/fail|not /i.test(status), detail: status };
 }
 
 /**
@@ -93,8 +97,10 @@ async function inspect(deps: ToolDeps, tool: Tool, provider: McpProvider): Promi
     if (found.kind === 'absent') return { state: 'failed', message: 'Not registered. Use "Apply again".' };
     if (found.url !== url) return { state: 'failed', message: managed(tool, provider, found.url) ? `Registered with an outdated address (${found.url}). Use "Apply again".` : foreign(tool, found.url) };
     if (!found.enabled) return { state: 'failed', message: 'The registration is disabled in the provider configuration.' };
+    if (!found.authorized) return { state: 'failed', message: managed(tool, provider, found.url) ? 'Registered without the access token. Use "Apply again".'
+      : `A "${tool.server}" registration that DarkFab does not manage does not send the access token. Remove it, then use "Apply again".` };
     if (!found.connected) return { state: 'failed', message: `${provider} cannot connect to the tool: ${redact(found.detail) || 'unknown status'}` };
-    const tools = await deps.discover(url);
+    const tools = await deps.discover(url, deps.env[CLIENT_TOKEN_VARIABLE]);
     if (!tools.length) return { state: 'failed', message: 'The MCP server offers no tools.' };
     return { state: 'configured', message: `Registered and verified: ${tools.length} tools discovered.` };
   } catch (error) {
@@ -114,7 +120,7 @@ async function reconcile(deps: ToolDeps, tool: Tool, provider: McpProvider) {
     return;
   }
   const active = toolActive(tool.id, provider), url = mcpUrl(deps.env);
-  if (active && found.kind === 'present' && found.url === url && found.enabled) {
+  if (active && found.kind === 'present' && found.url === url && found.enabled && found.authorized) {
     saveOwnedUrl(tool.id, provider, url);
     return;
   }
@@ -125,8 +131,8 @@ async function reconcile(deps: ToolDeps, tool: Tool, provider: McpProvider) {
   forgetOwnedUrl(tool.id, provider);
   if (!active) return;
   const added = await cli(deps, provider, provider === 'claude'
-    ? ['mcp', 'add', ...scope(provider), '--transport', 'http', tool.server, url]
-    : ['mcp', 'add', tool.server, '--url', url]);
+    ? ['mcp', 'add', ...scope(provider), '--transport', 'http', tool.server, url, '--header', AUTH_HEADER]
+    : ['mcp', 'add', tool.server, '--url', url, '--bearer-token-env-var', CLIENT_TOKEN_VARIABLE]);
   if (added.code !== 0) throw Error(output(added) || 'MCP registration failed');
   saveOwnedUrl(tool.id, provider, url);
 }

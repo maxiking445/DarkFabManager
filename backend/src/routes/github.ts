@@ -1,25 +1,12 @@
 import type { FastifyInstance } from 'fastify';
-import { command } from '../process.ts';
-import { ensureManagedClone, managedRepoPath } from '../repositories.ts';
 import { startLogin, loginStatus, submitCode, cancelLogin } from '../auth.ts';
-import { bad, body } from '../http.ts';
+import { bad, body, respond } from '../http.ts';
+import * as integrations from '../services/integrations.ts';
 
 /** GitHub CLI access, provider login sessions. */
 export async function integrationRoutes(app: FastifyInstance) {
-  app.get('/api/github/repos', async (_req: any, reply) => {
-    try {
-      const result = await command('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,isPrivate,description'], process.cwd(), 30000);
-      if (result.code) return bad(reply, result.stderr || 'GitHub login required', 401);
-      return JSON.parse(result.stdout).map((x: any) => ({ ...x, localPath: managedRepoPath(x.nameWithOwner) }));
-    } catch (e) { return bad(reply, String(e), 401); }
-  });
-
-  app.post('/api/github/clone', async (req: any, reply) => {
-    try {
-      const repo = String(body(req).repo || '');
-      return { path: await ensureManagedClone(repo), repo };
-    } catch (e) { return bad(reply, String(e), 502); }
-  });
+  app.get('/api/github/repos', async (_req, reply) => respond(reply, () => integrations.githubRepositories()));
+  app.post('/api/github/clone', async (req, reply) => respond(reply, () => integrations.cloneRepository(String(body(req).repo || ''))));
 
   app.post('/api/login/:provider', async (req: any, reply) => {
     try { return { id: await startLogin(String(req.params.provider)) }; } catch (e) { return bad(reply, String(e)); }

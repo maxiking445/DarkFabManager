@@ -9,7 +9,7 @@ const dir = mkdtempSync(join(tmpdir(), 'darkfab-tools-'));
 Object.assign(process.env, { DATA_DIR: join(dir, 'data'), PROJECT_ROOT: join(dir, 'projects'), NODE_ENV: 'test' });
 const { db } = await import('./db.ts');
 const { blockedServers, findTool, mcpUrl, savedSwitch, toolActive } = await import('./tool-catalog.ts');
-const { applyAllTools, listTools, setToolSwitch } = await import('./tool-links.ts');
+const { applyAllTools, discoverTools, listTools, setToolSwitch } = await import('./tool-links.ts');
 const { disabledToolArgs } = await import('./agents.ts');
 const { app } = await import('./app.ts');
 after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
@@ -17,7 +17,8 @@ beforeEach(() => db.exec('DELETE FROM tool_links; DELETE FROM tool_registrations
 
 const URL_ = 'http://127.0.0.1:3000/mcp';
 const tool = findTool('darkfab')!;
-type Entry = { url: string; enabled?: boolean };
+type Entry = { url: string; enabled?: boolean; authorized?: boolean };
+const HEADER = 'Authorization: Bearer ${DARKFAB_MCP_TOKEN}';
 
 /** Fake provider CLIs that keep their registrations like the real ones do. */
 function fake(initial: Partial<Record<string, Entry>> = {}, options: { missing?: string[]; connected?: boolean; tools?: string[]; failAdd?: boolean } = {}) {
@@ -37,12 +38,12 @@ function fake(initial: Partial<Record<string, Entry>> = {}, options: { missing?:
       if (args[1] === 'get') {
         if (!entry) return fail(bin === 'codex' ? "Error: No MCP server named 'darkfab-manager' found." : 'No MCP server named "darkfab-manager".');
         return ok(bin === 'codex'
-          ? JSON.stringify({ enabled: entry.enabled ?? true, transport: { url: entry.url } })
-          : `darkfab-manager:\n  Status: ${options.connected === false ? '✘ Failed to connect' : '✔ Connected'}\n  URL: ${entry.url}\n`);
+          ? JSON.stringify({ enabled: entry.enabled ?? true, transport: { url: entry.url, bearer_token_env_var: entry.authorized === false ? null : 'DARKFAB_MCP_TOKEN' } })
+          : `darkfab-manager:\n  Status: ${options.connected === false ? '✘ Failed to connect' : '✔ Connected'}\n  URL: ${entry.url}\n${entry.authorized === false ? '' : `  Headers:\n    ${HEADER}\n`}`);
       }
       if (args[1] === 'remove') { delete registered[bin]; return ok(); }
       if (options.failAdd) return fail('permission denied');
-      registered[bin] = { url: args.at(-1)! };
+      registered[bin] = { url: args.find(arg => arg.startsWith('http://'))!, authorized: args.includes(bin === 'codex' ? 'DARKFAB_MCP_TOKEN' : HEADER) };
       return ok();
     },
   };
@@ -188,7 +189,7 @@ test('saved switches are read by a new process', async () => {
 // Layout printed by `claude mcp get` (Claude Code 2.1.347).
 const claudeGet = (status: string) => [
   'darkfab-manager:', '  Scope: User config (available in all your projects)', `  Status: ${status}`,
-  '  Type: http', `  URL: ${URL_}`, '', 'To remove this server, run: claude mcp remove darkfab-manager -s user', '',
+  '  Type: http', `  URL: ${URL_}`, '  Headers:', `    ${HEADER}`, '', 'To remove this server, run: claude mcp remove darkfab-manager -s user', '',
 ].join('\n');
 
 test('the multiline output of the Claude CLI is parsed', async () => {
@@ -199,4 +200,32 @@ test('the multiline output of the Claude CLI is parsed', async () => {
       ? { code: 0, stdout: claudeGet(status), stderr: '' } : execute(bin, args);
     assert.equal((await current(cli.deps, 'claude')).state, state);
   }
+});
+
+test('registrations reference the client token, and one without it is not reported as configured', async () => {
+  const cli = fake();
+  await applyAllTools(cli.deps);
+  assert.deepEqual([cli.registered.codex?.authorized, cli.registered.claude?.authorized], [true, true]);
+  assert.ok(cli.calls.some(call => call.endsWith('--bearer-token-env-var DARKFAB_MCP_TOKEN')));
+  assert.ok(cli.calls.some(call => call.endsWith(`--header ${HEADER}`)));
+
+  // A registration DarkFab wrote without the token is replaced.
+  cli.registered.codex!.authorized = cli.registered.claude!.authorized = false;
+  for (const provider of ['codex', 'claude']) assert.match((await current(cli.deps, provider)).message, /without the access token/);
+  await applyAllTools(cli.deps);
+  assert.deepEqual([cli.registered.codex?.authorized, cli.registered.claude?.authorized], [true, true]);
+
+  // One it did not write is left alone and reported.
+  db.exec('DELETE FROM tool_registrations');
+  cli.registered.codex!.authorized = false;
+  await applyAllTools(cli.deps);
+  assert.equal(cli.registered.codex?.authorized, false);
+  assert.equal((await current(cli.deps, 'codex')).state, 'failed');
+});
+
+test('tool discovery authenticates against the MCP endpoint', async () => {
+  process.env.DARKFAB_MCP_TOKEN = 'test-client-token-0123456789';
+  const address = await app.listen({ host: '127.0.0.1', port: 0 });
+  assert.ok((await discoverTools(`${address}/mcp`)).includes('list_projects'));
+  await assert.rejects(discoverTools(`${address}/mcp`, 'wrong-token-0123456789'), /Authentication required/);
 });

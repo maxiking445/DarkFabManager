@@ -6,6 +6,8 @@ services:
     environment:
       DATA_DIR: /data
       HOME: /data/home
+      DARKFAB_MCP_TOKEN: ${DARKFAB_MCP_TOKEN:-}
+      DARKFAB_MCP_ADMIN_TOKEN: ${DARKFAB_MCP_ADMIN_TOKEN:-}
       CODEX_EXEC_EXTERNAL_SANDBOX: "1"
       HOST: 0.0.0.0
       PROJECT_ROOT: /data/repos

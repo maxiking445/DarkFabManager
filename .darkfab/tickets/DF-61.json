@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 61,
+  "project_id": 1,
+  "title": "Expose all DarkFab management actions through MCP",
+  "description": "Request 9 from the user's feature list. The current DarkFab MCP covers agents, roles, project/ticket listing and creation but omits comments, ticket updates and many actions.",
+  "acceptance": "A host or internal MCP client can complete the main project, ticket, comment, agent, role and job workflows. Invalid actions receive clear errors. MCP behavior matches the corresponding app API.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Provide MCP tools for the app's existing management operations: project create/update, ticket read/update/comment/answer/move/approve/resume/delete, jobs, runs, settings and provider/tool configuration where appropriate. Reuse API validation, permissions and workflow rules rather than duplicating behavior. Document tool schemas and errors.",
+  "unacceptable_behavior": "MCP writes that bypass ticket guards, partial tools that silently omit an action, or leaking provider credentials through MCP responses.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

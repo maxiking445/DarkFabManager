@@ -77,7 +77,8 @@ export async function startLogin(provider:string) {
     const current=[...sessions.entries()].find(([,s])=>s.provider===provider&&s.status==='running');
     if(current)return current[0];
   }
-  const child=spawn(bin,args,{stdio:'pipe'});
+  const {DARKFAB_MCP_ADMIN_TOKEN:_adminToken,...env}=process.env;
+  const child=spawn(bin,args,{stdio:'pipe',env});
   const id=crypto.randomUUID(),session:Session={provider,status:'running',output:'',child};
   sessions.set(id,session);
   const append=(data:Buffer)=>{session.output=(session.output+stripVTControlCharacters(String(data))).slice(-5000)};
