@@ -26,16 +26,17 @@ export function TicketView({ id, loaded, session }: Props) {
     act, detail, draft, setDraft, preview, setPreview, comment, setComment, dialogError, setDialogError, dialogNotice,
     saving, original, trigger, sessionId, ticketProject, isNewlyCreated, closeTicket, followRun, showTicket, saveTicket
   } = session;
+  const [uploading, setUploading] = useState(false);
   const ticketExists = state.tickets.some(t => t.id === id);
   const sessionAtRender = sessionId.current;
   const stillCurrent = () => sessionAtRender === sessionId.current;
 
   return <TicketDialog key={id} id={id} trigger={trigger.current} editing={!!draft} close={() => closeTicket()}
-    actions={draft && <Button variant="primary" onClick={saveTicket}>Save ticket</Button>}>
+    actions={draft && <Button variant="primary" disabled={uploading} onClick={saveTicket}>Save ticket</Button>}>
     {dialogError && <div role="alert" className="alert error">{dialogError}</div>}
     {dialogNotice && <div role="status" className="alert success">{dialogNotice}</div>}
     {draft
-      ? <TicketForm draft={draft} setDraft={setDraft} agents={state.agents} saving={saving} />
+      ? <TicketForm draft={draft} setDraft={setDraft} agents={state.agents} saving={saving} onBusyChange={setUploading} />
       : detail?.id === id
         ? <>
           <TicketHeader ticket={detail}
@@ -54,8 +55,8 @@ export function TicketView({ id, loaded, session }: Props) {
                 onLink={target => void act(() => api.linkTicket(detail.id, target.id), 'Ticket linked')}
                 onUnlink={target => void act(() => api.unlinkTicket(detail.id, target.id), 'Ticket unlinked')}
                 onOpen={showTicket} />
-              <DescriptionPanel ticket={detail} />
-              <DiscussionPanel ticket={detail} comment={comment} onChange={setComment}
+              <DescriptionPanel ticket={detail} onOpenTicket={showTicket} />
+              <DiscussionPanel ticket={detail} comment={comment} onChange={setComment} onOpenTicket={showTicket}
                 onSubmit={() => act(async () => {
                   await api.addComment(detail.id, comment);
                   if (stillCurrent()) setComment(current => current === comment ? '' : current);
