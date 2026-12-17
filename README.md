@@ -16,6 +16,10 @@ Open <http://127.0.0.1:3000>. Select a GitHub repository in the project wizard. 
 
 The image includes Git, GitHub CLI, Codex CLI and Claude Code CLI. Use **Agents & roles → Sign in** for each provider; CLI credentials persist in `./data/home` inside the Docker volume. Login starts the provider's browser or device flow and shows its instructions in the UI. For Ollama, Compose points to `host.docker.internal:11434`; configure Ollama to accept connections from Docker. The app does not automatically use paid API credentials.
 
+## First launch
+
+A fresh installation opens a setup guide: provider sign-in (Ollama uses `OLLAMA_URL`), an optional project, and **Your AI team** with every agent's provider and model. Both first steps can be skipped, and closing the guide is always possible. Progress is stored on the server, so it survives reloads. **Settings → Providers → Setup guide** resumes or restarts it without changing any configuration. Installations that existed before the guide do not open it automatically.
+
 ## Start directly on Linux
 
 Requires Node.js 24+, npm, Git, GitHub CLI, and at least one supported provider CLI or Ollama.
