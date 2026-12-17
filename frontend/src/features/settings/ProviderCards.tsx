@@ -4,6 +4,7 @@ import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import type { SettingsSession } from '../../hooks/useSettingsSession.ts';
 import { LoginPanel } from './LoginPanel.tsx';
 import { pauseText, providerStates } from '../../lib/providers.ts';
+import { ProviderUsageSection } from './ProviderUsageSection.tsx';
 
 const PROVIDER_CARDS = ['codex', 'claude', 'ollama', 'github'];
 type AgentProvider = 'codex' | 'claude' | 'ollama';
@@ -46,6 +47,7 @@ export function ProviderCards({ session }: { session: SettingsSession }) {
             setProviders(await api.providers());
           }, 'Retry requested')}>Retry now</Button>
         </div>)}
+        <ProviderUsageSection provider={name} />
         {name !== 'ollama' && <Button onClick={() => startLogin(name)}>Sign in</Button>}
       </div>;
     })}</div>
