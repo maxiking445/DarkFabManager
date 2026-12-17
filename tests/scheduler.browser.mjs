@@ -32,13 +32,13 @@ test('repeated Play clicks keep targeting the same job across success and reject
   const page = await browser.newPage();
   const requests = [];
   await page.route('**/*', async route => {
-    const { hostname, pathname } = new URL(route.request().url());
+    const { hostname, pathname, search } = new URL(route.request().url());
     if (hostname !== 'localhost' || pathname === '/api/events') return route.abort();
     if (!pathname.startsWith('/api/')) {
       return route.fulfill({ path: 'frontend/dist'+(pathname === '/' ? '/index.html' : pathname) });
     }
     if (pathname.endsWith('/run')) requests.push(pathname);
-    const response = await app.inject({ method: route.request().method(), url: pathname, payload: route.request().postData() ?? undefined, headers: route.request().postData() ? { 'content-type': 'application/json' } : {} });
+    const response = await app.inject({ method: route.request().method(), url: pathname + search, payload: route.request().postData() ?? undefined, headers: route.request().postData() ? { 'content-type': 'application/json' } : {} });
     await route.fulfill({ status: response.statusCode, body: response.body, contentType: 'application/json' });
   });
   await page.goto('http://localhost/');
@@ -97,4 +97,24 @@ test('repeated Play clicks keep targeting the same job across success and reject
 
   await page.getByText('Runs', { exact: true }).click();
   await page.getByText(/Manual · Example0/).waitFor();
+
+  // Source and role filters combine, can be cleared, and the run links back to its job.
+  run("INSERT INTO runs(ticket_id,role,provider,snapshot,status) VALUES (1,'test','codex','{}','pass')");
+  await page.reload();
+  const filters = page.getByRole('group', { name: 'Filter runs' });
+  const listed = page.locator('.run-row');
+  await filters.getByLabel('Source').selectOption('workflow');
+  await listed.filter({ hasText: 'Example0' }).waitFor({ state: 'detached' });
+  assert.equal(await listed.count(), 1);
+  await filters.getByLabel('Source').selectOption('manual');
+  await filters.getByLabel('Role').selectOption('test');
+  await page.getByText('No runs match these filters.').waitFor();
+  await filters.getByRole('button', { name: 'Clear filters' }).click();
+  await listed.filter({ hasText: 'Example0' }).waitFor();
+  assert.equal(await listed.count(), 2);
+  if (process.env.SCREENSHOT) await page.screenshot({ path: process.env.SCREENSHOT.replace('.png', '-runs.png') });
+  await listed.filter({ hasText: 'Example0' }).getByRole('link').click();
+  await page.locator('.panel').getByRole('link', { name: 'Example0' }).click();
+  await page.waitForURL(/#\/settings\/scheduler\?project=1&job=1$/);
+  await page.locator('tr[aria-current]').filter({ hasText: 'Example0' }).waitFor();
 });

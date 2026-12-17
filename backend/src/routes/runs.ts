@@ -3,10 +3,21 @@ import { row, rows } from '../db.ts';
 import { cancel, publish, queue, triggerJob } from '../engine/index.ts';
 import { QUEUE_GROUPS, reorderQueue } from '../engine/queue-order.ts';
 import { bad, body, params } from '../http.ts';
+import { runHistorySchema } from '../schemas.ts';
+import { runSummaryView } from '../serializers.ts';
+import { RUN_SUMMARY, runHistory } from '../services/run-history.ts';
 
 export async function runRoutes(app: FastifyInstance) {
-  app.get('/api/runs/:id', async (req: any, reply) =>
-    row('SELECT id,ticket_id,role,provider,model,status FROM runs WHERE id=?', params(req)) ?? bad(reply, 'Run unavailable', 404));
+  app.get('/api/runs', async (req: any, reply) => {
+    const parsed = runHistorySchema.safeParse(req.query);
+    if (!parsed.success) return bad(reply, 'Invalid run filter');
+    return runHistory(parsed.data);
+  });
+
+  app.get('/api/runs/:id', async (req: any, reply) => {
+    const record = row(`SELECT ${RUN_SUMMARY} FROM runs WHERE id=?`, params(req));
+    return record ? runSummaryView(record) : bad(reply, 'Run unavailable', 404);
+  });
 
   app.get('/api/queue', async () => queue());
 

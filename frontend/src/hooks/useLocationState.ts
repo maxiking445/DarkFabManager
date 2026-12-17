@@ -32,6 +32,7 @@ export function deriveLocation({ hash, origin }: WorkspaceLocation) {
     view: underlying.view === 'ticket' ? 'board' as const : underlying.view,
     requested: underlying.projectId,
     queue: 'queue' in underlying && !!underlying.queue,
+    job: 'job' in underlying ? underlying.job ?? 0 : 0,
     tab: ('tab' in underlying ? underlying.tab : 'providers') as 'providers' | 'agents' | 'roles' | 'scheduler'
   };
 }

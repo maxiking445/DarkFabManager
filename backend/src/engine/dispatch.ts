@@ -5,6 +5,7 @@ import { pauseReason } from './cooldown.ts';
 import { publish, setting, update } from './events.ts';
 import { activeTicketRun, syncAssignee } from './assignees.ts';
 import { perform } from './runner.ts';
+import { startGlobalRun } from './global-run.ts';
 import { nextRole, QUEUE_GROUPS, requiredDone, workerCandidates } from './queue-order.ts';
 
 function reserve(ticket:any,role:Role): number | undefined {
@@ -36,6 +37,7 @@ export function dispatchWorkers() {
       const candidates=workerCandidates(status);
       for(const ticket of candidates) {
         if(!available) break;
+        if(ticket.globalRun) { if(startGlobalRun(ticket.globalRun.id)) available--; continue; }
         if(activeTicketRun(ticket.id)) continue;
         if(ticket.flag&&!['dependency','repair','review_pending'].includes(ticket.flag)) continue;
         const role=nextRole(ticket);

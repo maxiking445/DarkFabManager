@@ -22,9 +22,11 @@ type Props = {
   /** Selected tab, taken from the URL. */
   tab: Tab;
   session: SettingsSession;
+  /** Scheduled job named by the URL, or 0. */
+  job: number;
 };
 
-export function SettingsView({ tab, session }: Props) {
+export function SettingsView({ tab, session, job }: Props) {
   const { projectId } = useWorkspace();
   const { agentDraft, setAgentDraft, jobDraft, setJobDraft } = session;
   const [roleDraft, setRoleDraft] = useState<RoleDraft | null>(null);
@@ -44,7 +46,7 @@ export function SettingsView({ tab, session }: Props) {
     </div>}
     {tab === 'agents' && <AgentsTab onEdit={setAgentDraft} />}
     {tab === 'scheduler' && <>
-      <SchedulerTab onEdit={setJobDraft} />
+      <SchedulerTab highlighted={job} onEdit={setJobDraft} />
       {jobDraft && <JobForm draft={jobDraft} setDraft={setJobDraft} />}
     </>}
     {tab === 'roles' && <RolesTab onEdit={setRoleDraft} />}
