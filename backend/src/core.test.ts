@@ -38,7 +38,7 @@ test('SQLite migration and transactional reservation primitives persist and roll
   process.env.DATA_DIR=dir;
   const {db,row,run,transaction,importProjectTickets}=await import('./db.ts');
   try {
-    assert.equal(Number(row('SELECT MAX(version) AS version FROM schema_migrations')?.version),4);
+    assert.equal(Number(row('SELECT MAX(version) AS version FROM schema_migrations')?.version),5);
     const repo=join(dir,'repo');
     const project=run('INSERT INTO projects(name,repo_path) VALUES (?,?)','Test',repo).lastInsertRowid;
     assert.throws(()=>transaction(()=>{run('INSERT INTO tickets(project_id,title) VALUES (?,?)',Number(project),'Draft');throw Error('abort')}));

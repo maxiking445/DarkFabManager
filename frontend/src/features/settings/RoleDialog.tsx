@@ -2,6 +2,8 @@ import type { Dispatch, SetStateAction } from 'react';
 import { api } from '../../services/client.ts';
 import type { RoleDraft } from '../../services/types.ts';
 import { Button, Dialog, FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
+import { isRoleIconName } from '../../lib/role-icons.ts';
+import { RoleIconPicker } from './RoleIconPicker.tsx';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 
 type Props = {
@@ -17,9 +19,10 @@ export function RoleDialog({ draft, setDraft }: Props) {
 
   const save = () => act(async () => {
     if (draft.newRole) {
-      await api.createRole({ key: draft.role, name: draft.name || '', icon: draft.icon, instructions: draft.instructions });
+      await api.createRole({ key: draft.role, name: draft.name || '', icon: isRoleIconName(draft.icon) ? draft.icon : undefined, instructions: draft.instructions });
     } else {
-      await api.saveRolePrompt(draft.role, draft.scope, draft.instructions);
+      // Legacy character icons stay stored until the user picks a new icon.
+      await api.updateRole(draft.role, { icon: isRoleIconName(draft.icon) ? draft.icon : undefined, instructions: draft.instructions, project_id: draft.scope });
     }
   }, 'Role saved');
 
@@ -32,7 +35,7 @@ export function RoleDialog({ draft, setDraft }: Props) {
       <TextField label="Role name" value={draft.name} onChange={name => update({ name })} />
       <TextField label="Role key" value={draft.role} onChange={value => update({ role: value.toLowerCase().replace(/[^a-z0-9_-]+/g, '-') })} />
     </FormGrid>}
-    {draft.newRole && <TextField label="Role icon" value={draft.icon} onChange={icon => update({ icon })} />}
+    <RoleIconPicker value={draft.icon} onChange={icon => update({ icon })} />
     <SelectField label="Scope" disabled={!!draft.newRole} value={draft.scope}
       onChange={e => { const scope = Number(e.target.value); update({ scope, instructions: promptFor(draft.role, scope) }); }}>
       <option value={0}>Global</option>

@@ -21,7 +21,7 @@ tags:
   - { name: runs, description: Agent runs and scheduled jobs }
   - { name: agents, description: Worker profiles }
   - { name: configuration, description: Roles and manager settings }
-  - { name: integrations, description: 'Providers, GitHub, MCP' }
+  - { name: integrations, description: 'Providers, GitHub, MCP tools' }
 paths:
   /api/health:
     get:
@@ -39,7 +39,7 @@ paths:
         - name: run
           in: query
           required: false
-          description: 'Run id that is always included in `runs`, even when it is older than the latest 100.'
+          description: 'Run id that is always included in `runs`, even when it is older than the latest 100. Running runs are always included.'
           schema: { type: integer }
       responses:
         '200': { description: 'Workspace state', content: { application/json: { schema: { $ref: '#/components/schemas/State' } } } }
@@ -66,6 +66,15 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UserProfileInput' } } } }
       responses:
         '200': { description: 'Saved profile', content: { application/json: { schema: { $ref: '#/components/schemas/UserProfile' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/onboarding:
+    put:
+      tags: [system]
+      operationId: saveOnboarding
+      summary: Update the installation-wide progress of the setup guide
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OnboardingPatch' } } } }
+      responses:
+        '200': { description: 'Saved progress', content: { application/json: { schema: { $ref: '#/components/schemas/Onboarding' } } } }
         '400': { $ref: '#/components/responses/Error' }
   /api/events:
     get:
@@ -134,22 +143,48 @@ paths:
       responses:
         '200': { description: 'Final login state', content: { application/json: { schema: { $ref: '#/components/schemas/LoginStatus' } } } }
         '404': { $ref: '#/components/responses/Error' }
-  /api/mcp/status:
+  /api/tools:
     get:
       tags: [integrations]
-      operationId: getMcpStatus
-      summary: Whether the agents DarkFab starts have the MCP server, and whether the app runs in a container
+      operationId: listTools
+      summary: The MCP tool catalog with the verified state of every provider link
       responses:
-        '200': { description: 'MCP status', content: { application/json: { schema: { $ref: '#/components/schemas/McpStatus' } } } }
-  /api/mcp/setup:
+        '200': { description: 'Tools', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Tool' } } } } }
+  /api/tools/{tool}:
+    parameters:
+      - { name: tool, in: path, required: true, description: Tool id, schema: { type: string } }
+    put:
+      tags: [integrations]
+      operationId: setToolEnabled
+      summary: Enable or disable a tool for all providers
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } } }
+      responses:
+        '200': { description: 'Tool with verified links', content: { application/json: { schema: { $ref: '#/components/schemas/Tool' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tools/{tool}/providers/{provider}:
+    parameters:
+      - { name: tool, in: path, required: true, description: Tool id, schema: { type: string } }
+      - { name: provider, in: path, required: true, schema: { type: string, enum: [codex, claude] } }
+    put:
+      tags: [integrations]
+      operationId: setToolLink
+      summary: Link or unlink a tool and a provider
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } } }
+      responses:
+        '200': { description: 'Tool with verified links', content: { application/json: { schema: { $ref: '#/components/schemas/Tool' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tools/{tool}/apply:
+    parameters:
+      - { name: tool, in: path, required: true, description: Tool id, schema: { type: string } }
     post:
       tags: [integrations]
-      operationId: setupMcp
-      summary: Register this manager as an MCP server in the user's own provider CLI (host setup)
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [provider], properties: { provider: { type: string, enum: [codex, claude] } } } } } }
+      operationId: applyTool
+      summary: Apply the saved links to the internal provider configuration again
       responses:
-        '200': { description: 'Setup result', content: { application/json: { schema: { $ref: '#/components/schemas/McpSetupResult' } } } }
-        '400': { $ref: '#/components/responses/Error' }
+        '200': { description: 'Tool with verified links', content: { application/json: { schema: { $ref: '#/components/schemas/Tool' } } } }
+        '404': { $ref: '#/components/responses/Error' }
   /api/inspect:
     get:
       tags: [projects]
@@ -229,6 +264,30 @@ paths:
         '200': { description: 'Import result', content: { application/json: { schema: { type: object, required: [created, found, role], properties: { created: { type: array, items: { type: integer } }, found: { type: integer }, role: { type: string, enum: [writer, default] } } } } } }
         '400': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
+  /api/attachments:
+    post:
+      tags: [tickets]
+      operationId: uploadAttachment
+      summary: Store a PNG or JPEG image (max 5 MiB, 4096x4096) for use in a ticket description
+      requestBody:
+        required: true
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+      responses:
+        '201': { description: Stored image, content: { application/json: { schema: { type: object, required: [url], properties: { url: { type: string } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+  /api/attachments/{name}:
+    parameters:
+      - { name: name, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [tickets]
+      operationId: getAttachment
+      responses:
+        '200': { description: Image data, content: { image/png: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } } }
+        '404': { $ref: '#/components/responses/Error' }
   /api/tickets:
     post:
       tags: [tickets]
@@ -323,10 +382,81 @@ paths:
     post:
       tags: [tickets]
       operationId: addTicketComment
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string } } } } } }
+      description: |
+        JSON adds a human text comment. Multipart attaches one screenshot from a running agent run and
+        needs an upload token (`Authorization: Bearer`), which only the manager's capture helper receives.
+        The image must be a single-frame PNG or JPEG of at most 5 MiB, 4096 pixels per side and 16777216 pixels.
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, required: [body], properties: { body: { type: string } } } }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [body, runId, screenshot]
+              properties:
+                body: { type: string }
+                runId: { type: integer }
+                screenshot: { type: string, format: binary }
       responses:
         '201': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/screenshots:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: requestTicketScreenshot
+      description: |
+        Used by a running agent run. The manager captures the page with headless Chromium and attaches it
+        to a ticket comment. Needs the run's request token (`Authorization: Bearer`); it cannot upload images.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, body]
+              properties:
+                url: { type: string, description: http or https only }
+                body: { type: string }
+                width: { type: integer, minimum: 1, maximum: 4096 }
+                height: { type: integer, minimum: 1, maximum: 4096 }
+                fullPage: { type: boolean }
+      responses:
+        '201': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/attachments/{attachmentId}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { name: attachmentId, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [tickets]
+      operationId: getTicketAttachment
+      responses:
+        '200': { description: Full-size screenshot, content: { image/png: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/attachments/{attachmentId}/thumbnail:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { name: attachmentId, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [tickets]
+      operationId: getTicketAttachmentThumbnail
+      responses:
+        '200': { description: Thumbnail fitted within 320x180, content: { image/png: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } } }
+        '404': { $ref: '#/components/responses/Error' }
   /api/tickets/{id}/move:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -379,6 +509,18 @@ paths:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/move-to-top:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: moveTicketToTop
+      summary: Move a waiting ticket ahead of all other waiting tickets in its status group and project
+      responses:
+        '200':
+          description: moved is false when the ticket was already first
+          content: { application/json: { schema: { type: object, required: [ok, moved], properties: { ok: { type: boolean }, moved: { type: boolean } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/tickets/{id}/resume:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -408,6 +550,18 @@ paths:
       responses:
         '200': { description: 'Instruction snapshot', content: { application/json: { schema: { $ref: '#/components/schemas/InstructionSnapshot' } } } }
         '404': { $ref: '#/components/responses/Error' }
+  /api/runs:
+    get:
+      tags: [runs]
+      operationId: listRuns
+      summary: Persisted run history, newest first. Filters combine with AND and apply before the limit.
+      parameters:
+        - { name: source, in: query, required: false, schema: { type: string, enum: [scheduler, manual, workflow] } }
+        - { name: role, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, description: 'Newest matches to return, default 100. Older queued or running matches are always added.', schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: 'Matching runs', content: { application/json: { schema: { $ref: '#/components/schemas/RunHistory' } } } }
+        '400': { $ref: '#/components/responses/Error' }
   /api/runs/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -447,9 +601,21 @@ paths:
     get:
       tags: [runs]
       operationId: getQueue
-      summary: Tickets that wait for a free worker, in dispatch order
+      summary: Tickets and global jobs that wait for a free worker, in dispatch order
       responses:
         '200': { description: 'Waiting tickets', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/QueueEntry' } } } } }
+  /api/queue/{status}:
+    parameters: [{ name: status, in: path, required: true, schema: { type: string, enum: [ready_check, todo, test] } }]
+    put:
+      tags: [runs]
+      operationId: reorderQueue
+      summary: Save the order in which the waiting tickets of one status are picked up
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/QueueOrderInput' } } } }
+      responses:
+        '200': { description: 'The updated queue', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/QueueEntry' } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/jobs:
     post:
       tags: [runs]
@@ -484,7 +650,7 @@ paths:
     post:
       tags: [runs]
       operationId: runJobNow
-      summary: Start a scheduled job immediately without changing its schedule
+      summary: Queue one manual run of a scheduled job without changing its schedule
       responses:
         '202': { description: 'Run accepted', content: { application/json: { schema: { type: object, required: [runId], properties: { runId: { type: integer } } } } } }
         '404': { $ref: '#/components/responses/Error' }
@@ -521,7 +687,7 @@ paths:
       tags: [configuration]
       operationId: createRole
       summary: Add (or replace) a role in the catalog
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string }, icon: { type: string }, instructions: { type: string } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string }, icon: { $ref: "#/components/schemas/RoleIcon" }, instructions: { type: string } } } } } }
       responses:
         '200': { description: 'Stored role', content: { application/json: { schema: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string } } } } } }
         '400': { $ref: '#/components/responses/Error' }
@@ -531,7 +697,7 @@ paths:
     put:
       tags: [configuration]
       operationId: updateRole
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, icon: { type: string }, instructions: { type: string }, project_id: { type: integer, minimum: 0 } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, icon: { $ref: "#/components/schemas/RoleIcon" }, instructions: { type: string }, project_id: { type: integer, minimum: 0 } } } } } }
       responses:
         '200': { description: 'Updated role', content: { application/json: { schema: { type: object } } } }
         '400': { $ref: '#/components/responses/Error' }
@@ -608,6 +774,10 @@ components:
       description: Request failed
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   schemas:
+    RoleIcon:
+      type: string
+      description: Canonical Font Awesome Free Solid icon name without prefix.
+      enum: [code, vial, magnifying-glass, palette, shield, bug, gears, book, pen, rocket, list-check, comments, lightbulb, wrench, chart-line, lock, flask, sitemap, clipboard-check, user-tie]
     UserProfile:
       type: object
       required: [name, avatar]
@@ -831,8 +1001,9 @@ components:
       allOf:
         - $ref: '#/components/schemas/TicketBase'
         - type: object
-          required: [check_config, dependencies, links, comments, runs, checks, assignment_activity]
+          required: [check_config, dependencies, links, comments, runs, checks, assignment_activity, can_move_to_top]
           properties:
+            can_move_to_top: { type: boolean, description: True while the ticket waits for a worker and may be moved to the top of its queue }
             check_config: { $ref: '#/components/schemas/CheckConfig' }
             dependencies: { type: array, items: { type: integer } }
             links: { type: array, items: { $ref: '#/components/schemas/TicketLink' } }
@@ -882,6 +1053,21 @@ components:
         role_name: { type: string, description: Role label snapshot used if the role was removed }
         body: { type: string }
         created_at: { type: string }
+        attachment:
+          oneOf:
+            - { $ref: '#/components/schemas/Attachment' }
+            - { type: 'null' }
+    Attachment:
+      type: object
+      required: [id, run_id, width, height, url, thumbnail_url, available]
+      properties:
+        id: { type: integer }
+        run_id: { type: integer }
+        width: { type: integer }
+        height: { type: integer }
+        url: { type: string }
+        thumbnail_url: { type: string }
+        available: { type: boolean, description: False when a stored file is missing }
     Check:
       type: object
       required: [id, ticket_id, kind, status, evidence]
@@ -923,22 +1109,29 @@ components:
         provider: { type: string }
         model: { type: string }
         status: { type: string }
+        job_id: { type: [integer, 'null'], description: Scheduled job the run came from }
+        job_title: { type: [string, 'null'] }
+        trigger_source: { type: [string, 'null'], enum: [manual, scheduled, null], description: Null for ticket workflow runs }
+        requested_at: { type: [string, 'null'], description: When the job was triggered (UTC) }
+        result: { type: object, additionalProperties: true }
+    RunHistory:
+      type: object
+      required: [runs, has_more, roles]
+      properties:
+        runs: { type: array, items: { $ref: '#/components/schemas/RunSummary' } }
+        has_more: { type: boolean, description: Older matching runs exist }
+        roles: { type: array, items: { type: string }, description: Every role in the history }
     Run:
       allOf:
         - $ref: '#/components/schemas/RunSummary'
         - type: object
           properties:
-            job_id: { type: [integer, 'null'] }
-            job_title: { type: [string, 'null'] }
-            trigger_source: { type: [string, 'null'], enum: [manual, scheduled, null] }
-            requested_at: { type: [string, 'null'] }
             started_at: { type: [string, 'null'] }
             ended_at: { type: [string, 'null'] }
             worktree: { type: string }
             head_sha: { type: string }
             base_sha: { type: string }
             snapshot: { $ref: '#/components/schemas/InstructionSnapshot' }
-            result: { type: object, additionalProperties: true }
     RunEvent:
       type: object
       required: [id, kind, message]
@@ -1009,10 +1202,13 @@ components:
         instructions: { type: string }
     QueueEntry:
       type: object
-      required: [ticket_id, project_id, title, status, role, agent, position, reason, paused_until]
+      required: [ticket_id, project_id, title, status, role, agent, position, reason, paused_until, version, run_id, job_id, job_title]
       properties:
-        ticket_id: { type: integer }
-        project_id: { type: integer }
+        ticket_id: { type: integer, description: 'Queue item id: the ticket, or the negated run id of a global job' }
+        project_id: { type: integer, description: 0 for global jobs }
+        run_id: { type: [integer, 'null'], description: Queued run of a global job }
+        job_id: { type: [integer, 'null'], description: Scheduled job it came from }
+        job_title: { type: [string, 'null'] }
         title: { type: string }
         status: { type: string }
         role: { type: string, description: The role that will work on it next }
@@ -1020,6 +1216,13 @@ components:
         position: { type: integer, description: Place in the queue of its status column, starting at 1 }
         reason: { type: string, description: Why it is not running yet }
         paused_until: { type: [string, 'null'], description: ISO time until the assigned agent is paused by a provider limit }
+        version: { type: string, description: Version of the order of its status group; send it back when reordering }
+    QueueOrderInput:
+      type: object
+      required: [ids, version]
+      properties:
+        ids: { type: array, items: { type: integer }, description: 'Every waiting ticket ID of the status, in the new order' }
+        version: { type: string, description: The version of that group from the last read }
     ScheduledJob:
       type: object
       required: [id, scope, title, instructions, utc_time, timezone, enabled]
@@ -1032,11 +1235,28 @@ components:
         instructions: { type: string }
         utc_time: { type: string, description: 'HH:mm in the job''s timezone', pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
         timezone: { type: string }
+        cron: { type: string, description: 'Five-field cron expression in the job''s timezone. Empty for daily jobs; otherwise utc_time is unused.' }
+        next_run: { type: string, description: 'Cron jobs: next occurrence that has not started, ISO 8601 UTC. Empty for daily jobs.' }
         enabled: { type: integer, enum: [0, 1] }
         last_date: { type: string }
+        last_run:
+          description: 'Run of this job with the latest actual start, ties broken by id. Null if it never ran. Only in GET /state.'
+          anyOf:
+            - $ref: '#/components/schemas/JobLastRun'
+            - type: 'null'
+        queued: { type: boolean, description: 'A requested run has not started yet. Only in GET /state.' }
+    JobLastRun:
+      type: object
+      required: [id, status, started_at]
+      properties:
+        id: { type: integer }
+        status: { type: string }
+        outcome: { type: [string, 'null'], description: 'result.outcome of the run' }
+        started_at: { type: string, description: 'UTC, YYYY-MM-DD HH:MM:SS' }
     JobInput:
       type: object
-      required: [title, instructions, utc_time]
+      required: [title, instructions]
+      description: Needs either utc_time (daily) or a non-empty cron expression.
       properties:
         project_id: { type: [integer, 'null'], minimum: 1 }
         agent_id: { type: [integer, 'null'], minimum: 1 }
@@ -1044,6 +1264,7 @@ components:
         title: { type: string, minLength: 1 }
         instructions: { type: string, minLength: 1 }
         utc_time: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+        cron: { type: string, description: 'Five-field cron expression; replaces utc_time when not empty' }
         timezone: { type: string }
         enabled: { type: [boolean, integer] }
     Settings:
@@ -1078,14 +1299,31 @@ components:
         'role:review': { $ref: '#/components/schemas/ModelChoice' }
         'role:ux': { $ref: '#/components/schemas/ModelChoice' }
       additionalProperties: false
+    Onboarding:
+      type: object
+      required: [status, step, skipped, project_id]
+      properties:
+        status: { type: string, enum: [pending, dismissed, completed], description: The guide opens by itself while pending }
+        step: { type: string, enum: [provider, project, team] }
+        skipped: { type: array, items: { type: string, enum: [provider, project] } }
+        project_id: { type: integer, description: Project shown in the team step, 0 for none }
+    OnboardingPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [pending, dismissed, completed] }
+        step: { type: string, enum: [provider, project, team] }
+        skipped: { type: array, items: { type: string, enum: [provider, project] } }
+        project_id: { type: integer, minimum: 0 }
     State:
       type: object
-      required: [projects, tickets, settings, roles, roleCatalog, agents, jobs, runs, profile, notifications]
+      required: [onboarding, projects, tickets, settings, roles, roleCatalog, agents, jobs, runs, profile, notifications]
       properties:
         profile:
           anyOf:
             - $ref: '#/components/schemas/UserProfile'
             - type: 'null'
+        onboarding: { $ref: '#/components/schemas/Onboarding' }
         projects: { type: array, items: { $ref: '#/components/schemas/Project' } }
         tickets: { type: array, items: { $ref: '#/components/schemas/Ticket' } }
         settings: { $ref: '#/components/schemas/Settings' }
@@ -1153,34 +1391,27 @@ components:
         output: { type: string }
         url: { type: string, description: Authorization link to open in a browser (Claude) }
         acceptsCode: { type: boolean, description: True while the login waits for a pasted authorization code }
-    McpSetupResult:
+    Tool:
       type: object
-      required: [provider, url, command, target, configured, output, message]
+      required: [id, name, description, builtIn, installed, enabled, providers]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        builtIn: { type: boolean }
+        installed: { type: boolean }
+        enabled: { type: boolean, description: Global switch of the tool }
+        providers: { type: array, items: { $ref: '#/components/schemas/ToolLink' } }
+    ToolLink:
+      type: object
+      required: [provider, supported, enabled, state, message, profiles]
       properties:
         provider: { type: string }
-        url: { type: string }
-        command: { type: string }
-        configured: { type: boolean }
-        target: { type: string, enum: [internal, host] }
-        output: { type: string }
+        supported: { type: boolean }
+        enabled: { type: boolean, description: The saved provider link; it has no effect while the tool is disabled }
+        state: { type: string, enum: [configured, unverified, failed, disabled, unsupported] }
         message: { type: string }
-    McpStatus:
-      type: object
-      required: [docker, internal]
-      properties:
-        docker: { type: boolean, description: True when the app runs in a container and cannot configure the host's Claude }
-        internal:
-          type: object
-          required: [codex, claude]
-          properties:
-            codex: { $ref: '#/components/schemas/InternalMcp' }
-            claude: { $ref: '#/components/schemas/InternalMcp' }
-    InternalMcp:
-      type: object
-      required: [configured, message]
-      properties:
-        configured: { type: boolean }
-        message: { type: string }
+        profiles: { type: array, items: { type: string }, description: Names of the agent profiles using this provider }
     GithubRepo:
       type: object
       required: [nameWithOwner, isPrivate, localPath]

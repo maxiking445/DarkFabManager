@@ -1,3 +1,5 @@
+import { faArrowUpRightFromSquare } from '@fortawesome/free-solid-svg-icons';
+import { Fa } from '../../components/ui/Fa.tsx';
 import type { AssigneeInput, TicketDetail } from '../../services/types.ts';
 import { Badge, Button, PageTitle } from '../../components/ui/index.ts';
 import { RESUMABLE_FLAGS } from '../../lib/labels.ts';
@@ -9,13 +11,14 @@ type Props = {
   onEdit: () => void;
   onDelete: () => void;
   onApprove: () => void;
+  onMoveToTop: () => void;
   onResume: () => void;
   onPause: () => void;
 };
 
 /** Title, status line and the actions that apply to the ticket's current state. */
-export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, onResume, onPause }: Props) {
-  const resumable = RESUMABLE_FLAGS.includes(ticket.flag) || (ticket.flag === 'question' && ticket.status !== 'draft');
+export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, onMoveToTop, onResume, onPause }: Props) {
+  const resumable = RESUMABLE_FLAGS.includes(ticket.flag) || (['question', 'needs_human'].includes(ticket.flag) && ticket.status !== 'draft');
   return <>
     <PageTitle
       eyebrow={`TICKET DF-${ticket.id} · REVISION ${ticket.revision}`}
@@ -24,6 +27,7 @@ export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, 
         <Button onClick={onEdit}>Edit</Button>
         <Button variant="danger" onClick={onDelete}>Delete</Button>
         {ticket.status === 'draft' && <Button variant="primary" onClick={onApprove}>Approve for Ready Check</Button>}
+        {ticket.can_move_to_top && <Button onClick={onMoveToTop}>Move to top of queue</Button>}
         {ticket.flag === 'paused'
           ? <Button variant="primary" onClick={onResume}>Resume</Button>
           : resumable
@@ -34,7 +38,7 @@ export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, 
         <Badge status={ticket.status} />
         {ticket.flag && <Badge status={ticket.flag} />}
         <span>{ticket.ticket_type || 'story'}</span>
-        {ticket.pr_url && <a href={ticket.pr_url} target="_blank">Open pull request ↗</a>}
+        {ticket.pr_url && <a href={ticket.pr_url} target="_blank">Open pull request <Fa icon={faArrowUpRightFromSquare} /></a>}
       </div>
     </PageTitle>
     <TicketAssignee ticket={ticket} onChange={onAssignee} />

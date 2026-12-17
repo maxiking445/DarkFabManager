@@ -70,3 +70,5 @@
 .board-move-menu button:enabled:hover, .board-move-menu button:focus-visible { background: #352a51; }
 .move-ticket-ids { color: #c5bfd5; font-size: 13px; overflow-wrap: anywhere; }
 .board-selection-idle { position: absolute; width: 1px; height: 1px; overflow: hidden; outline: none; }
+.board-search{display:flex;gap:6px;align-items:center}
+.board-search-status{margin:0 0 12px;color:#8d93a5;font-size:13px}

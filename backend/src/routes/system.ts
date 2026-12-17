@@ -5,26 +5,28 @@ import { availability } from '../agents.ts';
 import { listeners, tick } from '../engine/index.ts';
 import { clearCooldown, cooldowns } from '../engine/cooldown.ts';
 import { bad, body } from '../http.ts';
-import { projectView, runView, settings, ticketListView } from '../serializers.ts';
+import { jobView, projectView, runView, settings, ticketListView } from '../serializers.ts';
 import { saveUserProfile, userProfile, userProfileSchema } from '../user-profile.ts';
 import { notificationSummary } from '../engine/notifications.ts';
 import { publish } from '../engine/events.ts';
+import { onboarding, onboardingSchema, saveOnboarding } from '../onboarding.ts';
 
 export async function systemRoutes(app: FastifyInstance) {
   app.get('/api/health', async () => ({ ok: true }));
 
   app.get('/api/state', async (req: any) => ({
     profile: userProfile(),
+    onboarding: onboarding(),
     projects: rows('SELECT * FROM projects ORDER BY id DESC').map(projectView),
     tickets: rows('SELECT * FROM tickets ORDER BY id').map(ticketListView),
     settings: settings(),
     roles: rows('SELECT * FROM role_profiles'),
     roleCatalog: rows('SELECT * FROM role_catalog ORDER BY key'),
     agents: listAgents(),
-    jobs: rows('SELECT * FROM scheduled_jobs ORDER BY id'),
+    jobs: rows('SELECT * FROM scheduled_jobs ORDER BY id').map(jobView),
     notifications: notificationSummary(),
-    // The latest 100 runs plus the run named by ?run=, so a link to an older run can show it.
-    runs: rows('SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE id=? ORDER BY id DESC', Number(req.query.run) || 0).map(runView)
+    // The latest 100 runs, every running one (board cards show them) and the run named by ?run=, so a link to an older run can show it.
+    runs: rows("SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE status='running' OR id=? ORDER BY id DESC", Number(req.query.run) || 0).map(runView)
   }));
 
   app.put('/api/profile', async (req, reply) => {
@@ -40,6 +42,14 @@ export async function systemRoutes(app: FastifyInstance) {
     run("UPDATE runs SET resolved_at=CURRENT_TIMESTAMP WHERE id=? AND ticket_id=0 AND resolved_at IS NULL", Number(req.params.id));
     publish('ticket', {});
     return { ok: true };
+  });
+
+  app.put('/api/onboarding', async (req, reply) => {
+    const parsed = onboardingSchema.safeParse(body(req));
+    if (!parsed.success) return bad(reply, 'Invalid setup progress');
+    const saved = saveOnboarding(parsed.data);
+    publish('onboarding', {});
+    return saved;
   });
 
   app.get('/api/providers', async () => {

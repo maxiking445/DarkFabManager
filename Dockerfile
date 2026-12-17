@@ -12,8 +12,14 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN npx playwright install --with-deps chromium && chmod -R a+rX /ms-playwright && rm -rf /var/lib/apt/lists/*
 COPY . .
 RUN npm run build
-RUN mkdir -p /data && chown -R node:node /data /app
+# Security boundary for screenshot uploads: agents run as "node" and must not reach the upload token.
+# - /app stays owned by root, so they cannot replace the capture helper or the manager's code.
+# - The manager and its helper run from an execute-only copy of Node. Linux makes such a process non-dumpable,
+#   so other processes of the same user cannot read its memory, environment or pipes.
+RUN mkdir -p /data && chown -R node:node /data && install -m 0111 "$(command -v node)" /usr/local/bin/darkfab-node
+# The tsx cache lives in /tmp, where an agent could plant code for the manager.
+ENV TSX_DISABLE_CACHE=1
 ENV NODE_ENV=production DATA_DIR=/data HOST=0.0.0.0 PORT=3000
 EXPOSE 3000
 USER node
-CMD ["sh", "-c", "mkdir -p \"$HOME\" && exec npm start"]
+CMD ["sh", "-c", "mkdir -p \"$HOME\" && exec darkfab-node --disable-sigusr1 --import tsx backend/src/index.ts"]

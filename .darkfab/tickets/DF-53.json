@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 53,
+  "project_id": 1,
+  "title": "Show scheduled jobs as a table with last run",
+  "description": "Request 1 from the user's feature list. The scheduler already has Run and Enabled controls (DF-29/DF-30). Improve only its overview.",
+  "acceptance": "The scheduler table shows the latest actual run and status or 'Never run'. Play and Enable/Disable continue to work. The table remains usable on a narrow screen.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Show each scheduled job as one table row with title, scope, next scheduled time, last execution time and outcome, Play, Enable/Disable and Edit. Derive last run from persisted run history and update it after a run.",
+  "unacceptable_behavior": "Losing existing job actions, showing a planned time as an actual execution, or requiring opening each job to see its last run.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
