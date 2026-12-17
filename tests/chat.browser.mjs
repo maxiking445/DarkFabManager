@@ -12,8 +12,8 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 
 test('the assistant opens everywhere, keeps its conversation and writes only after confirmation', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'chat-browser-'));
-  const answer = { reply: 'Please review the acceptance criteria: Toggle works.', action: { tool: 'create_ticket', arguments: {
-    project_id: 1, title: 'Dark mode', desired_behavior: 'Dark colors', unacceptable_behavior: 'Unreadable text', acceptance: 'Toggle works' } } };
+  const answer = { reply: 'Please review the acceptance criteria: the toggle works.', action: { tool: 'create_ticket', arguments: {
+    project_id: 1, title: 'Dark mode', desired_behavior: 'dark colors', unacceptable_behavior: 'unreadable text', acceptance: 'the toggle works' } } };
   const ollama = createServer((req, res) => res.end(JSON.stringify(req.url === '/api/tags'
     ? { models: [{ name: 'fake-model' }] } : { message: { content: JSON.stringify(answer) } })));
   await new Promise(resolve => ollama.listen(0, '127.0.0.1', resolve));
@@ -45,7 +45,7 @@ test('the assistant opens everywhere, keeps its conversation and writes only aft
   await launcher.click();
   await panel.getByLabel(/^Provider/).selectOption('ollama');
   assert.equal(await panel.getByLabel(/^Model/).inputValue(), 'fake-model');
-  await panel.getByLabel('Message').fill('Add dark mode');
+  await panel.getByLabel('Message').fill('Add dark mode. I want dark colors, never unreadable text. It is done when the toggle works.');
   await panel.getByRole('button', { name: 'Send' }).click();
   await panel.getByRole('button', { name: 'Create draft' }).waitFor();
   assert.equal(rows('SELECT id FROM tickets').length, 0);

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { bad, body } from '../http.ts';
 import { cancelProposal, chat, ChatError, chatRequestSchema, confirmProposal } from '../services/chat.ts';
 import { ChatModelError } from '../services/chat-model.ts';
+import { signedInUser } from '../services/actor.ts';
 
 export async function chatRoutes(app: FastifyInstance) {
   app.post('/api/chat/messages', async (req, reply) => {
@@ -11,7 +12,7 @@ export async function chatRoutes(app: FastifyInstance) {
     // The user pressed Stop or closed the tab: end the provider process.
     reply.raw.on('close', () => { if (!reply.raw.writableEnded) abort.abort(); });
     try {
-      return await chat(parsed.data, abort.signal);
+      return await chat(signedInUser(), parsed.data, abort.signal);
     } catch (error) {
       if (error instanceof ChatModelError) return bad(reply, error.message, 502);
       req.log.error(error);
@@ -21,7 +22,7 @@ export async function chatRoutes(app: FastifyInstance) {
 
   app.post('/api/chat/proposals/:id/confirm', async (req: any, reply) => {
     try {
-      return confirmProposal(String(req.params.id));
+      return confirmProposal(signedInUser(), String(req.params.id));
     } catch (error) {
       if (error instanceof ChatError) return bad(reply, error.message, error.status);
       throw error;
@@ -29,7 +30,7 @@ export async function chatRoutes(app: FastifyInstance) {
   });
 
   app.delete('/api/chat/proposals/:id', async (req: any) => {
-    cancelProposal(String(req.params.id));
+    cancelProposal(signedInUser(), String(req.params.id));
     return { ok: true };
   });
 }

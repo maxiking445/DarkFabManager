@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { conversationKey, loadConversation, requestMessages, type ChatEntry } from './conversation.ts';
 
 test('conversations are separate per user and project', () => {
-  const keys = [conversationKey('Ada', 1), conversationKey('Ada', 2), conversationKey('Bo', 1)];
+  const keys = [conversationKey(1, 1), conversationKey(1, 2), conversationKey(2, 1)];
   assert.equal(new Set(keys).size, 3);
 });
 

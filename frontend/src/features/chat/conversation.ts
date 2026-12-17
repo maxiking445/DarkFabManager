@@ -12,7 +12,10 @@ export type Conversation = { entries: ChatEntry[]; draft: string };
 
 export const emptyConversation: Conversation = { entries: [], draft: '' };
 
-export const conversationKey = (user: string, projectId: number) => `darkfab.chat:${projectId}:${user}`;
+/** The single local user (the server's identity). The profile name is editable, so it never keys anything. */
+export const LOCAL_USER = 1;
+
+export const conversationKey = (userId: number, projectId: number) => `darkfab.chat:${userId}:${projectId}`;
 
 export function loadConversation(key: string, storage: Pick<Storage, 'getItem'> = sessionStorage): Conversation {
   try {

@@ -6,7 +6,7 @@ import { useTopDialog } from '../../components/ui/Dialog.tsx';
 import { routeHash } from '../../lib/navigation.ts';
 import { api } from '../../services/client.ts';
 import type { Providers } from '../../services/types.ts';
-import { conversationKey, emptyConversation, loadConversation, requestMessages, type ChatEntry, type Conversation } from './conversation.ts';
+import { conversationKey, emptyConversation, LOCAL_USER, loadConversation, requestMessages, type ChatEntry, type Conversation } from './conversation.ts';
 
 const NAMES = { codex: 'Codex', claude: 'Claude', ollama: 'Ollama' } as const;
 type Provider = keyof typeof NAMES;
@@ -28,10 +28,10 @@ function usable(providers: Providers) {
   });
 }
 
-type Props = { user: string; projectId: number; projectName?: string; onSaved: () => Promise<void> };
+type Props = { projectId: number; projectName?: string; onSaved: () => Promise<void> };
 
 /** The assistant launcher and panel, available above every view and dialog. */
-export function ChatAssistant({ user, projectId, projectName, onSaved }: Props) {
+export function ChatAssistant({ projectId, projectName, onSaved }: Props) {
   const [open, setOpen] = useState(false);
   const [providers, setProviders] = useState<Providers>();
   const [choice, setChoice] = useState(storedChoice);
@@ -42,7 +42,7 @@ export function ChatAssistant({ user, projectId, projectName, onSaved }: Props) 
   const log = useRef<HTMLDivElement>(null);
   const topDialog = useTopDialog();
 
-  const key = conversationKey(user, projectId);
+  const key = conversationKey(LOCAL_USER, projectId);
   const conversation = conversations[key] ?? loadConversation(key);
   // Answers are written to the conversation they belong to, even if another project is shown by then.
   const update = (target: string, change: (current: Conversation) => Conversation) => setConversations(all => {

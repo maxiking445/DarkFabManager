@@ -26,17 +26,22 @@ Object.assign(process.env, { DATA_DIR: join(dir, 'data'), PROJECT_ROOT: join(dir
 mkdirSync(join(dir, 'projects', 'example'), { recursive: true });
 execFileSync('git', ['init', '-b', 'main'], { cwd: join(dir, 'projects', 'example') });
 const { app } = await import('./app.ts');
+const { run } = await import('./db.ts');
+const { handleMcpMessage } = await import('./services/mcp-server.ts');
+const { signedInUser } = await import('./services/actor.ts');
+const { confirmProposal, cancelProposal } = await import('./services/chat.ts');
 const { codexChatArgs, claudeChatArgs } = await import('./services/chat-model.ts');
 after(async () => { await app.close(); ollama.close(); rmSync(dir, { recursive: true, force: true }); });
 
 const post = (url: string, payload?: object) => app.inject({ method: 'POST', url, payload });
 const project = (await post('/api/projects', { name: 'Example', repo_path: join(dir, 'projects', 'example') })).json().id;
 const tickets = async () => (await app.inject('/api/state')).json().tickets;
-const ask = async (answer?: unknown) => {
+const WORDS = 'Add dark mode. I want dark colors, never unreadable text. It is done when the toggle works.';
+const ask = async (answer?: unknown, content = WORDS) => {
   if (answer !== undefined) answers.push(answer);
-  return post('/api/chat/messages', { provider: 'ollama', model: 'm', project_id: project, messages: [{ role: 'user', content: 'Add dark mode' }] });
+  return post('/api/chat/messages', { provider: 'ollama', model: 'm', project_id: project, messages: [{ role: 'user', content }] });
 };
-const full = { project_id: project, title: 'Dark mode', desired_behavior: 'Dark colors', unacceptable_behavior: 'Unreadable text', acceptance: 'Toggle works' };
+const full = { project_id: project, title: 'Dark mode', desired_behavior: 'dark colors', unacceptable_behavior: 'unreadable text', acceptance: 'the toggle works' };
 const create = (args: object) => ({ reply: 'Please review', action: { tool: 'create_ticket', arguments: args } });
 
 test('an underspecified ticket is clarified instead of previewed', async () => {
@@ -46,9 +51,46 @@ test('an underspecified ticket is clarified instead of previewed', async () => {
   assert.equal((await tickets()).length, 0);
 });
 
+test('requirements the model made up are not accepted as clarification', async () => {
+  const response = (await ask(create(full), 'Add dark mode')).json();
+  assert.match(response.reply, /desired behavior, unacceptable behavior, acceptance criteria/);
+  assert.equal(response.proposal, undefined);
+  // One passage cannot stand for several requirements.
+  const reused = { ...full, desired_behavior: 'dark colors', unacceptable_behavior: 'dark colors', acceptance: 'dark colors' };
+  assert.equal((await ask(create(reused))).json().proposal, undefined);
+  const embellished = (await ask(create({ ...full, description: 'Also sync with the OS' }))).json().proposal;
+  assert.equal(embellished.fields.description, '');
+  await app.inject({ method: 'DELETE', url: `/api/chat/proposals/${embellished.id}` });
+  assert.equal((await tickets()).length, 0);
+});
+
+test('proposals belong to one user and chat identities only reach draft tools', async () => {
+  const { proposal } = (await ask(create(full))).json();
+  const other = { ...signedInUser(), userId: 2 };
+  assert.throws(() => confirmProposal(other, proposal.id), /expired/);
+  cancelProposal(other, proposal.id);
+  const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_schedule', arguments: { title: 't', instructions: 'i', utc_time: '10:00' } } };
+  const refused = handleMcpMessage(call, signedInUser());
+  assert.match(refused.kind === 'error' ? refused.message : '', /Not permitted/);
+  await app.inject({ method: 'DELETE', url: `/api/chat/proposals/${proposal.id}` });
+  assert.equal((await tickets()).length, 0);
+});
+
+test('a repeated create returns its own ticket, not a look-alike', () => {
+  const create = (requestId: string) => {
+    const outcome = handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_ticket', arguments: full } }, signedInUser(), requestId);
+    assert.equal(outcome.kind, 'result');
+    return JSON.parse((outcome as any).result.content[0].text).id as number;
+  };
+  const first = create('a'), lookAlike = create('b');
+  assert.notEqual(first, lookAlike);
+  assert.equal(create('a'), first);
+  for (const id of [lookAlike, first]) run('DELETE FROM tickets WHERE id=?', id);
+});
+
 test('a ticket is written only after confirmation, and only once', async () => {
   const { proposal } = (await ask(create(full))).json();
-  assert.equal(proposal.fields.acceptance, 'Toggle works');
+  assert.equal(proposal.fields.acceptance, 'the toggle works');
   assert.equal((await tickets()).length, 0);
   const first = await post(`/api/chat/proposals/${proposal.id}/confirm`);
   assert.equal(first.statusCode, 200);
@@ -65,7 +107,7 @@ test('reads run through MCP and are given back to the model', async () => {
   answers.push({ reply: '', read: { tool: 'get_ticket', arguments: { id: ticket.id } } });
   answers.push({ reply: 'It needs a toggle.' });
   assert.equal((await ask()).json().reply, 'It needs a toggle.');
-  assert.match(asked.at(-1).messages[1].content, /Toggle works/);
+  assert.match(asked.at(-1).messages[1].content, /the toggle works/);
 });
 
 test('writes cannot be requested as reads and other actions are refused', async () => {

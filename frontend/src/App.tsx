@@ -87,7 +87,7 @@ export function App() {
             void refresh();
           }} />}
       </main>
-      {loaded && <ChatAssistant user={state.profile?.name ?? ''} projectId={projectId} projectName={project?.name} onSaved={refresh} />}
+      {loaded && <ChatAssistant projectId={projectId} projectName={project?.name} onSaved={refresh} />}
     </div>
   </WorkspaceProvider>;
 }

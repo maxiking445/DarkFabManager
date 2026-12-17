@@ -6,6 +6,7 @@ import { publish } from '../engine/events.ts';
 import { nextRun } from '../engine/cron-jobs.ts';
 import { ProfileError } from '../profiles.ts';
 import { profileToolDefinitions, profileTools } from '../profile-tools.ts';
+import type { Actor } from './actor.ts';
 
 const text = (value: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
 
@@ -18,6 +19,9 @@ const draftUpdate = z.strictObject({
   unacceptable_behavior: z.string().trim().min(1).optional(),
   acceptance: z.string().optional()
 });
+
+/** Ticket id per chat request, so an uncertain write can be verified exactly. Lives as long as the previews do. */
+const createdByRequest = new Map<string, number>();
 
 const tools = [
   { name: 'list_projects', description: 'List DarkFab projects', inputSchema: { type: 'object', properties: {} } },
@@ -50,7 +54,8 @@ const tools = [
   ...profileToolDefinitions
 ];
 
-function callTool(name: string, rawArgs: any) {
+function callTool(name: string, rawArgs: any, actor?: Actor, requestId?: string) {
+  if (actor && !actor.tools.includes(name)) throw Error('Not permitted');
   const profileTool = profileTools.get(name);
   if (profileTool) return text(profileTool.call(rawArgs === undefined ? {} : rawArgs));
   const args = rawArgs || {};
@@ -65,9 +70,22 @@ function callTool(name: string, rawArgs: any) {
     if (!parsed.success) throw Error('Invalid ticket fields');
     const t = parsed.data;
     if (!row('SELECT 1 FROM projects WHERE id=?', Number(t.project_id))) throw Error('Project not found');
-    const id = run('INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance) VALUES (?,?,?,?,?,?)', Number(t.project_id), t.title, t.description || '', t.desired_behavior, t.unacceptable_behavior, t.acceptance || '').lastInsertRowid;
-    publish('ticket', { ticketId: Number(id) });
-    return text({ id: Number(id), status: 'draft' });
+    // Scoped to the identity: one user can never look up another user's write.
+    const key = actor && requestId ? `${actor.userId}:${requestId}` : '';
+    const exists = (id: number) => !!row('SELECT 1 FROM tickets WHERE id=?', id);
+    const saved = createdByRequest.get(key);
+    if (saved && exists(saved)) return text({ id: saved, status: 'draft' });
+    // The id is chosen and remembered first: the insert can be stored even if a later step of it throws.
+    const id = Number(row('SELECT COALESCE(MAX(id),0)+1 AS id FROM tickets')!.id);
+    if (key) createdByRequest.set(key, id);
+    try {
+      run('INSERT INTO tickets(id,project_id,title,description,desired_behavior,unacceptable_behavior,acceptance) VALUES (?,?,?,?,?,?,?)', id, Number(t.project_id), t.title, t.description || '', t.desired_behavior, t.unacceptable_behavior, t.acceptance || '');
+    } catch (error) {
+      if (!exists(id)) createdByRequest.delete(key);
+      throw error;
+    }
+    publish('ticket', { ticketId: id });
+    return text({ id, status: 'draft' });
   }
   if (name === 'get_ticket') {
     const found = row('SELECT id,project_id,title,description,desired_behavior,unacceptable_behavior,acceptance,status,flag,revision FROM tickets WHERE id=?', ticketId.parse(args.id));
@@ -102,14 +120,17 @@ export type McpOutcome =
   | { kind: 'accepted' }
   | { kind: 'error'; id: unknown; message: string; code?: number };
 
-/** Handles one JSON-RPC message. */
-export function handleMcpMessage(message: any): McpOutcome {
+/**
+ * Handles one JSON-RPC message. In-process callers acting for a user pass `actor`, which limits the
+ * callable tools, and `requestId`, which makes `create_ticket` idempotent.
+ */
+export function handleMcpMessage(message: any, actor?: Actor, requestId?: string): McpOutcome {
   const id = message.id ?? null;
   try {
     if (message.method === 'initialize') return { kind: 'result', id, result: { protocolVersion: '2025-03-26', serverInfo: { name: 'DarkFab Manager', version: '1.0' }, capabilities: { tools: {} } } };
     if (message.method === 'notifications/initialized') return { kind: 'accepted' };
     if (message.method === 'tools/list') return { kind: 'result', id, result: { tools } };
-    if (message.method === 'tools/call') return { kind: 'result', id, result: callTool(message.params?.name, message.params?.arguments) };
+    if (message.method === 'tools/call') return { kind: 'result', id, result: callTool(message.params?.name, message.params?.arguments, actor, requestId) };
     throw Error('Unsupported MCP method');
   } catch (e) {
     if (e instanceof ProfileError) {
