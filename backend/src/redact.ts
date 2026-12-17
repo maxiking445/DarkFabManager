@@ -1,7 +1,8 @@
 /** Removes credentials and secrets from diagnostic text before it is stored, streamed or shown. */
 const MASK = '[REDACTED]';
 
-const SECRET_ENV = /KEY|TOKEN|SECRET|PASSWORD/i;
+// The screenshot grant is a bearer token under a neutral name, so that agent CLIs keep it in their shells.
+const SECRET_ENV = /KEY|TOKEN|SECRET|PASSWORD|^DARKFAB_CAPTURE_REQUEST$/i;
 
 /** Values of environment variables whose names contain KEY, TOKEN, SECRET or PASSWORD. */
 function envSecrets(env: NodeJS.ProcessEnv): string[] {

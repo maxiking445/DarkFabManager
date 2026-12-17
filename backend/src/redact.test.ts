@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { redact, stderrTail } from './redact.ts';
+import { executeAgent } from './agents.ts';
 
 const leaks = (text: string, ...secrets: string[]) => secrets.forEach(secret => assert.ok(!text.includes(secret), `${secret} leaked in: ${text}`));
 
@@ -49,4 +50,14 @@ test('device codes and quoted header values are redacted', () => {
   const out = redact('Enter code: ABCD-1234\nEnter this one-time code (expires soon)\n  QRST-56789\n{"cookie":"a=cookiesecret","n":1}\nCookie: a="quotedsecret"', {});
   leaks(out, 'ABCD-1234', 'QRST-56789', 'cookiesecret', 'quotedsecret');
   assert.equal(redact('exit code: 1, code: ECONNREFUSED', {}), 'exit code: 1, code: ECONNREFUSED');
+});
+
+test('the screenshot grant of a run is redacted from agent logs and results', async t => {
+  const grant = 'capture-grant-0123456789';
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ message: { content: JSON.stringify({ outcome: 'fail', summary: `env shows ${grant}`, evidence: [grant], questions: [], conflicts: [] }) } })));
+  const logs: string[] = [];
+  const output = await executeAgent({ role: 'test', provider: 'ollama', model: 'm', prompt: '', cwd: '.', signal: new AbortController().signal, timeout: 1000,
+    env: { DARKFAB_CAPTURE_REQUEST: grant }, log: message => logs.push(message) });
+  leaks([...logs, output.summary, ...output.evidence].join('\n'), grant);
+  assert.equal(logs.length, 1);
 });

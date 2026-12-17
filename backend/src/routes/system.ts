@@ -8,12 +8,14 @@ import { bad, body } from '../http.ts';
 import { jobView, projectView, runView, settings, ticketListView } from '../serializers.ts';
 import { saveUserProfile, userProfile, userProfileSchema } from '../user-profile.ts';
 import { publish } from '../engine/events.ts';
+import { onboarding, onboardingSchema, saveOnboarding } from '../onboarding.ts';
 
 export async function systemRoutes(app: FastifyInstance) {
   app.get('/api/health', async () => ({ ok: true }));
 
   app.get('/api/state', async (req: any) => ({
     profile: userProfile(),
+    onboarding: onboarding(),
     projects: rows('SELECT * FROM projects ORDER BY id DESC').map(projectView),
     tickets: rows('SELECT * FROM tickets ORDER BY id').map(ticketListView),
     settings: settings(),
@@ -21,8 +23,8 @@ export async function systemRoutes(app: FastifyInstance) {
     roleCatalog: rows('SELECT * FROM role_catalog ORDER BY key'),
     agents: listAgents(),
     jobs: rows('SELECT * FROM scheduled_jobs ORDER BY id').map(jobView),
-    // The latest 100 runs plus the run named by ?run=, so a link to an older run can show it.
-    runs: rows('SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE id=? ORDER BY id DESC', Number(req.query.run) || 0).map(runView)
+    // The latest 100 runs, every running one (board cards show them) and the run named by ?run=, so a link to an older run can show it.
+    runs: rows("SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE status='running' OR id=? ORDER BY id DESC", Number(req.query.run) || 0).map(runView)
   }));
 
   app.put('/api/profile', async (req, reply) => {
@@ -32,6 +34,14 @@ export async function systemRoutes(app: FastifyInstance) {
     saveUserProfile(profile);
     publish('profile', {});
     return profile;
+  });
+
+  app.put('/api/onboarding', async (req, reply) => {
+    const parsed = onboardingSchema.safeParse(body(req));
+    if (!parsed.success) return bad(reply, 'Invalid setup progress');
+    const saved = saveOnboarding(parsed.data);
+    publish('onboarding', {});
+    return saved;
   });
 
   app.get('/api/providers', async () => {

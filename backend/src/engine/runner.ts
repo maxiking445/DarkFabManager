@@ -13,6 +13,7 @@ import { failTicket, needHuman } from './retry.ts';
 import { createPr, merge, routeConflict, routeFailedChecks } from './pull-requests.ts';
 import { clearCooldown, requeueAfterQuota } from './cooldown.ts';
 import { controllers } from './run-control.ts';
+import { captureAccess, revokeCaptureGrants } from '../services/capture-grants.ts';
 import { tick } from './scheduler.ts';
 import { checks, structuredChecks } from './verification.ts';
 
@@ -46,7 +47,7 @@ export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
  * Merges the target branch before testing. The tester resolves conflicts itself, with write access;
  * only if that fails the ticket goes back to the implementer. Returns false when testing cannot continue.
  */
-export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,signal:AbortSignal) {
+export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,signal:AbortSignal,capture?:ReturnType<typeof captureAccess>) {
   const identity=['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local'];
   const base=await git(['rev-parse','FETCH_HEAD'],cwd);
   const merged=await command('git',[...identity,'merge','--no-edit',base],cwd);
@@ -56,7 +57,7 @@ export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,
   const id=Number(record.id),snapshot=parse<any>(record.snapshot,{});
   comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}. The tester resolves them.`);
   const task=`\n\nMERGE CONFLICT TASK: ${p.target_branch} is being merged into this branch and left conflicts in: ${files.join(', ')}. Resolve them so that both the ticket's changes and the changes already on ${p.target_branch} keep working, remove all conflict markers, then run the build and tests. Do not run git commit, git push or git merge --abort; the manager commits.`;
-  const output=redactOutput(await executeAgent({role:'implement',provider:record.provider,model:record.model,prompt:prompt({...snapshot,role:'implement'})+task,cwd,signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null))}}));
+  const output=redactOutput(await executeAgent({role:'implement',provider:record.provider,model:record.model,prompt:prompt({...snapshot,role:'implement'})+task+(capture?.prompt||''),env:capture?.env,cwd,signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null))}}));
   const request=redact(`${record.role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`);
   if(signal.aborted) throw Error('Run cancelled by user');
   const abort=()=>command('git',['merge','--abort'],cwd);
@@ -85,7 +86,10 @@ export async function perform(id:number) {
   const record=row('SELECT * FROM runs WHERE id=?',id)!; const ticket=row('SELECT * FROM tickets WHERE id=?',record.ticket_id)!; const p=project(ticket); const role=record.role as Role;
   let cwd=resolve(p.repo_path);
   const request=redact(`${role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`);
+  // A cancelled run loses its screenshot access at once, every other run when it ends (see finally).
+  controller.signal.addEventListener('abort',()=>revokeCaptureGrants(id),{once:true});
   try {
+    const capture=captureAccess(ticket.id,id);
     // Local copies of open tickets stay authoritative; merged tickets follow the repository.
     const keepLocal=(file:string)=>{const match=/^\.darkfab\/tickets\/DF-(\d+)\.json$/.exec(file);return match?row('SELECT status FROM tickets WHERE id=?',Number(match[1]))?.status!=='done':file==='.darkfab/project.json';};
     if(p.github_repo)await refreshManagedBase(p.github_repo,p.target_branch,p.repo_path,keepLocal);
@@ -96,7 +100,7 @@ export async function perform(id:number) {
       const currentBase=await git(['rev-parse','FETCH_HEAD'],cwd);
       const mergeBase=await git(['merge-base','HEAD','FETCH_HEAD'],cwd);
       if(currentBase!==mergeBase) {
-        if(!await mergeTargetForTest(ticket,p,cwd,record,controller.signal)) return;
+        if(!await mergeTargetForTest(ticket,p,cwd,record,controller.signal,capture)) return;
         await pushBranch(cwd,ticket.branch||`darkfab/ticket-${ticket.id}`);
       }
     }
@@ -114,7 +118,7 @@ export async function perform(id:number) {
     event(id,'start',`${role} via ${record.provider}${record.model?` (${record.model})`:''}`);
     const snapshot=parse<any>(record.snapshot,{});
     const overrides=Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null));
-    let output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
+    let output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt+capture.prompt,env:capture.env,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
     if(controller.signal.aborted) throw Error('Run cancelled by user');
     if(role==='test'&&output.outcome==='pass') {
       const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
@@ -141,7 +145,7 @@ export async function perform(id:number) {
     event(id,'error',failureReport(request,{summary:message}));
     if(category==='quota') { requeueAfterQuota(id,ticket,role,message); return; }
     failTicket(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
-  } finally { controllers.delete(id); publish('ticket',{ticketId:ticket.id}); void tick(); }
+  } finally { revokeCaptureGrants(id); controllers.delete(id); publish('ticket',{ticketId:ticket.id}); void tick(); }
 }
 /** Free text from an agent is only trusted for unmistakable categories; anything else is worth a retry. */
 function reportedCategory(summary:string) { const kind=classify(summary); return kind==='quota'||kind==='prerequisite'?kind:'blocked'; }

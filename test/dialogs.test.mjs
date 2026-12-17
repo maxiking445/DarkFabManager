@@ -79,6 +79,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
         const path = new URL(request.url()).pathname;
         if (request.method() !== 'GET') writes.push(path);
         if (path === '/api/events') return route.abort();
+        if (path === '/api/queue') return route.fulfill({ json: [] });
         if (path === '/api/state') return route.fulfill({ json: {
           ...state,
           projects: editor.empty ? [] : state.projects,
@@ -214,6 +215,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 568 
       const path = new URL(request.url()).pathname;
       if (request.method() !== 'GET') writes.push(`${request.method()} ${path}`);
       if (path === '/api/events') return route.abort();
+      if (path === '/api/queue') return route.fulfill({ json: [] });
       if (path === '/api/state') return route.fulfill({ json: { ...state, tickets: [item] } });
       if (path === '/api/tickets/1') return route.fulfill({ json: item });
       return route.fulfill({ json: {} });

@@ -7,10 +7,11 @@ import { mkdirSync } from 'node:fs';
 
 export type Role = 'clarify'|'implement'|'test'|'review';
 export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string; diagnostics?: string };
-export function redactOutput(output:AgentOutput):AgentOutput {
-  return {...output,summary:redact(output.summary),evidence:output.evidence.map(x=>redact(x)),questions:output.questions.map(x=>redact(x)),conflicts:output.conflicts.map(x=>redact(x)),...(output.diagnostics?{diagnostics:redact(output.diagnostics)}:{})};
+export function redactOutput(output:AgentOutput,env?:NodeJS.ProcessEnv):AgentOutput {
+  const clean=(text:string)=>redact(text,env);
+  return {...output,summary:clean(output.summary),evidence:output.evidence.map(clean),questions:output.questions.map(clean),conflicts:output.conflicts.map(clean),...(output.diagnostics?{diagnostics:clean(output.diagnostics)}:{})};
 }
-export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string;thinkingLevel?:string} };
+export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string;thinkingLevel?:string}; env?:NodeJS.ProcessEnv };
 export function codexExecArgs(input:Pick<AgentInput,'role'|'cwd'|'model'|'permissions'>,externalSandbox:boolean) {
   const approval=input.permissions?.codexApproval||'never';
   if(approval==='on-request')throw Error('Human approval is unavailable in non-interactive Codex runs. Choose Never prompt or Automatic review.');
@@ -75,17 +76,17 @@ async function ollama(input:AgentInput): Promise<AgentOutput> {
       try {
         if(name==='read_file') output=readFileSync(inside(input.cwd,args.path),'utf8').slice(0,100000);
         else if(name==='write_file') { if(input.role!=='implement') throw Error('Read-only role'); const path=inside(input.cwd,args.path,true); mkdirSync(dirname(path),{recursive:true}); writeFileSync(path,String(args.content)); output='Written'; }
-        else if(name==='run_command') { if(!/^[a-zA-Z0-9._/-]+$/.test(args.program)||!Array.isArray(args.args)) throw Error('Invalid command'); const r=await command(args.program,args.args.map(String),input.cwd,60000,undefined,undefined,input.signal); output=`exit=${r.code}\n${r.stdout.slice(-10000)}\n${r.stderr.slice(-5000)}`; }
+        else if(name==='run_command') { if(!/^[a-zA-Z0-9._/-]+$/.test(args.program)||!Array.isArray(args.args)) throw Error('Invalid command'); const argv=args.args.map(String).map((a:string)=>a==='$DARKFAB_SCREENSHOT'&&input.env?.DARKFAB_SCREENSHOT||a); const r=await command(args.program,argv,input.cwd,60000,undefined,undefined,input.signal,input.env); output=`exit=${r.code}\n${r.stdout.slice(-10000)}\n${r.stderr.slice(-5000)}`; }
         else throw Error('Unknown tool');
       } catch(e) { output=String(e); }
-      input.log(`${name}: ${redact(output).slice(0,500)}`); messages.push({role:'tool',content:output});
+      input.log(`${name}: ${redact(output,input.env).slice(0,500)}`); messages.push({role:'tool',content:output});
     }
   }
   return {outcome:'blocked',summary:'Tool cycle limit reached',evidence:[],questions:[],conflicts:[]};
 }
 /** Runs an agent. Everything it reports is redacted here, before callers store or stream it. */
 export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
-  return redactOutput(await runProvider({...input,log:message=>input.log(redact(message))}));
+  return redactOutput(await runProvider({...input,log:message=>input.log(redact(message,input.env))}),input.env);
 }
 async function runProvider(input: AgentInput): Promise<AgentOutput> {
   if(input.provider==='ollama') return ollama(input);
@@ -95,7 +96,7 @@ async function runProvider(input: AgentInput): Promise<AgentOutput> {
     let args:string[];
     try { args=codexExecArgs(input,process.env.CODEX_EXEC_EXTERNAL_SANDBOX==='1'&&existsSync('/.dockerenv')); }
     catch(error) { return {outcome:'blocked',summary:String(error),evidence:[],questions:[],conflicts:[],errorType:'approval_needed'}; }
-    result=await command('codex',args,input.cwd,input.timeout,prompt,line=>{ try { const event=JSON.parse(line); if(event.type==='item.completed' && event.item?.text) input.log(event.item.text); else if(event.type==='error') input.log(JSON.stringify(event)); } catch { input.log(line); } },input.signal);
+    result=await command('codex',args,input.cwd,input.timeout,prompt,line=>{ try { const event=JSON.parse(line); if(event.type==='item.completed' && event.item?.text) input.log(event.item.text); else if(event.type==='error') input.log(JSON.stringify(event)); } catch { input.log(line); } },input.signal,input.env);
     const lines=result.stdout.trim().split('\n'); const messages=lines.map(line=>{try{return JSON.parse(line)}catch{return null}}).filter(Boolean).filter(e=>e.type==='item.completed'&&e.item?.type==='agent_message').map(e=>e.item.text);
     const parsed=parseOutput(messages.at(-1)||''); if(parsed) return parsed;
   } else if(input.provider==='claude') {
@@ -105,7 +106,7 @@ async function runProvider(input: AgentInput): Promise<AgentOutput> {
     const allowed=input.role==='implement'?(custom&&custom!=='Read,Glob,Grep,Edit,Write'?custom:'Read,Glob,Grep,Edit,Write,Bash'):'Read,Glob,Grep,Bash';
     const mode=['manual','acceptEdits','auto'].includes(input.permissions?.claudeMode||'')?input.permissions!.claudeMode!:'acceptEdits';
     const args=['--print','--output-format','json','--json-schema',JSON.stringify(schema),'--permission-mode',mode,'--tools',allowed,'--allowedTools',allowed,'--permission-prompts','none']; if(input.model) args.push('--model',input.model);
-    result=await command('claude',args,input.cwd,input.timeout,prompt,undefined,input.signal);
+    result=await command('claude',args,input.cwd,input.timeout,prompt,undefined,input.signal,input.env);
     try { const response=JSON.parse(result.stdout); const parsed=response.structured_output&&valid(response.structured_output)?response.structured_output:parseOutput(response.result||''); if(parsed) return parsed; } catch { /* classified below */ }
   } else throw Error(`Unknown provider: ${input.provider}`);
   const raw=result.stderr||result.stdout, message=redact(raw).slice(-2000);

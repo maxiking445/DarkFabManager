@@ -7,6 +7,7 @@ import { Button, Page, PageTitle } from '../../components/ui/index.ts';
 import { githubRepoUrl } from '../../lib/github.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { TicketEditorDialog } from '../tickets/TicketEditorDialog.tsx';
+import { RunActivity } from './RunActivity.tsx';
 import { TicketBoard } from './TicketBoard.tsx';
 import { TicketCardContent } from './TicketCardContent.tsx';
 
@@ -80,7 +81,8 @@ export function BoardView({ ticketOpen, draft, setDraft, saving, ticketError, on
       refresh={refresh}
       moveTicket={(id, status, comment) => api.moveTicket(id, status as TicketStatus, comment)}
       moveSelected={(ids, status, comment) => api.moveTickets(projectId, ids, status, comment)}
-      renderCard={ticket => <TicketCardContent ticket={ticket} />} />}
+      renderCard={ticket => <TicketCardContent ticket={ticket}
+        activity={<RunActivity ticketId={ticket.id} runs={state.runs} catalog={state.roleCatalog} />} />} />}
     {!ticketOpen && draft && <TicketEditorDialog draft={draft} setDraft={setDraft} agents={state.agents}
       saving={saving} error={ticketError} onSave={onSaveTicket} />}
   </Page>;

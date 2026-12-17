@@ -191,6 +191,13 @@ for(const role of [['clarify','Clarify','magnifying-glass'],['implement','Implem
 // Legacy rows keep author_kind='' and display their stored label unchanged.
 for (const [col, ddl] of [['author_kind',"TEXT NOT NULL DEFAULT ''"],['agent_id','INTEGER'],['role_key',"TEXT NOT NULL DEFAULT ''"],['agent_name',"TEXT NOT NULL DEFAULT ''"],['role_name',"TEXT NOT NULL DEFAULT ''"]] as const)
   if(!(db.prepare('PRAGMA table_info(comments)').all() as any[]).some(x=>x.name===col)) db.exec(`ALTER TABLE comments ADD COLUMN ${col} ${ddl}`);
+// Screenshot attachments of comments; the files live under DATA_DIR/attachments.
+db.exec(`CREATE TABLE IF NOT EXISTS attachments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, comment_id INTEGER NOT NULL, run_id INTEGER NOT NULL,
+  name TEXT NOT NULL, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, size INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS attachments_ticket ON attachments(ticket_id);`);
 /** Backfill legacy agent comments only when the run snapshots of the ticket prove one unambiguous identity for the stored label. */
 for (const c of db.prepare("SELECT id,ticket_id,author FROM comments WHERE author_kind='' AND author LIKE '% (%)'").all() as any[]) {
   const matches = new Map<string, any>();
@@ -270,6 +277,10 @@ for (const [role, instructions] of Object.entries(defaults)) db.prepare('INSERT 
 const pilotNames=['Lee "Apollo" Adama','Kara "Starbuck" Thrace','Karl "Helo" Agathon','Sharon "Boomer" Valerii','Brendan "Hot Dog" Costanza'];
 const legacyNames=['Number Six','Number Eight','Number Three','Number One','Number Five'];
 for(let i=0;i<pilotNames.length;i++) db.prepare('UPDATE agent_profiles SET name=? WHERE id=? AND name=?').run(pilotNames[i],i+1,legacyNames[i]);
+// The setup guide opens by itself only on a fresh installation, recognised by the settings not being seeded yet.
+// Existing installations keep it closed; it can be resumed from Settings.
+db.exec("CREATE TABLE IF NOT EXISTS onboarding (id INTEGER PRIMARY KEY CHECK(id=1), status TEXT NOT NULL, step TEXT NOT NULL DEFAULT 'provider', skipped TEXT NOT NULL DEFAULT '[]', project_id INTEGER NOT NULL DEFAULT 0)");
+db.prepare('INSERT OR IGNORE INTO onboarding(id,status) VALUES (1,?)').run(db.prepare('SELECT 1 FROM settings LIMIT 1').get() ? 'dismissed' : 'pending');
 for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringify({clarify:1, implement:2, test:1}),autoRetryQuota:'false',retryMinutes:'30',agentPermissions:JSON.stringify({codexApproval:'never',claudeMode:'acceptEdits',claudeAllowedTools:'Read,Glob,Grep,Edit,Write,Bash'})})) db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)').run(key,value);
 
 export function rows(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).all(...args) as Record<string, any>[]; }
