@@ -13,7 +13,7 @@ test('workspace views have distinct reloadable URLs with project context',()=>{
 });
 
 test('settings tabs are reloadable destinations for ordinary anchor links',()=>{
-  for (const tab of ['providers','agents','roles','scheduler'] as const) {
+  for (const tab of ['providers','tools','agents','roles','scheduler'] as const) {
     const url=routeHash('settings',3,tab);
     assert.equal(url,`#/settings/${tab}?project=3`);
     assert.deepEqual(parseRoute(url),{view:'settings',projectId:3,selected:0,selectedRun:0,tab,invalid:false});
