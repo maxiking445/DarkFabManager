@@ -1,6 +1,6 @@
 import { faXmark } from '@fortawesome/free-solid-svg-icons';
 import { Fa } from './Fa.tsx';
-import { createContext, useContext, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 type DialogProps = {
@@ -16,6 +16,22 @@ type DialogProps = {
 };
 
 export const DialogErrorContext = createContext('');
+
+// Open modal dialogs, newest last. Everything outside the top one is inert, so floating controls move into it.
+let openDialogs: HTMLDialogElement[] = [];
+const listeners = new Set<() => void>();
+function setOpenDialogs(next: HTMLDialogElement[]) {
+  openDialogs = next;
+  listeners.forEach(listener => listener());
+}
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+
+export function useTopDialog() {
+  return useSyncExternalStore(subscribe, () => openDialogs.at(-1));
+}
 
 export function Dialog({
   title, description, onDismiss, actions, children, error, restoreFocus, bodyClassName, wide,
@@ -36,7 +52,9 @@ export function Dialog({
     const opener = document.activeElement;
     const { scrollX, scrollY } = window;
     element.showModal();
+    setOpenDialogs([...openDialogs, element]);
     return () => {
+      setOpenDialogs(openDialogs.filter(open => open !== element));
       element.close();
       const target = focusTarget.current?.() ?? opener;
       if (target instanceof HTMLElement && target.isConnected) target.focus({ preventScroll: true });

@@ -966,6 +966,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the chat assistant
+         * @description Reads run through MCP at once. A write is only returned as a preview (`proposal`).
+         */
+        post: operations["sendChatMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/proposals/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a previewed write once
+         * @description Confirming a preview again returns the first result, so an uncertain request can be repeated.
+         */
+        post: operations["confirmChatProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/proposals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Discard a preview */
+        delete: operations["cancelChatProposal"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mcp": {
         parameters: {
             query?: never;
@@ -1479,6 +1540,45 @@ export interface components {
             jobs: components["schemas"]["ScheduledJob"][];
             /** @description The latest 100 runs */
             runs: components["schemas"]["Run"][];
+        };
+        ChatMessage: {
+            /** @enum {string} */
+            role: "user" | "assistant";
+            content: string;
+        };
+        ChatRequest: {
+            /** @enum {string} */
+            provider: "codex" | "claude" | "ollama";
+            /** @description Empty for the provider's default model */
+            model: string;
+            /** @description Selected project, 0 when there is none */
+            project_id: number;
+            messages: components["schemas"]["ChatMessage"][];
+        };
+        ChatProposal: {
+            id: string;
+            /** @enum {string} */
+            tool: "create_ticket" | "update_ticket";
+            project_id: number;
+            project_name: string;
+            /** @description The edited ticket */
+            ticket_id?: number;
+            fields: {
+                title: string;
+                description: string;
+                desired_behavior: string;
+                unacceptable_behavior: string;
+                acceptance: string;
+            };
+            changed: ("title" | "description" | "desired_behavior" | "unacceptable_behavior" | "acceptance")[];
+        };
+        ChatResponse: {
+            reply: string;
+            proposal?: components["schemas"]["ChatProposal"];
+        };
+        ChatResult: {
+            ticket_id: number;
+            project_id: number;
         };
         ProviderStatus: {
             available: boolean;
@@ -2875,6 +2975,71 @@ export interface operations {
         responses: {
             200: components["responses"]["Ok"];
             400: components["responses"]["Error"];
+        };
+    };
+    sendChatMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatRequest"];
+            };
+        };
+        responses: {
+            /** @description Answer of the assistant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+        };
+    };
+    confirmChatProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved ticket */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatResult"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+        };
+    };
+    cancelChatProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Ok"];
         };
     };
     describeMcp: {

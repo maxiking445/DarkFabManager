@@ -1,11 +1,23 @@
 // Minimal MCP (JSON-RPC over HTTP) server that exposes the manager to agents.
-import { rows, run } from '../db.ts';
+import { row, rows, run } from '../db.ts';
+import { z } from 'zod';
 import { jobError, jobSchema, ticketSchema } from '../schemas.ts';
+import { publish } from '../engine/events.ts';
 import { nextRun } from '../engine/cron-jobs.ts';
 import { ProfileError } from '../profiles.ts';
 import { profileToolDefinitions, profileTools } from '../profile-tools.ts';
 
 const text = (value: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+
+const ticketId = z.coerce.number().int().positive();
+const draftUpdate = z.strictObject({
+  id: ticketId,
+  title: z.string().trim().min(1).optional(),
+  description: z.string().optional(),
+  desired_behavior: z.string().trim().min(1).optional(),
+  unacceptable_behavior: z.string().trim().min(1).optional(),
+  acceptance: z.string().optional()
+});
 
 const tools = [
   { name: 'list_projects', description: 'List DarkFab projects', inputSchema: { type: 'object', properties: {} } },
@@ -15,6 +27,17 @@ const tools = [
     inputSchema: {
       type: 'object', required: ['project_id', 'title', 'desired_behavior', 'unacceptable_behavior'],
       properties: { project_id: { type: 'number' }, title: { type: 'string' }, description: { type: 'string' }, desired_behavior: { type: 'string' }, unacceptable_behavior: { type: 'string' }, acceptance: { type: 'string' } }
+    }
+  },
+  {
+    name: 'get_ticket', description: 'Read the content and status of one ticket',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'number' } } }
+  },
+  {
+    name: 'update_ticket', description: 'Edit the content of a draft ticket. Only the supplied fields change; tickets past draft are rejected.',
+    inputSchema: {
+      type: 'object', required: ['id'],
+      properties: { id: { type: 'number' }, title: { type: 'string' }, description: { type: 'string' }, desired_behavior: { type: 'string' }, unacceptable_behavior: { type: 'string' }, acceptance: { type: 'string' } }
     }
   },
   {
@@ -41,8 +64,28 @@ function callTool(name: string, rawArgs: any) {
     const parsed = ticketSchema.safeParse({ ...args, project_id: Number(args.project_id) });
     if (!parsed.success) throw Error('Invalid ticket fields');
     const t = parsed.data;
+    if (!row('SELECT 1 FROM projects WHERE id=?', Number(t.project_id))) throw Error('Project not found');
     const id = run('INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance) VALUES (?,?,?,?,?,?)', Number(t.project_id), t.title, t.description || '', t.desired_behavior, t.unacceptable_behavior, t.acceptance || '').lastInsertRowid;
+    publish('ticket', { ticketId: Number(id) });
     return text({ id: Number(id), status: 'draft' });
+  }
+  if (name === 'get_ticket') {
+    const found = row('SELECT id,project_id,title,description,desired_behavior,unacceptable_behavior,acceptance,status,flag,revision FROM tickets WHERE id=?', ticketId.parse(args.id));
+    if (!found) throw Error('Ticket not found');
+    return text(found);
+  }
+  if (name === 'update_ticket') {
+    const parsed = draftUpdate.safeParse(args);
+    if (!parsed.success) throw Error('Invalid ticket fields');
+    const { id, ...changes } = parsed.data;
+    const current = row('SELECT * FROM tickets WHERE id=?', id);
+    if (!current) throw Error('Ticket not found');
+    if (current.status !== 'draft') throw Error('Only draft tickets can be edited through MCP');
+    const next: Record<string, any> = { ...current, ...changes };
+    run('UPDATE tickets SET title=?,description=?,desired_behavior=?,unacceptable_behavior=?,acceptance=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=?',
+      next.title, next.description, next.desired_behavior, next.unacceptable_behavior, next.acceptance, id);
+    publish('ticket', { ticketId: id });
+    return text({ id, status: 'draft' });
   }
   if (name === 'create_schedule') {
     const parsed = jobSchema.safeParse({ ...args, scope: args.scope || 'global', project_id: args.project_id || null });

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 63,
+  "project_id": 1,
+  "title": "Add a global interactive AI assistant chat",
+  "description": "Request 11 from the user's feature list. Provide the requested bottom-right assistant in every DarkFab view. It can act through the internal DarkFab MCP (DF-9 MCP coverage ticket).",
+  "acceptance": "Chat opens from every view and supports provider/model selection. The assistant can create a ticket via MCP after clarifying missing requirements and reports the resulting ticket ID. Its conversation survives navigating between views.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Add a persistent chat launcher at the bottom right of all views. The user selects an available provider and model, chats with an agent, and can ask it to create or edit tickets and perform other authorized DarkFab actions through internal MCP. For new tickets, the agent asks for missing essentials before creating a refined draft and shows a reviewable summary.",
+  "unacceptable_behavior": "Actions that silently bypass workflow rules, a chat available only on the Board, or ticket creation from an underspecified request without clarification.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
