@@ -6,6 +6,7 @@ import { row, run, parse, transaction } from '../db.ts';
 import { comment, publish } from '../engine/events.ts';
 import { bad, body, params } from '../http.ts';
 import { attachmentPath, removeScreenshot, storeScreenshot, MAX_BYTES, TYPES, UploadError, type ImageType } from '../services/attachments.ts';
+import { captureScreenshot } from '../services/capture.ts';
 import { captureGrant, type CaptureGrant } from '../services/capture-grants.ts';
 
 const ticketExists = (id: number) => !!row('SELECT 1 FROM tickets WHERE id=?', id);
@@ -44,7 +45,7 @@ async function readUpload(req: FastifyRequest) {
 }
 
 async function addScreenshot(req: FastifyRequest, reply: FastifyReply) {
-  const ticketId = params(req), grant = captureGrant(req.headers.authorization);
+  const ticketId = params(req), grant = captureGrant(req.headers.authorization, 'upload');
   if (!grant) return bad(reply, 'A valid capture token is required', 401);
   try {
     activeRun(ticketId, grant);
@@ -74,6 +75,25 @@ async function addScreenshot(req: FastifyRequest, reply: FastifyReply) {
   }
 }
 
+/** The agent names a page; the image itself only ever comes from the capture helper. */
+async function requestScreenshot(req: any, reply: FastifyReply) {
+  const ticketId = params(req), grant = captureGrant(req.headers.authorization, 'request');
+  if (!grant) return bad(reply, 'A valid capture token is required', 401);
+  try {
+    activeRun(ticketId, grant);
+  } catch (error) {
+    if (error instanceof UploadError) return bad(reply, error.message, error.status);
+    throw error;
+  }
+  const { url, body: text, width = 1280, height = 800, fullPage = false } = body(req);
+  if (typeof text !== 'string' || !text.trim() || text.length > 16000) return bad(reply, 'A comment of at most 16000 characters is required');
+  // file:, data: and friends would turn a screenshot into a way to publish local files.
+  if (typeof url !== 'string' || !URL.canParse(url) || !['http:', 'https:'].includes(new URL(url).protocol)) return bad(reply, 'Only http and https URLs can be captured');
+  if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 4096)) return bad(reply, 'width and height must be between 1 and 4096');
+  const result = await captureScreenshot(ticketId, grant.runId, { url, body: text.trim(), width, height, fullPage: fullPage === true });
+  return result.status === 201 ? reply.code(201).send({ ok: true }) : bad(reply, result.error, result.status);
+}
+
 function sendImage(thumbnail: boolean) {
   return async (req: any, reply: FastifyReply) => {
     const ticketId = params(req);
@@ -99,6 +119,7 @@ export async function commentRoutes(app: FastifyInstance) {
     return reply.code(201).send({ ok: true });
   });
 
+  app.post('/api/tickets/:id/screenshots', requestScreenshot);
   app.get('/api/tickets/:id/attachments/:attachmentId', sendImage(false));
   app.get('/api/tickets/:id/attachments/:attachmentId/thumbnail', sendImage(true));
 }

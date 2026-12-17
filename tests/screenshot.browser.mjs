@@ -21,7 +21,9 @@ test('an agent run attaches a screenshot that the user can view', async t => {
   // Stands in for the agent CLI: it uses the helper the way the prompt describes it.
   writeFileSync(join(bin, 'claude'), `#!/bin/sh
 cat > "${dir}/prompt"
+env > "${dir}/env"
 node "$DARKFAB_SCREENSHOT" http://127.0.0.1:${site.address().port}/ "Captured by the agent" > "${dir}/helper" 2>&1
+node "$DARKFAB_SCREENSHOT" http://127.0.0.1:1/ "Unreachable" > "${dir}/unreachable" 2>&1
 printf '{"result":"{\\\\"outcome\\\\":\\\\"pass\\\\",\\\\"summary\\\\":\\\\"ok\\\\",\\\\"evidence\\\\":[],\\\\"questions\\\\":[],\\\\"conflicts\\\\":[]}"}'
 `, { mode: 0o755 });
 
@@ -44,6 +46,8 @@ printf '{"result":"{\\\\"outcome\\\\":\\\\"pass\\\\",\\\\"summary\\\\":\\\\"ok\\
   const runId = Number(run("INSERT INTO runs(ticket_id,role,provider,snapshot,status) VALUES (?,'clarify','claude',?,'running')", ticket.id, JSON.stringify(snapshot)).lastInsertRowid);
   await perform(runId);
   assert.match(readFileSync(join(dir, 'helper'), 'utf8'), /attached/);
+  assert.match(readFileSync(join(dir, 'unreachable'), 'utf8'), /HTTP 422: The page could not be captured/);
+  assert.doesNotMatch(readFileSync(join(dir, 'env'), 'utf8'), /^DARKFAB_CAPTURE_GRANT=/m);
   assert.match(readFileSync(join(dir, 'prompt'), 'utf8'), /SCREENSHOT EVIDENCE/);
 
   const page = await browser.newPage();

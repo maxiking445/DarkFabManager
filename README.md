@@ -77,7 +77,7 @@ Create named agent profiles with animal avatars and assign them by role in the t
 
 ## Screenshot evidence
 
-During a ticket run an agent can attach a picture of a web page to its ticket with `node "$DARKFAB_SCREENSHOT" <http(s) URL> "<comment text>"` (options: `--width`, `--height`, `--full-page`). The helper uses the headless Chromium of the container. It authenticates with a token that is valid for that one ticket and run, and the manager accepts image bytes only: PNG or JPEG, one frame, at most 5 MiB, 4096 pixels per side and 16777216 pixels. Images are re-encoded without metadata and stored with a thumbnail under `DATA_DIR/attachments/<ticket>/<run>/`; deleting the ticket removes them. Codex test and review runs outside Docker use a read-only sandbox without network access and cannot upload.
+During a ticket run an agent can attach a picture of a web page to its ticket with `node "$DARKFAB_SCREENSHOT" <http(s) URL> "<comment text>"` (options: `--width`, `--height`, `--full-page`). The helper uses the headless Chromium of the container. The command only sends the address and comment to the manager. The manager runs the capture helper, which alone receives the token for uploading images, valid for that one ticket and run; the agent's own token cannot upload. The manager accepts PNG or JPEG, one frame, at most 5 MiB, 4096 pixels per side and 16777216 pixels. Images are re-encoded without metadata and stored with a thumbnail under `DATA_DIR/attachments/<ticket>/<run>/`; deleting the ticket removes them. Codex test and review runs outside Docker use a read-only sandbox without network access and cannot upload.
 
 ## Self-repair and retries
 

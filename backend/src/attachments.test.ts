@@ -16,7 +16,7 @@ execFileSync('git', ['init', '-b', 'main'], { cwd: repo });
 
 const { app } = await import('./app.ts');
 const { run } = await import('./db.ts');
-const { issueCaptureGrant, revokeCaptureGrants } = await import('./services/capture-grants.ts');
+const { captureAccess, issueCaptureGrant, revokeCaptureGrants } = await import('./services/capture-grants.ts');
 // A real socket, so that streaming limits and early error replies behave as in production.
 const base = await app.listen({ host: '127.0.0.1', port: 0 });
 after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
@@ -144,9 +144,23 @@ test('a finished run cannot upload, and deleting the ticket removes its files', 
   assert.equal(existsSync(join(dataDir, 'attachments', String(ticketId))), false);
 });
 
-test('the capture helper refuses local files', () => {
-  const helper = fileURLToPath(new URL('../bin/screenshot.mjs', import.meta.url));
-  const env = { ...process.env, DARKFAB_CAPTURE_GRANT: 'g', DARKFAB_CAPTURE_URL: base, DARKFAB_CAPTURE_RUN: '1' };
-  assert.throws(() => execFileSync(process.execPath, [helper, `file://${helper}`, 'x'], { env, stdio: 'pipe' }),
-    (error: any) => /only http and https/.test(String(error.stderr)));
+test('an agent gets no upload token, and its request token only asks for web pages', async () => {
+  const ticket = await newTicket(), running = newRun(ticket);
+  const { env } = captureAccess(ticket, running);
+  assert.equal((env as NodeJS.ProcessEnv).DARKFAB_CAPTURE_GRANT, undefined);
+  const agentAuth = `Bearer ${env.DARKFAB_CAPTURE_REQUEST}`;
+
+  // The token the agent holds cannot post bytes of its choosing.
+  assert.equal((await upload({ ticket, run: running, auth: agentAuth })).status, 401);
+  const request = async (body: object, auth = agentAuth, id = ticket) => (await fetch(`${base}/api/tickets/${id}/screenshots`,
+    { method: 'POST', headers: { authorization: auth, 'content-type': 'application/json' }, body: JSON.stringify({ url: 'http://127.0.0.1:1/', body: 'x', ...body }) })).status;
+  assert.equal(await request({}, `Bearer ${issueCaptureGrant(ticket, running)}`), 401);
+  assert.equal(await request({}, agentAuth, otherTicket), 404);
+  assert.equal(await request({ url: 'file:///etc/passwd' }), 400);
+  assert.equal(await request({ url: 'data:text/html,x' }), 400);
+  assert.equal(await request({ width: 5000 }), 400);
+  assert.equal(await request({ body: ' ' }), 400);
+  revokeCaptureGrants(running);
+  assert.equal(await request({}), 409);
+  assert.deepEqual((await detail(ticket)).comments, []);
 });

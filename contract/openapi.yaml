@@ -317,7 +317,7 @@ paths:
       operationId: addTicketComment
       description: |
         JSON adds a human text comment. Multipart attaches one screenshot from a running agent run and
-        needs the run's capture token (`Authorization: Bearer`), which only the runner issues.
+        needs an upload token (`Authorization: Bearer`), which only the manager's capture helper receives.
         The image must be a single-frame PNG or JPEG of at most 5 MiB, 4096 pixels per side and 16777216 pixels.
       requestBody:
         required: true
@@ -340,6 +340,36 @@ paths:
         '413': { $ref: '#/components/responses/Error' }
         '415': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/screenshots:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: requestTicketScreenshot
+      description: |
+        Used by a running agent run. The manager captures the page with headless Chromium and attaches it
+        to a ticket comment. Needs the run's request token (`Authorization: Bearer`); it cannot upload images.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, body]
+              properties:
+                url: { type: string, description: http or https only }
+                body: { type: string }
+                width: { type: integer, minimum: 1, maximum: 4096 }
+                height: { type: integer, minimum: 1, maximum: 4096 }
+                fullPage: { type: boolean }
+      responses:
+        '201': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /api/tickets/{id}/attachments/{attachmentId}:
     parameters:
       - { $ref: '#/components/parameters/Id' }
