@@ -2,7 +2,6 @@ import { api } from '../../services/client.ts';
 import type { Settings } from '../../services/types.ts';
 import { Button, Panel, SelectField } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
-import { McpPanel } from './McpPanel.tsx';
 import { ProviderCards } from './ProviderCards.tsx';
 import { SetupGuidePanel } from '../onboarding/SetupGuidePanel.tsx';
 import type { SettingsSession } from '../../hooks/useSettingsSession.ts';
@@ -45,6 +44,5 @@ export function ProvidersTab({ session }: { session: SettingsSession }) {
       </label>)}
       <Button variant="primary" onClick={() => act(() => api.saveSettings({ providerLimits: settings.providerLimits }))}>Save worker limits</Button>
     </Panel>
-    <McpPanel />
   </>;
 }
