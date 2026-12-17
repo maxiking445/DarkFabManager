@@ -112,3 +112,30 @@ test('blocks internal state and credentials anywhere in the history', async () =
   assert.equal((await publish(id, 'secrets', view.commit)).statusCode, 409);
   assert.ok(!existsSync(join(hub, 'me', 'secrets.git')));
 });
+
+test('blocks committed cloud credentials by file name and by content', async () => {
+  const { repo, id } = await project('cloud');
+  // Assembled at run time so that no secret-shaped text is stored in this repository.
+  const value = 'aB3/'.repeat(10);
+  commit(repo, '.aws/credentials', `[default]\naws_secret_access_key = ${value}\n`);
+  commit(repo, 'deploy/settings.ini', `AWS_SECRET_ACCESS_KEY=${value}\n`);
+  commit(repo, 'app.json', `{"clientSecret": "${value}"}\n`);
+  commit(repo, 'ops/.kube/config', 'apiVersion: v1\n');
+  commit(repo, 'prod.env', 'A=1\n');
+  const view = await preview(id);
+  const [files, contents] = view.blockers;
+  for (const file of ['.aws/credentials', 'ops/.kube/config', 'prod.env']) assert.ok(files.includes(file), file);
+  for (const file of ['.aws/credentials', 'deploy/settings.ini', 'app.json']) assert.ok(contents.includes(file), file);
+  assert.equal((await publish(id, 'cloud', view.commit)).statusCode, 409);
+  assert.ok(!existsSync(join(hub, 'me', 'cloud.git')));
+});
+
+test('blocks tokens in commit messages and allows ordinary references to secrets', async () => {
+  const { repo, id } = await project('references');
+  commit(repo, 'src/credentials.ts', 'const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;\n');
+  commit(repo, 'ci.yml', 'aws_secret_access_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}\n');
+  commit(repo, '.aws/credentials.example', 'aws_secret_access_key = <your key>\n');
+  assert.deepEqual((await preview(id)).blockers, []);
+  git(repo, '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '--allow-empty', '-m', `use ghp_${'b'.repeat(36)}`);
+  assert.match((await preview(id)).blockers.join(), /messages of commits/);
+});

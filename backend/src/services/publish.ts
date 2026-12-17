@@ -17,10 +17,22 @@ const LISTED = 1000;
 /** DarkFab's own files, which must never be part of a publish. */
 const INTERNAL = /(^|\/)\.darkfab(\/|$)|(^|\/)manager\.sqlite(-wal|-shm)?$/i;
 /** File names that normally hold credentials. */
-const CREDENTIAL = /(^|\/)(\.env(\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519)|credentials\.json|\.credentials\.json|auth\.json|hosts\.yml|[^/]*\.(pem|key|p12|pfx))$/i;
+const CREDENTIAL = new RegExp('(^|/)(' + [
+  '\\.env(\\.[^/]*)?', '[^/]*\\.env', '\\.envrc', '\\.npmrc', '\\.netrc', '_netrc', '\\.pypirc', '\\.git-credentials', '\\.pgpass', '\\.my\\.cnf', '\\.htpasswd',
+  '\\.aws/(credentials|config)', '\\.azure/(accessTokens|msal_token_cache)\\.json', '\\.docker/config\\.json', '\\.dockercfg', '\\.kube/config', 'kubeconfig',
+  'id_(rsa|dsa|ecdsa|ed25519)(_sk)?', 'credentials', '\\.?credentials\\.(json|ya?ml|xml|csv|ini)', 'secrets?\\.(json|ya?ml|toml|ini|env)',
+  'application_default_credentials\\.json', 'service[-_]?account[^/]*\\.json', 'client_secret[^/]*\\.json', 'auth\\.json', 'hosts\\.yml',
+  '[^/]*\\.(pem|key|p12|pfx|ppk|jks|keystore|kdbx|tfstate|tfvars)(\\.backup)?'
+].join('|') + ')$', 'i');
 const TEMPLATE = /\.(example|sample|template|dist)$/i;
 /** High-confidence token shapes (POSIX extended regular expression for `git log -G`). */
-const SECRET_CONTENT = '-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{60}|sk-ant-[A-Za-z0-9_-]{40}|AKIA[0-9A-Z]{16}';
+const SECRET_TOKEN = [
+  '-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----', 'gh[pousr]_[A-Za-z0-9]{36}', 'github_pat_[A-Za-z0-9_]{60}', 'glpat-[A-Za-z0-9_-]{20}',
+  'sk-ant-[A-Za-z0-9_-]{40}', 'sk-(proj|svcacct)-[A-Za-z0-9_-]{40}', 'sk_live_[A-Za-z0-9]{24}', '(AKIA|ASIA)[0-9A-Z]{16}',
+  'AIza[0-9A-Za-z_-]{35}', 'xox[abprs]-[0-9]{8,}-[A-Za-z0-9-]{10,}', 'npm_[A-Za-z0-9]{36}'
+].join('|');
+/** Credential settings with a literal value (matched ignoring case). */
+const SECRET_SETTING = '(aws_?secret_?access_?key|secret_?access_?key|aws_?session_?token|client_?secret|accountkey)["\']?[[:space:]]*[:=][[:space:]]*["\']?[A-Za-z0-9/+_~-]{32,}';
 
 async function exec(bin: string, args: string[], cwd: string, timeout = 120000) {
   const result = await command(bin, args, cwd, timeout);
@@ -64,8 +76,12 @@ async function inspect(p: any) {
     if (internal.length) blockers.push(`DarkFab internal files are committed in this branch's history: ${list(internal)}. Remove them from the history before publishing.`);
     const credentials = history.filter(file => CREDENTIAL.test(file) && !TEMPLATE.test(file));
     if (credentials.length) blockers.push(`Files that usually hold credentials are committed in this branch's history: ${list(credentials)}. Remove them from the history before publishing.`);
-    const secrets = paths(await git(cwd, ...log, '--text', `-G${SECRET_CONTENT}`, commit));
+    const search = async (...pattern: string[]) => paths(await git(cwd, ...log, '--text', ...pattern, commit));
+    const secrets = [...new Set([...await search(`-G${SECRET_TOKEN}`), ...await search('--regexp-ignore-case', `-G${SECRET_SETTING}`)])];
     if (secrets.length) blockers.push(`Possible access tokens or private keys were found in the history of: ${list(secrets)}. Remove them from the history before publishing.`);
+    // Commit messages are pushed as well.
+    const messages = (await git(cwd, 'log', '-E', `--grep=${SECRET_TOKEN}`, '--format=%h', commit)).split('\n').filter(Boolean);
+    if (messages.length) blockers.push(`Possible access tokens or private keys were found in the messages of commits: ${list(messages)}. Remove them from the history before publishing.`);
   }
   return { branch, commit, commitCount, files, uncommitted, blockers };
 }
