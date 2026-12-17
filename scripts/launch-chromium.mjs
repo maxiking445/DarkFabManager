@@ -1,14 +1,14 @@
 import { spawnSync } from 'node:child_process';
 
-// Chromium's sandbox needs unprivileged user, PID and network namespaces.
-export function namespacesUnavailable() {
-  const probe = spawnSync('unshare', ['--user', '--map-root-user', '--pid', '--net', '--fork', 'true'], { stdio: 'ignore' });
+// Probe user namespaces only: a denied PID or network namespace says nothing about them.
+export function userNamespacesUnavailable(spawn = spawnSync) {
+  const probe = spawn('unshare', ['--user', '--map-root-user', 'true'], { stdio: 'ignore' });
   // A probe that could not run proves nothing, so the sandbox stays required.
   return typeof probe.status === 'number' && probe.status !== 0;
 }
 
 // Always try the sandbox first. --no-sandbox is only for non-root processes without user namespaces.
-export async function launchChromium(chromium, { unavailable = namespacesUnavailable, uid = process.getuid?.() } = {}) {
+export async function launchChromium(chromium, { unavailable = userNamespacesUnavailable, uid = process.getuid?.() } = {}) {
   try {
     return await chromium.launch({ chromiumSandbox: true });
   } catch (error) {
