@@ -16,6 +16,7 @@ import { clearCooldown, requeueAfterQuota } from './cooldown.ts';
 import { controllers } from './run-control.ts';
 import { captureAccess, revokeCaptureGrants } from '../services/capture-grants.ts';
 import { tick } from './scheduler.ts';
+import { applySpecification } from './specification.ts';
 import { checks, structuredChecks } from './verification.ts';
 
 /** How often a tester or reviewer may send a ticket back before a human is asked. */
@@ -157,9 +158,11 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   const roleName=row('SELECT name FROM role_catalog WHERE key=?',role)?.name||labels[role]||role;
   const author=agent?.name ? `${agent.name} (${roleName})` : `${labels[role] ?? role} agent`;
   const identity={agentId:agent?.id??null,roleKey:role,agentName:agent?.name||'',roleName};
+  // A clashing requirement is never one of the points clarification may settle itself.
+  if(role==='clarify'&&applySpecification(ticket,out,author,identity)) { update(ticket.id,'ready_check','needs_human','Specification conflict: answer the question to continue'); return; }
   // A passing clarification has answered its own questions; an implementer's side questions do not stop finished work.
   const answered=out.outcome==='pass'&&(role==='clarify'||role==='implement');
-  if(out.conflicts.length&&!(role==='clarify'&&out.outcome==='pass')) { comment(ticket.id,author,`Conflict: ${out.conflicts.join('\n')}`,identity); update(ticket.id,'draft','conflict','Decision required'); return; }
+  if(out.conflicts.length) { comment(ticket.id,author,`Conflict: ${out.conflicts.join('\n')}`,identity); update(ticket.id,'draft','conflict','Decision required'); return; }
   if((out.questions.length&&!answered) || (role==='clarify' && out.outcome==='fail')) {
     comment(ticket.id,author,[out.summary,...out.questions.map(question=>`- ${question}`)].join('\n'),identity);
     if(role==='clarify') update(ticket.id,'draft','question','Answer questions and run Ready Check again');
@@ -169,7 +172,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   if(role==='implement'&&answered&&out.questions.length) comment(ticket.id,author,['Open notes, not blocking:',...out.questions.map(note=>`- ${note}`)].join('\n'),identity);
   if(role==='clarify') {
     if(out.outcome==='pass') {
-      const decisions=[...out.evidence,...out.conflicts,...out.questions].map(entry=>`- ${entry}`);
+      const decisions=[...out.evidence,...out.questions].map(entry=>`- ${entry}`);
       comment(ticket.id,author,[out.summary,...decisions].join('\n'),identity);
       finishAgentAssignment(ticket.id,role); update(ticket.id,'todo'); return;
     }

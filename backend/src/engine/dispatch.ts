@@ -40,6 +40,7 @@ export function dispatchWorkers() {
         if(!available) break;
         if(ticket.globalRun) { if(startGlobalRun(ticket.globalRun.id)) available--; continue; }
         if(activeTicketRun(ticket.id)) continue;
+        if(baseRole!=='clarify'&&row('SELECT 1 FROM spec_conflicts WHERE ticket_id=?',ticket.id)) continue;
         if(ticket.flag&&!['dependency','repair','review_pending'].includes(ticket.flag)) continue;
         const role=nextRole(ticket);
         const missing=missingCapabilities(ticket,role);

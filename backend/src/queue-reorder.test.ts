@@ -51,6 +51,13 @@ test('a saved queue order drives the scheduler; newcomers are appended and stale
   assert.deepEqual(await ids(), [1, 2, 6, 5, 3]);
   assert.deepEqual(rows('SELECT ticket_id FROM queue_order WHERE status=? ORDER BY position', 'todo').map(entry => entry.ticket_id), [4]);
 
+  // A specification conflict removes implementation work from both the queue and its reorder set.
+  run("INSERT INTO spec_conflicts(ticket_id,detail) VALUES (4,'Unresolved')");
+  assert.deepEqual(await group('todo'), []);
+  assert.deepEqual(rows('SELECT ticket_id FROM queue_order WHERE status=?', 'todo'), []);
+  run('DELETE FROM spec_conflicts WHERE ticket_id=4');
+  assert.deepEqual((await group('todo')).map(entry => entry.ticket_id), [4]);
+
   const current = await group();
   assert.equal((await put('ready_check', { ids: [2, 6, 1, 5, 3], version: current[0].version })).statusCode, 200);
   assert.deepEqual(workerCandidates('ready_check').map(ticket => ticket.id), [2, 6, 1, 5, 3]);

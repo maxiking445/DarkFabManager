@@ -23,6 +23,7 @@ export function nextRole(ticket: Record<string, any>): Role {
 function isWaiting(ticket: Record<string, any>) {
   if (ticket.flag && !['dependency', 'repair', 'review_pending'].includes(ticket.flag)) return false;
   const role = nextRole(ticket);
+  if (role !== 'clarify' && row('SELECT 1 FROM spec_conflicts WHERE ticket_id=?', ticket.id)) return false;
   return !activeTicketRun(ticket.id) && !missingCapabilities(ticket, role).length && (role !== 'implement' || requiredDone(ticket.id));
 }
 
