@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": 81,
+  "project_id": 1,
+  "title": "Create Ticket UI (2026-12-17)",
+  "description": "Analyse the whole project and create only one ticket to make the UI more usable for a daily user.",
+  "acceptance": "Analyse the whole project and create only one ticket to make the UI more usable for a daily user.",
+  "instructions": "Analyse the whole project and create only one ticket to make the UI more usable for a daily user.",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Analyse the whole project and create only one ticket to make the UI more usable for a daily user.",
+  "unacceptable_behavior": "Unintended changes to unrelated behavior or dependencies.",
+  "agent_assignments": {
+    "implement": 1
+  },
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
