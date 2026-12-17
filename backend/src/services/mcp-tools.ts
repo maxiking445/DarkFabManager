@@ -6,7 +6,9 @@ import { ProfileError, profileId, resetRoleInstructions, roleKey } from '../prof
 import { settingsSchema } from '../schemas.ts';
 import * as integrations from './integrations.ts';
 import * as jobs from './jobs.ts';
-import { keepHidden, safeCheckConfig, safeDefinition, safePermissions, safeRoleModels } from './mcp-views.ts';
+import {
+  configuredChecks, configuredSettings, keepHidden, safeComments, safeDefinition, safePermissions, safeQueue, safeRoleModels, safeWaitReason,
+} from './mcp-views.ts';
 import * as projects from './projects.ts';
 import * as runs from './runs.ts';
 import * as system from './system.ts';
@@ -88,12 +90,15 @@ const safeRun = (run: Record<string, any>) => ({
   ...(run.result?.outcome ? { outcome: run.result.outcome } : {}),
 });
 const safeCheck = (check: Record<string, any>) => pick(check, ['id', 'run_id', 'kind', 'status', 'created_at']);
-// For these flags the waiting reason quotes the failed command.
-const technicalFlags = ['auth', 'quota', 'environment', 'model', 'approval_needed', 'prerequisite', 'failure'];
-const safeTicket = (ticket: Record<string, any>) => ({
-  ...ticket, check_config: safeCheckConfig(ticket.check_config), role_models: safeRoleModels(ticket.role_models), runs: ticket.runs.map(safeRun), checks: ticket.checks.map(safeCheck),
-  ...(technicalFlags.includes(ticket.flag) && ticket.wait_reason ? { wait_reason: 'Technical failure; see the manager UI' } : {}),
-});
+// Check settings are write-only: only the names of those that are set are returned.
+const hiddenCheckConfig = () => ({});
+function safeTicket({ check_config, ...ticket }: Record<string, any>) {
+  return {
+    ...ticket, configured_checks: configuredChecks(check_config), role_models: safeRoleModels(ticket.role_models),
+    wait_reason: safeWaitReason(ticket.flag, ticket.wait_reason), comments: safeComments(ticket.comments, ticket.checks),
+    runs: ticket.runs.map(safeRun), checks: ticket.checks.map(safeCheck),
+  };
+}
 
 function safeSettings() {
   const shown: Record<string, any> = pick(system.getSettings(), Object.keys(settingsSchema.shape));
@@ -102,16 +107,19 @@ function safeSettings() {
   return shown;
 }
 
-const safeProject = <P extends { definition?: unknown }>(project: P) => ({ ...project, definition: safeDefinition(project.definition) });
+const safeProject = <P extends { definition?: unknown }>(project: P) =>
+  ({ ...project, definition: safeDefinition(project.definition), configured_settings: configuredSettings(project.definition) });
 
-/** The instruction preview, with profile and configuration reduced to the same allowlists as elsewhere. */
+/** The instruction preview, reduced by the same rules as the other responses. */
 function safeInstructions(snapshot: ReturnType<typeof tickets.ticketInstructions>) {
   const { agent } = snapshot;
+  const { check_config, ...ticket } = snapshot.ticket;
   return {
     ...snapshot,
     project: safeProject(snapshot.project),
     agent: agent && { ...pick(agent, ['id', 'name', 'avatar', 'thinkingLevel']), permissions: safePermissions(agent.permissions) },
-    ticket: { ...snapshot.ticket, check_config: safeCheckConfig(snapshot.ticket.check_config) },
+    ticket: { ...ticket, configured_checks: configuredChecks(check_config) },
+    comments: safeComments(snapshot.comments as { author: string; body: string }[], tickets.getTicket(ticket.id).checks),
   };
 }
 
@@ -123,7 +131,7 @@ function updateProject(id: number, fields: Record<string, any>) {
 function updateTicket(id: number, fields: Record<string, any>) {
   if (fields.check_config || fields.role_models) {
     const current = tickets.getTicket(id);
-    if (fields.check_config) fields.check_config = keepHidden(safeCheckConfig, current.check_config, fields.check_config);
+    if (fields.check_config) fields.check_config = keepHidden(hiddenCheckConfig, current.check_config, fields.check_config);
     if (fields.role_models) fields.role_models = keepHidden(safeRoleModels, current.role_models, fields.role_models);
   }
   return tickets.patchTicket(id, fields);
@@ -218,9 +226,9 @@ const managementTools: Record<string, McpTool> = {
   pause_ticket: ticketAction('Pause a ticket', 'pause', false, tickets.pauseTicket),
 
   // Queue and runs
-  get_queue: tool('Read the waiting queues and their versions', {}, { routes: ['get /api/queue'] }, () => runs.getQueue()),
+  get_queue: tool('Read the waiting queues and their versions', {}, { routes: ['get /api/queue'] }, () => safeQueue(runs.getQueue())),
   reorder_queue: tool('Reorder one queue; version must match the queue that was read', { status: text, ids: z.array(id), version: text }, { routes: ['put /api/queue/{status}'] },
-    ({ status, ...order }) => runs.reorder(status, order)),
+    ({ status, ...order }) => safeQueue(runs.reorder(status, order))),
   list_runs: tool('List the latest 100 runs, optionally for one ticket', { ticket_id: id.optional() }, { routes: ['get /api/state'] }, ({ ticket_id }) =>
     system.state().runs.filter((r: any) => !ticket_id || r.ticket_id === ticket_id).map(safeRun)),
   get_run: tool('Read the state of one run', { id }, { routes: ['get /api/runs/{id}'] }, ({ id }) => runs.getRun(id)),

@@ -44,7 +44,7 @@ test('MCP management tools', async t => {
   await t.test('every API operation has a tool or a documented exclusion, and docs list every tool', () => {
     const spec = parse(readFileSync(new URL('../../contract/openapi.yaml', import.meta.url), 'utf8'));
     // Sign-in codes, the event stream, and the image routes (capture tokens and binary files).
-    const excluded = /^\/api\/(login\/|events$|tickets\/\{id\}\/(screenshots$|attachments\/))|^\/mcp$/;
+    const excluded = /^\/api\/(login\/|events$|attachments(\/|$)|tickets\/\{id\}\/(screenshots$|attachments\/))|^\/mcp$/;
     const operations = Object.entries<any>(spec.paths).filter(([path]) => !excluded.test(path))
       .flatMap(([path, item]) => ['get', 'post', 'put', 'patch', 'delete'].filter(m => item[m]).map(m => `${m} ${path}`));
     const covered = new Set([...mcpTools.values()].flatMap(tool => tool.routes));
@@ -108,7 +108,7 @@ test('MCP management tools', async t => {
   await t.test('project and ticket workflow with API guards', async () => {
     await ok('update_project', { id: projectId, name: 'Renamed' });
     const project = await ok('get_project', { id: projectId });
-    assert.deepEqual([project.name, project.definition.purpose], ['Renamed', 'Test']);
+    assert.deepEqual([project.name, project.configured_settings], ['Renamed', ['purpose']]);
     const first = (await ok('create_ticket', { ...required, title: 'First', acceptance: 'Done well' })).id;
     const second = (await ok('create_ticket', { ...required, title: 'Second' })).id;
     await ok('update_ticket', { id: first, title: 'Changed' });
@@ -226,27 +226,28 @@ test('MCP management tools', async t => {
     const agentId = (await ok('create_agent', {
       name: 'Opaque', provider: 'codex', model: 'm', roles: ['implement'], permissions, instructions: hidden, capabilities: hidden,
     })).id;
-    const definition = { purpose: 'Shown', rawConfig: hidden, scripts: { deploy: hidden }, workerLimit: hidden, roleModels: { test: { provider: 'codex', opaque: hidden } } };
+    const definition = { purpose: hidden, testCommand: hidden, requiredChecks: [hidden], codeReview: true, rawConfig: hidden, scripts: { deploy: hidden }, workerLimit: hidden, roleModels: { test: { provider: 'codex', opaque: hidden } } };
     await ok('update_project', { id: projectId, definition });
     const id = (await ok('create_ticket', {
       ...required, title: 'Configured', agent_assignments: { implement: agentId },
-      check_config: { testCommand: 'npm test', rawConfig: hidden }, role_models: { test: { model: 'm', rawConfig: hidden } },
+      check_config: { testCommand: hidden, http: [{ url: hidden, credentialEnv: hidden }] }, role_models: { test: { provider: hidden, model: 'm', rawConfig: hidden } },
     })).id;
 
     const project = await ok('get_project', { id: projectId });
-    assert.deepEqual(project.definition, { purpose: 'Shown', roleModels: { test: { provider: 'codex' } } });
+    assert.deepEqual(project.definition, { codeReview: true, roleModels: { test: { provider: 'codex' } } });
+    assert.deepEqual(project.configured_settings, ['purpose', 'testCommand', 'requiredChecks']);
     const agent = await ok('get_agent', { id: agentId });
     assert.deepEqual(agent.permissions, { claudeMode: 'auto' });
     const preview = await ok('get_ticket_instructions', { id, role: 'implement' });
     assert.equal(preview.agent.id, agentId);
-    assert.equal(preview.ticket.check_config.testCommand, 'npm test');
+    assert.deepEqual([preview.ticket.check_config, preview.ticket.configured_checks], [undefined, ['testCommand', 'http']]);
     for (const response of [agent, project, preview, await ok('list_agents'), await ok('get_ticket', { id }), await ok('analyze_project', { id: projectId })]) {
       assert.ok(!JSON.stringify(response).includes(hidden), JSON.stringify(response));
     }
 
     // Writing back what was read keeps what was not shown.
     await ok('update_agent', { id: agentId, permissions: { claudeMode: 'manual' } });
-    await ok('update_project', { id: projectId, definition: { purpose: 'Changed' } });
+    await ok('update_project', { id: projectId, definition: { codeReview: false } });
     await ok('update_ticket', { id, check_config: { testCommand: 'npm run check' } });
     const stored = async (url: string) => (await app.inject({ url })).json();
     const state = await stored('/api/state');
@@ -254,8 +255,40 @@ test('MCP management tools', async t => {
     assert.deepEqual(saved.permissions, { ...permissions, claudeMode: 'manual' });
     assert.equal(saved.instructions, hidden);
     const savedDefinition = state.projects.find((entry: any) => entry.id === projectId).definition;
-    assert.deepEqual([savedDefinition.purpose, savedDefinition.rawConfig], ['Changed', hidden]);
-    assert.deepEqual((await stored(`/api/tickets/${id}`)).check_config, { testCommand: 'npm run check', rawConfig: hidden });
+    assert.deepEqual([savedDefinition.codeReview, savedDefinition.purpose, savedDefinition.rawConfig], [false, hidden, hidden]);
+    assert.deepEqual((await stored(`/api/tickets/${id}`)).check_config, { testCommand: 'npm run check', http: [{ url: hidden, credentialEnv: hidden }] });
+  });
+
+  await t.test('command output and provider errors do not leave through comments, waiting reasons or the queue', async () => {
+    const hidden = 'opaque-output-no-pattern-knows';
+    const id = (await ok('create_ticket', { ...required, title: 'Output' })).id;
+    const report = `Command: ${hidden}\nExit: 1\nfirst ${hidden}\nlast ${hidden}`;
+    run("INSERT INTO checks(ticket_id,kind,status,evidence) VALUES (?,'command','fail',?)", id, report);
+    const comment = (author: string, kind: string, body: string) => run('INSERT INTO comments(ticket_id,author,author_kind,body) VALUES (?,?,?,?)', id, author, kind, body);
+    comment('Tester', 'agent', `Structured verification failed\n${report}`);
+    comment('Tester', 'agent', `last ${hidden}\n- Which tool is missing?`);
+    comment('Manager', 'system', `Human clarification needed: ${hidden}`);
+    for (const flag of ['blocked', 'checks_failed', 'needs_human', 'merge_wait']) {
+      run('UPDATE tickets SET flag=?,wait_reason=? WHERE id=?', flag, hidden, id);
+      const ticket = await ok('get_ticket', { id });
+      const preview = await ok('get_ticket_instructions', { id, role: 'implement' });
+      assert.ok(!JSON.stringify([ticket, preview]).includes(hidden), JSON.stringify([ticket, preview]));
+      assert.deepEqual(ticket.comments.slice(0, 2).map((c: any) => c.body),
+        ['Structured verification failed\n[check output omitted]', '[check output omitted]\n- Which tool is missing?']);
+    }
+    run("UPDATE tickets SET flag='paused',wait_reason='Paused by user' WHERE id=?", id);
+    assert.equal((await ok('get_ticket', { id })).wait_reason, 'Paused by user');
+
+    await ok('update_settings', { paused: false, limits: { clarify: 0, implement: 0, test: 0 } });
+    run("UPDATE tickets SET status='todo',flag='',wait_reason='',role_models=? WHERE id=?", JSON.stringify({ implement: { provider: 'ollama', model: 'q' } }), id);
+    // Whichever agent picks the ticket up is paused with a provider error.
+    run("INSERT INTO agent_cooldowns(provider,model,until,reason,attempts) SELECT provider,model,'2999-01-01T00:00:00.000Z',?,1 FROM (SELECT provider,model FROM agent_profiles UNION SELECT 'ollama','q')", hidden);
+    const queue = await ok('get_queue');
+    const version = queue.find((entry: any) => entry.ticket_id === id).version;
+    const reordered = await ok('reorder_queue', { status: 'todo', ids: queue.filter((e: any) => e.status === 'todo').map((e: any) => e.ticket_id), version });
+    assert.ok(queue.some((entry: any) => /is paused$/.test(entry.reason)), JSON.stringify(queue));
+    assert.ok(!JSON.stringify([queue, reordered]).includes(hidden));
+    await ok('update_settings', { paused: true });
   });
 
   await t.test('credentials are redacted and protocol errors use JSON-RPC codes', async () => {

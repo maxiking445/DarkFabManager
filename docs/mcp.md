@@ -54,22 +54,25 @@ A comment added with the admin token is a human comment by `User`, like one writ
 ## What responses omit
 
 - Runs carry IDs, role, provider, model, state, times and outcome. Instruction snapshots, result text, check evidence and run log text are not returned; read them in the UI.
-- The waiting reason of a technical failure is replaced by a generic message.
+- A waiting reason is returned only if it is one of the manager's fixed messages; others are replaced by a generic one. Queue entries say that an agent is paused, without the provider error.
+- In comments written by agents or the manager, lines that also appear in a command or HTTP check report are replaced by `[check output omitted]`, and the error quoted by a manager escalation is left out. Human comments are unchanged.
 - Settings are limited to the known fields. Provider health omits CLI output and error text.
 - Agent profiles carry ID, name, roles, provider, model, avatar, enabled state, thinking level and permissions. Agent instructions and capabilities can be written but not read back; read them in the UI.
 - Permissions carry only `codexApproval`, `claudeMode` and `claudeAllowedTools`, each only with a recognised value. A tool list with patterns such as `Bash(...)` is left out.
-- Project definitions carry only the known keys listed in `contract/openapi.yaml`. Ticket `check_config` carries `testCommand` and `http`, `role_models` carries provider and model.
-- These rules also apply to `get_ticket_instructions` and `analyze_project`.
+- Project definitions carry only `workerLimit`, `mergeMethod`, `mergeAfterReview`, `codeReview` and `roleModels`. `configured_settings` names the other known settings that are set, without their values.
+- Ticket `check_config` is never returned. `configured_checks` names what is set (`testCommand`, `http`). `role_models` carries provider and model.
+- These rules also apply to `get_ticket_instructions` and `analyze_project`. Commands, URLs and other configuration can be written but not read back; read them in the UI.
 
 When `update_project`, `update_ticket`, `update_agent` or `update_settings` replaces one of these objects, stored entries that responses leave out are kept. They can be removed in the UI or through the HTTP API.
 
-Free text such as ticket descriptions, comments, role instructions, job instructions and the known project definition fields is returned as written, with recognised credential formats redacted. No filter recognises every secret, so do not put secrets there.
+Content you manage, such as ticket text, comments, role instructions, job instructions and names, is returned as written, with recognised credential formats redacted. No filter recognises every secret, so do not put secrets there. This includes agent comments that quote something in their own words.
 
 ## Not exposed
 
 - Provider and GitHub sign-in (`/api/login/*`), because it handles authorization codes and links.
 - The live event stream (`/api/events`). Poll `get_run_events` instead.
 - Screenshot capture and image download (`/api/tickets/{id}/screenshots`, `/attachments/*`): capture belongs to a running agent with its own token. `get_ticket` lists attachment metadata.
+- Upload and download of images embedded in ticket descriptions (`/api/attachments`): binary files. Descriptions are read and written as Markdown.
 - The API has no operation to merge, or to delete a project or a scheduled job, so MCP has none either.
 
 ## Tools
