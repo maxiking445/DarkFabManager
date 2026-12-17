@@ -19,6 +19,6 @@ export function allowedPath(path: string) {
   return root === '/' || value === root || value.startsWith(root + '/');
 }
 
-export function isManagedProject(path: string, repo: string) {
-  return !!repo && resolve(path) === managedRepoPath(repo);
+export function isManagedProject(path: string, repo: string, published?: unknown) {
+  return !!repo && (!!published || resolve(path) === managedRepoPath(repo));
 }

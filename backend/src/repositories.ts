@@ -22,8 +22,8 @@ export async function ensureManagedClone(repo:string) {
  * Brings the managed clone up to date. Local changes must never block this: files that the update would overwrite are
  * set aside and afterwards restored (when `keepLocal` says the local copy still counts) or saved under project-backups.
  */
-export async function refreshManagedBase(repo:string,branch:string,path:string,keepLocal:(file:string)=>boolean=file=>file.startsWith('.darkfab/')) {
-  if(resolve(path)!==managedRepoPath(repo))return;
+export async function refreshManagedBase(repo:string,branch:string,path:string,keepLocal:(file:string)=>boolean=file=>file.startsWith('.darkfab/'),published=false) {
+  if(!published&&resolve(path)!==managedRepoPath(repo))return;
   const previous=refreshes.get(path)||Promise.resolve();
   const current=previous.catch(()=>{}).then(()=>update(repo,branch,path,keepLocal));
   refreshes.set(path,current);
