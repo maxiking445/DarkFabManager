@@ -18,7 +18,7 @@ const PROTECTED = new Set(['code', 'inlineCode', 'link', 'linkReference', 'image
 // hosts followed by a path, query or fragment, and relative paths.
 const URL_LIKE = new RegExp([
   /(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/\S*/,
-  /(?<![a-z0-9])(?:mailto|tel|sms|urn|data|file|magnet|news|xmpp|geo|sips?):\S+/,
+  /(?<![a-z0-9])(?:https?|ftp|wss?|mailto|tel|sms|urn|data|file|magnet|news|xmpp|geo|sips?):\S+/,
   /www\.\S+/,
   /(?<![a-z0-9.-])(?:(?:[a-z0-9-]+\.)+[a-z]{2,}|localhost|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?[/?#]\S*/,
   /(?<![^\s(<["'])(?:\.{0,2}\/|[?#])\S*/

@@ -102,3 +102,14 @@ test('references inside URLs of any scheme or form stay untouched', () => {
   }
   assert.deepEqual(refs('ftp://example.com/x DF-10, ref:DF-10 and/or DF-10? Yes.DF-11'), ['DF-10', 'DF-10', 'DF-10']);
 });
+
+test('web addresses that browsers normalize stay untouched', () => {
+  for (const text of [
+    'https:example?ticket=DF-10', 'HTTP:example?ticket=DF-10', 'https:/example?ticket=DF-10', 'https:\\\\example?ticket=DF-10',
+    'ftp:example?ticket=DF-10', 'ws:example?ticket=DF-10', 'wss:example#DF-10'
+  ]) {
+    assert.deepEqual(refs(text), [], text);
+    assert.equal(joined(text), text);
+  }
+  assert.deepEqual(refs('https: DF-10'), ['DF-10']);
+});
