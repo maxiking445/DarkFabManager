@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+test('pull request summary keeps reviewer text and reports only real results', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'darkfab-summary-'));
+  const oldPath = process.env.PATH;
+  const state = join(dir, 'pr.json'), bin = join(dir, 'bin'), work = join(dir, 'work');
+  Object.assign(process.env, { DATA_DIR: join(dir, 'data'), NODE_ENV: 'test', FAKE_GH_STATE: state, PATH: `${bin}:${oldPath}` });
+  mkdirSync(bin); mkdirSync(work);
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: work, stdio: 'pipe' }).toString().trim();
+  git('init', '-b', 'main'); writeFileSync(join(work, 'a.txt'), 'base\n'); git('add', '.'); git('commit', '-m', 'base');
+  git('checkout', '-b', 'darkfab/ticket-1'); mkdirSync(join(work, 'src')); writeFileSync(join(work, 'src', 'new.ts'), 'x\n'); git('add', '.'); git('commit', '-m', 'add feature');
+  writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node
+const fs=require('fs'),path=process.env.FAKE_GH_STATE,args=process.argv.slice(2),state=JSON.parse(fs.readFileSync(path,'utf8'));
+if(args[0]==='pr'&&args[1]==='view')console.log(JSON.stringify(state));
+else if(args[0]==='api'&&args[1]==='--method'){state.body=JSON.parse(fs.readFileSync(0,'utf8')).body;state.writes=(state.writes||0)+1;fs.writeFileSync(path,JSON.stringify(state));}
+else process.exit(1);
+`);
+  chmodSync(join(bin, 'gh'), 0o755);
+  const { db, run, json } = await import('./db.ts');
+  const { mergeSummary, syncSummary, SUMMARY_START: start, SUMMARY_END: end } = await import('./engine/pr-summary.ts');
+  t.after(() => { db.close(); process.env.PATH = oldPath; rmSync(dir, { recursive: true, force: true }); });
+
+  const block = `${start}\nnew\n${end}`;
+  assert.equal(mergeSummary('', block), block);
+  assert.equal(mergeSummary('Human', block), `Human\n\n${block}`);
+  assert.equal(mergeSummary(`Above  \r\n${start}\r\nold\r\n${end}\r\nBelow\r\n`, block), `Above  \r\n${block}\r\nBelow\r\n`);
+  for (const bad of [start, end, `${end}\n${start}`, `${block}\n${block}`, `text ${start}\n${end}`, '<!-- darkfab:summary:begin -->'])
+    assert.throws(() => mergeSummary(bad, block), /Invalid DarkFab summary markers/, bad);
+
+  run('INSERT INTO projects(name,repo_path,github_repo,target_branch,definition) VALUES (?,?,?,?,?)', 'Demo', work, 'owner/repo', 'main', json({ requiredChecks: ['verify'] }));
+  run(`INSERT INTO tickets(project_id,title,description,acceptance,pr_number) VALUES (1,'Feature','Goal text ${end}','It works',7)`);
+  const head = git('rev-parse', 'HEAD');
+  const view = (body: string, rollup: object[] = []) => writeFileSync(state, JSON.stringify({ body, headRefOid: head, statusCheckRollup: rollup }));
+  const read = () => JSON.parse(readFileSync(state, 'utf8'));
+
+  view('Reviewer note');
+  await syncSummary(1, work);
+  let body: string = read().body;
+  assert.ok(body.startsWith(`Reviewer note\n\n${start}\n## DF-1: Feature`));
+  assert.match(body, /Goal text &lt;!--/);
+  assert.match(body, /> It works/);
+  assert.match(body, /No implementation summary was reported/);
+  assert.match(body, /add feature/);
+  assert.match(body, /`src`: new\.ts/);
+  assert.match(body, /\.darkfab\/tickets\/DF-1\.json/);
+  assert.match(body, /\*\*not run\*\* — no test run/);
+  assert.match(body, /"verify" \(required\): \*\*not run\*\*/);
+  assert.doesNotMatch(body, /\*\*passed\*\*/);
+
+  const snapshot = json({ ticket: { revision: 1 } });
+  run("INSERT INTO runs(ticket_id,role,provider,snapshot,status,result) VALUES (1,'implement','codex',?,'pass',?)", snapshot, json({ summary: 'Added the feature' }));
+  run("INSERT INTO runs(ticket_id,role,provider,snapshot,status,result,head_sha) VALUES (1,'test','codex',?,'pass',?,?)", snapshot, json({ summary: 'Old success' }), 'a'.repeat(40));
+  run("INSERT INTO runs(ticket_id,role,provider,snapshot,status,result) VALUES (1,'test','codex',?,'blocked',?)", snapshot, json({ error: 'No browser' }));
+  run("INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha) VALUES (1,3,'command','fail','Command: npm test\nExit: 1\nsecret output',?)", head);
+  view(`${body}\n\nAdded by a reviewer`, [{ __typename: 'CheckRun', name: 'verify', status: 'COMPLETED', conclusion: 'FAILURE', detailsUrl: 'https://github.invalid/run/1' }]);
+  await syncSummary(1, work);
+  body = read().body;
+  assert.ok(body.startsWith('Reviewer note\n\n') && body.endsWith(`${end}\n\nAdded by a reviewer`));
+  assert.equal(body.split(start).length, 2);
+  assert.match(body, /> Added the feature/);
+  assert.match(body, /earlier commit aaaaaaa, does not verify the current head\): \*\*passed\*\*/);
+  assert.match(body, /\*\*blocked\*\* — No browser/);
+  assert.match(body, /Command: npm test; Exit: 1/);
+  assert.doesNotMatch(body, /secret output/);
+  assert.match(body, /"verify" \(commit \w{7}\): \*\*failed\*\*.*\[details\]\(https:\/\/github\.invalid\/run\/1\)/);
+
+  const writes = read().writes;
+  await syncSummary(1, work);
+  assert.equal(read().writes, writes);
+
+  view(`${start}\nbroken`);
+  await assert.rejects(syncSummary(1, work), /Invalid DarkFab summary markers/);
+  assert.equal(read().body, `${start}\nbroken`);
+});

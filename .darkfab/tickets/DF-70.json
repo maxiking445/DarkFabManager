@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 70,
+  "project_id": 1,
+  "title": "Include a self-contained ticket summary in every pull request",
+  "description": "Request 18 from the user's feature list. Reviewers should understand a PR without opening DarkFab.",
+  "acceptance": "New PRs contain the relevant ticket summary and actual verification result. A repaired PR updates its generated section and preserves other text.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "When DarkFab opens or updates a PR, include the ticket title, goal, acceptance criteria, implementation summary, test results and a ticket reference in the PR body. Update the summary after repairs while retaining reviewer-written content.",
+  "unacceptable_behavior": "An empty or stale PR description, losing human edits, or claiming tests passed when they did not.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

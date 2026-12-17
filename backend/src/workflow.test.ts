@@ -19,9 +19,11 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
   writeFileSync(join(bin,'gh'),`#!/usr/bin/env node
 const fs=require('fs'),cp=require('child_process'),path=process.env.FAKE_GH_STATE,args=process.argv.slice(2);let state=fs.existsSync(path)?JSON.parse(fs.readFileSync(path,'utf8')):null;const save=()=>fs.writeFileSync(path,JSON.stringify(state));const head=()=>cp.execFileSync('git',['rev-parse','HEAD']).toString().trim();
 if(args[0]==='pr'&&args[1]==='list')console.log(JSON.stringify(state?[state]:[]));
-else if(args[0]==='pr'&&args[1]==='create'){state={number:1,url:'https://github.invalid/owner/repo/pull/1',state:'OPEN'};save();console.log(state.url)}
+else if(args[0]==='pr'&&args[1]==='create'){state={number:1,body:args[args.indexOf('--body')+1],url:'https://github.invalid/owner/repo/pull/1',state:'OPEN'};save();console.log(state.url)}
 else if(args[0]==='pr'&&args[1]==='view')console.log(JSON.stringify({...state,headRefOid:head()}));
 else if(args[0]==='pr'&&args[1]==='merge'){Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500);state.state='MERGED';save();console.log('merged')}
+else if(args[0]==='api'&&args[1]==='--method'){state.body=JSON.parse(fs.readFileSync(0,'utf8')).body;save()}
+else if(args[0]==='api')process.exit(1);
 else {console.error('Unsupported fake gh command',args.join(' '));process.exit(1)}
 `);
   chmodSync(join(bin,'codex'),0o755); chmodSync(join(bin,'gh'),0o755);
@@ -54,6 +56,11 @@ else {console.error('Unsupported fake gh command',args.join(' '));process.exit(1
     assert.equal(JSON.parse(git(['show',`HEAD:.darkfab/tickets/DF-${ticket}.json`],worktree)).title,'Build feature');
     assert.match(git(['log','-1','--format=%s'],worktree),/^feat: DF-1 Build feature \(DarkFab Agent\)$/);
     assert.equal(git(['log','-1','--format=%an <%ae>'],worktree),'DarkFab Agent <agent@darkfab.local>');
-    assert.equal(JSON.parse(readFileSync(process.env.FAKE_GH_STATE!,'utf8')).state,'MERGED');
+    const pr=JSON.parse(readFileSync(process.env.FAKE_GH_STATE!,'utf8'));
+    assert.equal(pr.state,'MERGED');
+    assert.match(pr.body,/## DF-1: Build feature/);
+    assert.match(pr.body,/> implement passed/);
+    assert.match(pr.body,/Test agent, run \d+ \(commit \w{7}\): \*\*passed\*\* — test passed/);
+    assert.doesNotMatch(pr.body,/\*\*pending\*\*/);
   } finally { if(pulse)clearInterval(pulse); db.close(); process.env.PATH=oldPath; rmSync(dir,{recursive:true,force:true}); }
 });
