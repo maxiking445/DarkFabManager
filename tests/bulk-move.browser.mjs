@@ -13,6 +13,7 @@ test('board selection, group drag, keyboard and touch moves share the same workf
   const dir = mkdtempSync(join(tmpdir(), 'bulk-move-browser-'));
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
   const { app } = await import('../backend/src/index.ts');
+  await app.inject({ method: 'PUT', url: '/api/onboarding', payload: { status: 'dismissed' } });
   await app.inject({ method: 'PUT', url: '/api/profile', payload: { name: 'Browser User' } });
   const { run } = await import('../backend/src/db.ts');
   run("INSERT INTO projects(id,name,repo_path) VALUES (1,'Example',?)", dir);
@@ -180,4 +181,19 @@ test('board selection, group drag, keyboard and touch moves share the same workf
   await mixed.getByRole('button', { name: 'Confirm' }).tap();
   await touch.getByRole('status').getByText('Moved 1 ticket to Todo. 1 ticket already there.').waitFor();
   assert.deepEqual(await statuses(), ['todo', 'todo', 'todo']);
+
+  // One typed comment reaches every moved ticket, and no other ticket.
+  async function comments() {
+    return Promise.all([1, 2, 3].map(async id => (await app.inject('/api/tickets/' + id)).json().comments.map(item => item.body)));
+  }
+  assert.deepEqual(await comments(), [[], [], []]);
+  await touchCheckbox.tap();
+  await touch.getByRole('checkbox', { name: /Beta/ }).tap();
+  await touch.getByRole('button', { name: 'Move selected to…' }).tap();
+  await touch.getByRole('dialog', { name: 'Move selected to' }).getByRole('button', { name: 'Draft' }).tap();
+  const shared = touch.getByRole('dialog', { name: 'Move 2 tickets' });
+  await shared.getByRole('textbox', { name: 'Comment (optional)' }).fill('  Shared first line\nsecond line  ');
+  await shared.getByRole('button', { name: 'Confirm' }).tap();
+  await touch.getByRole('button', { name: 'Clear selection' }).waitFor({ state: 'detached' });
+  assert.deepEqual(await comments(), [['Shared first line\nsecond line'], ['Shared first line\nsecond line'], []]);
 });

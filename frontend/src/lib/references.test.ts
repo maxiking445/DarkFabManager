@@ -74,3 +74,11 @@ test('fences inside blockquotes and lists and nested-bracket links stay untouche
   assert.deepEqual(refs('> ~~~\n> x\n> ~~~\n> DF-10'), ['DF-10']);
   assert.deepEqual(refs('[a](u) DF-10'), ['DF-10']);
 });
+
+test('double-backtick code and nested links stay untouched', () => {
+  for (const text of ['``code ` DF-10``', '``\nDF-10 ` x\n``', '[see [nested [DF-10]]](https://example.com)', '[a [b [c DF-10]]](u)']) {
+    assert.deepEqual(refs(text), [], text);
+    assert.equal(joined(text), text);
+  }
+  assert.deepEqual(refs('``a ` b`` DF-10 and \\`DF-10'), ['DF-10', 'DF-10']);
+});

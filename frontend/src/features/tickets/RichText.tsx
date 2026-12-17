@@ -4,6 +4,7 @@ import { isPlainClick } from '../../hooks/useLocationState.ts';
 import { routeHash } from '../../lib/navigation.ts';
 import { createResolver, splitReferences } from '../../lib/references.ts';
 import type { Ticket } from '../../services/types.ts';
+import { TicketPreview } from './TicketPreview.tsx';
 
 type Props = {
   text: string;
@@ -24,9 +25,7 @@ export function RichText({ text, onOpen }: Props) {
       aria-label={`${label}: ${ticket.title} (${ticket.status.replaceAll('_', ' ')})`}
       onClick={event => { if (isPlainClick(event)) onOpen(event, ticket); }}>
       {segment.text}
-      <span className="ticket-ref-preview" role="tooltip">
-        <strong>{label}</strong><span>{ticket.title}</span><small>{ticket.status.replaceAll('_', ' ')}</small>
-      </span>
+      <TicketPreview ticketKey={key} ticket={ticket} />
     </a>;
   })}</>;
 }

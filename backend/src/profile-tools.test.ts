@@ -86,14 +86,14 @@ test('MCP manages the agent and role profiles used by the UI and REST API', asyn
     assert.ok((await success('list_roles')).some((role: any) => role.key === key));
     assert.equal((await state()).roles.find((role: any) => role.role === key).instructions, 'Draft notes');
 
-    assert.deepEqual(await success('update_role', { key, name: 'Release editor', icon: 'R', instructions: 'Edit notes' }), { key });
+    assert.deepEqual(await success('update_role', { key, name: 'Release editor', icon: 'pen', instructions: 'Edit notes' }), { key });
     await success('update_role', { key, project_id: projectId, instructions: 'Use this project template' });
     assert.deepEqual(await success('get_role', { key }), {
-      key, name: 'Release editor', icon: 'R', instructions: 'Edit notes',
+      key, name: 'Release editor', icon: 'pen', instructions: 'Edit notes',
       project_overrides: [{ project_id: projectId, instructions: 'Use this project template' }],
     });
     let uiState = await state();
-    assert.deepEqual(uiState.roleCatalog.find((role: any) => role.key === key), { key, name: 'Release editor', icon: 'R' });
+    assert.deepEqual(uiState.roleCatalog.find((role: any) => role.key === key), { key, name: 'Release editor', icon: 'pen' });
     assert.equal(uiState.roles.find((role: any) => role.role === key && role.project_id === projectId).instructions, 'Use this project template');
 
     const { id } = await success('create_agent', {

@@ -13,11 +13,14 @@ type Props = {
 };
 
 export function AgentDialog({ draft, setDraft }: Props) {
-  const { state, providers, act } = useWorkspace();
+  const { state, providers, setProviders, act } = useWorkspace();
   const update = (patch: Partial<AgentDraft>) => setDraft({ ...draft, ...patch });
 
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const refreshModels = () => void api.providers().then(setProviders).catch(e => setError(String(e)));
+  const models = modelOptions(draft.provider, providers);
 
   const save = async () => {
     setError('');
@@ -42,13 +45,14 @@ export function AgentDialog({ draft, setDraft }: Props) {
     <TextField label="Name" value={draft.name} onChange={name => update({ name })} />
     <FormGrid>
       <RoleSelector catalog={state.roleCatalog || []} selected={draft.roles} onChange={roles => update({ roles })} />
-      <SelectField label="Provider" value={draft.provider} onChange={e => update({ provider: e.target.value })}>
+      <SelectField label="Provider" value={draft.provider} onChange={e => { update({ provider: e.target.value, model: '' }); refreshModels(); }}>
         <option value="">Choose a provider</option>
         {PROVIDERS.map(p => <option key={p}>{p}</option>)}
       </SelectField>
       <SelectField label="Model" value={draft.model} onChange={e => update({ model: e.target.value })}>
         <option value="">Choose a model</option>
-        {modelOptions(draft.provider, providers).map(m => <option key={m}>{m}</option>)}
+        {/* The saved model stays visible even when the provider does not list it. */}
+        {(!draft.model || models.includes(draft.model) ? models : [draft.model, ...models]).map(m => <option key={m}>{m}</option>)}
       </SelectField>
       <SelectField label="Thinking level" value={draft.thinking_level || 'medium'} onChange={e => update({ thinking_level: e.target.value })}>
         <option value="low">Low</option>
@@ -57,6 +61,7 @@ export function AgentDialog({ draft, setDraft }: Props) {
         <option value="xhigh">Extra high</option>
       </SelectField>
     </FormGrid>
+    <Button type="button" onClick={refreshModels}>Refresh models</Button>
     <label className="field"><span>Profile picture</span>
       <div className="profile-picker">{AVATAR_CHOICES.map(choice =>
         <button type="button" className={draft.avatar === choice ? 'selected' : ''} key={choice} onClick={() => update({ avatar: choice })}>{avatarGlyph(choice, '✦')}</button>)}

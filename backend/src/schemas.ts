@@ -1,5 +1,6 @@
 // Request validation. The shapes mirror contract/openapi.yaml.
 import { z } from 'zod';
+import { cronError } from '@darkfab/contract/cron';
 
 export const projectSchema = z.object({
   name: z.string().trim().min(1),
@@ -47,11 +48,26 @@ export const jobSchema = z.object({
   scope: z.enum(['project', 'global']).default('project'),
   title: z.string().trim().min(1),
   instructions: z.string().trim().min(1),
-  utc_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  utc_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  // A non-empty expression replaces the daily time.
+  cron: z.string().trim().default(''),
   timezone: z.string().default('UTC').refine(value => {
     try { new Intl.DateTimeFormat('en-US', { timeZone: value }); return true; } catch { return false; }
   }),
   enabled: z.union([z.boolean(), z.number()]).optional()
+}).superRefine((job, context) => {
+  const reason = job.cron && cronError(job.cron);
+  if (reason) context.addIssue({ code: 'custom', path: ['cron'], message: `Invalid cron expression: ${reason}` });
+  if (!job.cron && !job.utc_time) context.addIssue({ code: 'custom', path: ['utc_time'], message: 'A daily time or cron expression is required' });
+}).transform(job => ({ ...job, utc_time: job.utc_time ?? '00:00' }));
+
+/** Error text for a rejected schedule: cron problems are explained, the rest stays generic. */
+export const jobError = (error: z.ZodError) => error.issues.find(issue => issue.path[0] === 'cron')?.message ?? 'Invalid schedule';
+
+export const runHistorySchema = z.object({
+  source: z.enum(['scheduler', 'manual', 'workflow']).optional(),
+  role: z.string().min(1).max(40).optional(),
+  limit: z.coerce.number().int().positive().max(1_000_000).default(100)
 });
 
 export const settingKeys = [

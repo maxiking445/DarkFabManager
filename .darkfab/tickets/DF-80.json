@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 80,
+  "project_id": 1,
+  "title": "Make collapsed navigation understandable on narrow screens",
+  "description": "Whole-project usability review: the main daily-user surfaces include Board, Tickets, Runs, Needs attention, Projects, Settings, shared dialogs, and responsive layouts. On viewport widths up to 1000px, responsive.css hides the sidebar text labels and section labels, while Sidebar.tsx renders the remaining icon-only links without title or aria-label attributes. This makes destinations ambiguous for sighted users and unavailable to users who rely on assistive technology. DF-50 already covers finding tickets on the Board, so this ticket deliberately focuses only on navigation discoverability.",
+  "acceptance": "1. At the existing collapsed-sidebar breakpoints, every navigation link remains understandable through an accessible name that identifies its destination (Board, Runs, Needs attention, Projects, or Settings), and sighted users can discover that name without changing the current navigation target behavior.\n2. The expanded sidebar keeps its current labels, grouping, active state, icons, and link destinations.\n3. Keyboard and screen-reader users can reach and distinguish all five navigation links in the same order as the expanded sidebar.\n4. Add or update focused frontend coverage for the collapsed navigation labels and preserve the existing responsive navigation behavior.\n5. Keep the change limited to navigation presentation and accessibility; do not change ticket data, routing semantics, APIs, dependencies, or workflow behavior.",
+  "instructions": "Improve the narrow-screen sidebar in frontend/src/components/layout/Sidebar.tsx and frontend/src/styles/responsive.css so icon-only navigation remains discoverable. Reuse the existing labels and navigation model rather than introducing a second navigation system.",
+  "test_instructions": "Verify the frontend tests and build, and check the five navigation links at expanded and collapsed viewport widths. Confirm each collapsed link has a stable accessible name and that existing hrefs and active-state behavior remain unchanged.",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Make the collapsed sidebar usable for daily users by exposing clear names for its five icon-only navigation links at narrow widths, while preserving the existing layout, destinations, ordering, active state, and expanded labels.",
+  "unacceptable_behavior": "Ambiguous or unnamed icon-only links, changed route destinations, reordered or missing navigation items, duplicated Board search functionality covered by DF-50, changes to ticket behavior or data, new dependencies, or unrelated workflow/API changes.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

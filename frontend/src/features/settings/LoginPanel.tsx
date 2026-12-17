@@ -1,3 +1,5 @@
+import { faArrowUpRightFromSquare } from '@fortawesome/free-solid-svg-icons';
+import { Fa } from '../../components/ui/Fa.tsx';
 import type { Dispatch, SetStateAction } from 'react';
 import { api } from '../../services/client.ts';
 import { Button } from '../../components/ui/index.ts';
@@ -16,7 +18,7 @@ export function LoginPanel({ login, setLogin, onRetry }: Props) {
   return <div className="summary">
     <strong>{login.provider || 'Provider'} login · {login.status}</strong>
     <pre role="status" className="snapshot">{login.output || 'Waiting for login instructions…'}</pre>
-    {login.url && <p><a href={login.url} target="_blank" rel="noopener noreferrer">Open Claude authorization ↗</a></p>}
+    {login.url && <p><a href={login.url} target="_blank" rel="noopener noreferrer">Open Claude authorization <Fa icon={faArrowUpRightFromSquare} /></a></p>}
     {login.acceptsCode && <form autoComplete="off" onSubmit={event => {
       event.preventDefault();
       const input = event.currentTarget.querySelector('input')!;

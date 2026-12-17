@@ -10,6 +10,7 @@ test('profile setup, live avatars, Board filters and ticket notifications work t
   const dir = mkdtempSync(join(tmpdir(), 'darkfab-browser-profile-'));
   Object.assign(process.env, { DATA_DIR: join(dir, 'data'), NODE_ENV: 'test' });
   const { app } = await import('../backend/src/app.ts');
+  await app.inject({ method: 'PUT', url: '/api/onboarding', payload: { status: 'dismissed' } });
   const { db, run } = await import('../backend/src/db.ts');
   const { update } = await import('../backend/src/engine/events.ts');
   const root = await app.listen({ host: '127.0.0.1', port: 0 });
@@ -90,7 +91,10 @@ test('profile setup, live avatars, Board filters and ticket notifications work t
   assert.equal(await cards.count(), 1);
   await cards.getByText('Open task').click();
   const open = page.getByRole('dialog', { name: 'Ticket DF-3' });
-  await open.getByLabel('Reassign ticket').selectOption({ label: 'Kara "Starbuck" Thrace (Implement)' });
+  await open.getByRole('button', { name: /^Reassign ticket/ }).click();
+  const kara = open.getByRole('button', { name: 'Kara "Starbuck" Thrace (Implement)' });
+  assert.equal(await kara.locator('svg[data-icon]').count(), 1);
+  await kara.click();
   await open.locator('.ticket-assignee').getByText('Kara "Starbuck" Thrace', { exact: true }).waitFor();
   await open.getByText(/Assignee changed from Unassigned to Kara/).waitFor();
   await second.locator('.ticket-card').filter({ hasText: 'Open task' })
