@@ -254,6 +254,14 @@ if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='job
     CREATE INDEX runs_job ON runs(job_id,id);
     COMMIT;`);
 }
+// Later ticket stages used to copy the trigger of their job. Only the first run of such a ticket was triggered by it.
+if(!db.prepare('SELECT 1 FROM schema_migrations WHERE version=5').get()) {
+  db.exec(`BEGIN IMMEDIATE;
+    UPDATE runs SET trigger_source=NULL WHERE ticket_id!=0 AND job_id IS NOT NULL
+      AND id NOT IN (SELECT MIN(id) FROM runs WHERE job_id IS NOT NULL GROUP BY ticket_id);
+    INSERT INTO schema_migrations(version) VALUES (5);
+    COMMIT;`);
+}
 
 let inTransaction=false,pendingFlush=false,pendingQueueSync=false;
 let syncQueue=()=>{};

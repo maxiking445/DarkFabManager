@@ -565,6 +565,18 @@ paths:
       responses:
         '200': { description: 'Instruction snapshot', content: { application/json: { schema: { $ref: '#/components/schemas/InstructionSnapshot' } } } }
         '404': { $ref: '#/components/responses/Error' }
+  /api/runs:
+    get:
+      tags: [runs]
+      operationId: listRuns
+      summary: Persisted run history, newest first. Filters combine with AND and apply before the limit.
+      parameters:
+        - { name: source, in: query, required: false, schema: { type: string, enum: [scheduler, manual, workflow] } }
+        - { name: role, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, description: 'Newest matches to return, default 100. Older queued or running matches are always added.', schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: 'Matching runs', content: { application/json: { schema: { $ref: '#/components/schemas/RunHistory' } } } }
+        '400': { $ref: '#/components/responses/Error' }
   /api/runs/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -604,7 +616,7 @@ paths:
     get:
       tags: [runs]
       operationId: getQueue
-      summary: Tickets that wait for a free worker, in dispatch order
+      summary: Tickets and global jobs that wait for a free worker, in dispatch order
       responses:
         '200': { description: 'Waiting tickets', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/QueueEntry' } } } } }
   /api/queue/{status}:
@@ -653,7 +665,7 @@ paths:
     post:
       tags: [runs]
       operationId: runJobNow
-      summary: Start a scheduled job immediately without changing its schedule
+      summary: Queue one manual run of a scheduled job without changing its schedule
       responses:
         '202': { description: 'Run accepted', content: { application/json: { schema: { type: object, required: [runId], properties: { runId: { type: integer } } } } } }
         '404': { $ref: '#/components/responses/Error' }
@@ -1133,22 +1145,29 @@ components:
         provider: { type: string }
         model: { type: string }
         status: { type: string }
+        job_id: { type: [integer, 'null'], description: Scheduled job the run came from }
+        job_title: { type: [string, 'null'] }
+        trigger_source: { type: [string, 'null'], enum: [manual, scheduled, null], description: Null for ticket workflow runs }
+        requested_at: { type: [string, 'null'], description: When the job was triggered (UTC) }
+        result: { type: object, additionalProperties: true }
+    RunHistory:
+      type: object
+      required: [runs, has_more, roles]
+      properties:
+        runs: { type: array, items: { $ref: '#/components/schemas/RunSummary' } }
+        has_more: { type: boolean, description: Older matching runs exist }
+        roles: { type: array, items: { type: string }, description: Every role in the history }
     Run:
       allOf:
         - $ref: '#/components/schemas/RunSummary'
         - type: object
           properties:
-            job_id: { type: [integer, 'null'] }
-            job_title: { type: [string, 'null'] }
-            trigger_source: { type: [string, 'null'], enum: [manual, scheduled, null] }
-            requested_at: { type: [string, 'null'] }
             started_at: { type: [string, 'null'] }
             ended_at: { type: [string, 'null'] }
             worktree: { type: string }
             head_sha: { type: string }
             base_sha: { type: string }
             snapshot: { $ref: '#/components/schemas/InstructionSnapshot' }
-            result: { type: object, additionalProperties: true }
     RunEvent:
       type: object
       required: [id, kind, message]
@@ -1219,10 +1238,13 @@ components:
         instructions: { type: string }
     QueueEntry:
       type: object
-      required: [ticket_id, project_id, title, status, role, agent, position, reason, paused_until, version]
+      required: [ticket_id, project_id, title, status, role, agent, position, reason, paused_until, version, run_id, job_id, job_title]
       properties:
-        ticket_id: { type: integer }
-        project_id: { type: integer }
+        ticket_id: { type: integer, description: 'Queue item id: the ticket, or the negated run id of a global job' }
+        project_id: { type: integer, description: 0 for global jobs }
+        run_id: { type: [integer, 'null'], description: Queued run of a global job }
+        job_id: { type: [integer, 'null'], description: Scheduled job it came from }
+        job_title: { type: [string, 'null'] }
         title: { type: string }
         status: { type: string }
         role: { type: string, description: The role that will work on it next }

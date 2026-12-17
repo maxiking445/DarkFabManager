@@ -73,6 +73,8 @@ export const api = {
   })),
 
   // runs and jobs
+  runs: (query: { source?: 'scheduler' | 'manual' | 'workflow'; role?: string; limit?: number }) =>
+    unwrap(client.GET('/api/runs', { params: { query } })),
   run: (id: number) => unwrap(client.GET('/api/runs/{id}', { params: { path: { id } } })),
   runEvents: (id: number) => unwrap(client.GET('/api/runs/{id}/events', { params: { path: { id } } })),
   cancelRun: (id: number) => unwrap(client.POST('/api/runs/{id}/cancel', { params: { path: { id } } })),

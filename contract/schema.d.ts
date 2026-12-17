@@ -836,6 +836,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Persisted run history, newest first. Filters combine with AND and apply before the limit. */
+        get: operations["listRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{id}": {
         parameters: {
             query?: never;
@@ -918,7 +935,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tickets that wait for a free worker, in dispatch order */
+        /** Tickets and global jobs that wait for a free worker, in dispatch order */
         get: operations["getQueue"];
         put?: never;
         post?: never;
@@ -1011,7 +1028,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start a scheduled job immediately without changing its schedule */
+        /** Queue one manual run of a scheduled job without changing its schedule */
         post: operations["runJobNow"];
         delete?: never;
         options?: never;
@@ -1482,22 +1499,34 @@ export interface components {
             provider: string;
             model: string;
             status: string;
-        };
-        Run: components["schemas"]["RunSummary"] & {
+            /** @description Scheduled job the run came from */
             job_id?: number | null;
             job_title?: string | null;
-            /** @enum {string|null} */
+            /**
+             * @description Null for ticket workflow runs
+             * @enum {string|null}
+             */
             trigger_source?: "manual" | "scheduled" | null;
+            /** @description When the job was triggered (UTC) */
             requested_at?: string | null;
+            result?: {
+                [key: string]: unknown;
+            };
+        };
+        RunHistory: {
+            runs: components["schemas"]["RunSummary"][];
+            /** @description Older matching runs exist */
+            has_more: boolean;
+            /** @description Every role in the history */
+            roles: string[];
+        };
+        Run: components["schemas"]["RunSummary"] & {
             started_at?: string | null;
             ended_at?: string | null;
             worktree?: string;
             head_sha?: string;
             base_sha?: string;
             snapshot?: components["schemas"]["InstructionSnapshot"];
-            result?: {
-                [key: string]: unknown;
-            };
         };
         RunEvent: {
             id: number;
@@ -1572,8 +1601,15 @@ export interface components {
             instructions: string;
         };
         QueueEntry: {
+            /** @description Queue item id: the ticket, or the negated run id of a global job */
             ticket_id: number;
+            /** @description 0 for global jobs */
             project_id: number;
+            /** @description Queued run of a global job */
+            run_id: number | null;
+            /** @description Scheduled job it came from */
+            job_id: number | null;
+            job_title: string | null;
             title: string;
             status: string;
             /** @description The role that will work on it next */
@@ -2985,6 +3021,32 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+        };
+    };
+    listRuns: {
+        parameters: {
+            query?: {
+                source?: "scheduler" | "manual" | "workflow";
+                role?: string;
+                /** @description Newest matches to return, default 100. Older queued or running matches are always added. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunHistory"];
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
     getRun: {
