@@ -79,6 +79,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
         const path = new URL(request.url()).pathname;
         if (request.method() !== 'GET') writes.push(path);
         if (path === '/api/events') return route.abort();
+        if (path === '/api/queue') return route.fulfill({ json: [] });
         if (path === '/api/state') return route.fulfill({ json: {
           ...state,
           projects: editor.empty ? [] : state.projects,
@@ -148,7 +149,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
       assert.equal(await page.getByRole('dialog').count(), editor.title === 'Delete ticket' ? 2 : 1); // delete confirmation opens over the ticket details
       assert.equal(await close.count(), 1);
       assert.equal(await dialog.getByRole('button', { name: 'Cancel' }).count(), 1);
-      assert.equal(await close.textContent(), '×');
+      assert.equal(await close.locator('svg[data-icon="xmark"]').count(), 1);
       assert.equal(await close.evaluate(element => element === document.activeElement), true);
       await page.keyboard.press('Tab');
       await page.keyboard.press('Shift+Tab');
@@ -194,4 +195,54 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
       assert.deepEqual(prompts, []);
     });
   }
+}
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 568 }]) {
+  test(`Deleting a ticket requires explicit keyboard confirmation at ${viewport.width}px`, async t => {
+    const page = await browser.newPage({ viewport });
+    t.after(() => page.close());
+    page.setDefaultTimeout(5000);
+    const title = 'A long ticket title ' + 'unbroken'.repeat(20);
+    const item = { ...ticket, title };
+    const writes = [];
+    const prompts = [];
+    page.on('dialog', prompt => {
+      prompts.push(prompt.type());
+      void prompt.dismiss();
+    });
+    await page.route(/\/api\//, route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (request.method() !== 'GET') writes.push(`${request.method()} ${path}`);
+      if (path === '/api/events') return route.abort();
+      if (path === '/api/queue') return route.fulfill({ json: [] });
+      if (path === '/api/state') return route.fulfill({ json: { ...state, tickets: [item] } });
+      if (path === '/api/tickets/1') return route.fulfill({ json: item });
+      return route.fulfill({ json: {} });
+    });
+    await page.route('https://fonts.googleapis.com/**', route => route.abort());
+    await page.goto(url);
+    await page.getByRole('link', { name: /A long ticket title/ }).press('Enter');
+    await page.getByRole('dialog', { name: 'Ticket DF-1' }).getByRole('button', { name: 'Delete', exact: true }).press('Enter');
+
+    const dialog = page.getByRole('dialog', { name: 'Delete ticket' });
+    await dialog.getByText(`DF-1: ${title}`).waitFor();
+    await dialog.getByText(/permanently deletes/).waitFor();
+    assert.equal(await dialog.evaluate(element => {
+      const panel = element.getBoundingClientRect();
+      return panel.left >= 0 && panel.right <= window.innerWidth && element.scrollWidth <= element.clientWidth;
+    }), true, 'fits the screen');
+    assert.deepEqual(writes, []);
+
+    const confirm = dialog.getByRole('button', { name: 'Delete', exact: true });
+    for (let i = 0; i < 5 && !await confirm.evaluate(element => element === document.activeElement); i++) {
+      await page.keyboard.press('Tab');
+    }
+    const deleted = page.waitForRequest(request => request.method() === 'DELETE');
+    await page.keyboard.press('Enter');
+    await deleted;
+    await dialog.waitFor({ state: 'detached' });
+    assert.deepEqual(writes, ['DELETE /api/tickets/1']);
+    assert.deepEqual(prompts, []);
+  });
 }

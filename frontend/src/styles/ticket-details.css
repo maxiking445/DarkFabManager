@@ -34,3 +34,4 @@ html:has(.ticket-details[open]) { overflow: hidden; }
   .ticket-body :is(.detail-grid,.form-grid) { grid-template-columns: minmax(0,1fr); }
   .ticket-body .panel { padding: 14px; }
 }
+.queue-position { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 16px; padding: 12px 18px; border: 1px solid #323544; border-radius: 8px; font-size: 12px; }

@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
-import { row, rows, run, json, parse, transaction, moveTicket } from '../db.ts';
+import { commentAuthorDisplay, row, rows, run, json, parse, transaction, moveTicket } from '../db.ts';
 import { manualMoveError, type BulkMoveResult } from '@darkfab/contract/ticket-status';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import { preview, publish, tick } from '../engine/index.ts';
 import { activeTicketRun, assignManually, assigneeView, resumeFlag, syncAssignee } from '../engine/assignees.ts';
 import { update } from '../engine/events.ts';
+import { canMoveToTop, moveToTop } from '../engine/move-to-top.ts';
 import { bad, body, params } from '../http.ts';
 import { resumableFlags, ticketSchema } from '../schemas.ts';
 import { runView } from '../serializers.ts';
@@ -62,7 +63,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     transaction(() => {
       run(`UPDATE tickets SET ${TICKET_COLUMNS},revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=?`, ...ticketValues(b), id);
       if (t.status !== 'draft') {
-        run("UPDATE tickets SET flag='stale',wait_reason='Requirements changed during work' WHERE id=?", id);
+        run("UPDATE tickets SET flag='stale',wait_reason='Requirements changed during work',retry_at='' WHERE id=?", id);
         syncAssignee(id, undefined, t);
       }
     });
@@ -76,6 +77,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     return {
       ...t,
       ...assigneeView(t),
+      can_move_to_top: canMoveToTop(t),
       role_models: parse(t.role_models, {}),
       check_config: parse(t.check_config, {}),
       agent_assignments: parse(t.agent_assignments, {}),
@@ -83,7 +85,7 @@ export async function ticketRoutes(app: FastifyInstance) {
       required_capabilities: parse(t.required_capabilities, {}),
       dependencies: rows('SELECT depends_on FROM dependencies WHERE ticket_id=?', id).map(x => x.depends_on),
       links: rows(`SELECT t.id,t.project_id,t.title,t.status,p.name AS project_name FROM ticket_links l JOIN tickets t ON t.id=CASE WHEN l.ticket_low=? THEN l.ticket_high ELSE l.ticket_low END JOIN projects p ON p.id=t.project_id WHERE l.ticket_low=? OR l.ticket_high=? ORDER BY p.name,t.id`, id, id, id),
-      comments: rows('SELECT * FROM comments WHERE ticket_id=? ORDER BY id', id),
+      comments: rows('SELECT * FROM comments WHERE ticket_id=? ORDER BY id', id).map(c => ({ ...c, author_display: commentAuthorDisplay(c) })),
       assignment_activity: rows('SELECT id,description,created_at FROM assignment_activity WHERE ticket_id=? ORDER BY id DESC', id),
       runs: rows('SELECT * FROM runs WHERE ticket_id=? ORDER BY id', id).map(runView),
       checks: rows('SELECT * FROM checks WHERE ticket_id=? ORDER BY id DESC', id)
@@ -115,6 +117,7 @@ export async function ticketRoutes(app: FastifyInstance) {
       run('DELETE FROM assignment_activity WHERE ticket_id=?', id);
       run('DELETE FROM ticket_next_agents WHERE ticket_id=?', id);
       run('DELETE FROM ticket_assignees WHERE ticket_id=?', id);
+      run('DELETE FROM queue_order WHERE ticket_id=?', id);
       run('DELETE FROM tickets WHERE id=?', id);
     });
     publish('ticket', { ticketId: id });
@@ -165,7 +168,7 @@ export async function ticketRoutes(app: FastifyInstance) {
   app.post('/api/tickets/:id/comments', async (req: any, reply) => {
     const id = params(req), b = body(req);
     if (!ticket(id) || !b.body?.trim()) return bad(reply, 'Ticket and comment required');
-    run('INSERT INTO comments(ticket_id,author,body) VALUES (?,?,?)', id, 'User', b.body.trim());
+    run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", id, 'User', b.body.trim());
     publish('ticket', { ticketId: id });
     return reply.code(201).send({ ok: true });
   });
@@ -232,7 +235,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     if (!t) return bad(reply, 'Ticket not found', 404);
     if (t.status !== 'draft') return bad(reply, 'Only draft tickets can enter Ready Check');
     transaction(() => {
-      run("UPDATE tickets SET status='ready_check',flag='',wait_reason='',repair_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
+      run("UPDATE tickets SET status='ready_check',flag='',wait_reason='',retry_at='',retry_count=0,repair_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
       syncAssignee(id);
     });
     publish('ticket', { ticketId: id });
@@ -240,10 +243,21 @@ export async function ticketRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  app.post('/api/tickets/:id/move-to-top', async (req: any, reply) => {
+    const id = params(req), t = ticket(id);
+    if (!t) return bad(reply, 'Ticket not found', 404);
+    const result = moveToTop(t);
+    if (result === 'not_waiting') return bad(reply, 'Only tickets waiting in Ready Check, Todo or Test can be moved; running, blocked and paused tickets cannot', 409);
+    if (result === 'moved') publish('ticket', { ticketId: id });
+    return { ok: true, moved: result === 'moved' };
+  });
+
   app.post('/api/tickets/:id/resume', async (req: any, reply) => {
     const id = params(req), t = ticket(id);
     if (!t) return bad(reply, 'Ticket not found', 404);
-    if (!resumableFlags.includes(t.flag) && !(t.flag === 'question' && t.status !== 'draft')) return bad(reply, 'Ticket is not resumable');
+    if (!resumableFlags.includes(t.flag) && !(['question', 'needs_human'].includes(t.flag) && t.status !== 'draft')) return bad(reply, 'Ticket is not resumable');
+    // A human stepped in: the automatic retries and repair rounds start over.
+    run('UPDATE tickets SET retry_count=0,repair_count=0 WHERE id=?', id);
     update(id, t.status === 'progress' ? 'todo' : t.status, resumeFlag(t));
     void tick();
     return { ok: true };

@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import type { RunEvent, RunSummary } from '../../services/types.ts';
 import { Badge } from '../../components/ui/index.ts';
+import { RoleMark } from '../shared/RoleMark.tsx';
 import { routeHash } from '../../lib/navigation.ts';
 
 /** A run as listed: the summary plus the job it came from, if any. */
@@ -26,7 +27,7 @@ export function RunList({ projectId, runs, selected, events, placeholder, cancel
     return <Fragment key={run.id}>
       <div className="run-row">
         <a aria-expanded={expanded} href={routeHash('runs', projectId, expanded ? 0 : run.id)}>
-          <strong>#{run.id} · {run.ticket_id ? `DF-${run.ticket_id}` : 'Global'}{run.trigger_source && ` · ${run.trigger_source === 'manual' ? 'Manual' : 'Scheduled'} · ${run.job_title}`} · {run.role}</strong>
+          <strong>#{run.id} · {run.ticket_id ? `DF-${run.ticket_id}` : 'Global'}{run.trigger_source && ` · ${run.trigger_source === 'manual' ? 'Manual' : 'Scheduled'} · ${run.job_title}`} · <RoleMark role={run.role} />{run.role}</strong>
           <span>{run.provider} {run.model}</span><Badge status={run.status} />
         </a>
         {run.status === 'running' && <button className="danger" onClick={() => cancel(run.id)}>Cancel</button>}
