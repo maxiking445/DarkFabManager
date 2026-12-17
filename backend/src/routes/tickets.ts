@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { commentAuthorDisplay, row, rows, run, json, parse, transaction, moveTicket } from '../db.ts';
+import { commentAuthorDisplay, row, rows, run, json, parse, transaction, moveTicket, specConflictMoveError } from '../db.ts';
 import { manualMoveError, type BulkMoveResult } from '@darkfab/contract/ticket-status';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
@@ -123,6 +123,9 @@ export async function ticketRoutes(app: FastifyInstance) {
       run('DELETE FROM runs WHERE ticket_id=?', id);
       run('DELETE FROM ticket_links WHERE ticket_low=? OR ticket_high=?', id, id);
       run('DELETE FROM assignment_activity WHERE ticket_id=?', id);
+      run('DELETE FROM spec_conflicts WHERE ticket_id=?', id);
+      run('DELETE FROM spec_amendments WHERE ticket_id=?', id);
+      run('DELETE FROM spec_proposals WHERE ticket_id=? OR affected_id=?', id, id);
       run('DELETE FROM ticket_next_agents WHERE ticket_id=?', id);
       run('DELETE FROM ticket_assignees WHERE ticket_id=?', id);
       run('DELETE FROM queue_order WHERE ticket_id=?', id);
@@ -181,6 +184,8 @@ export async function ticketRoutes(app: FastifyInstance) {
     if (!t) return bad(reply, 'Invalid ticket move');
     const reason = manualMoveError(status);
     if (reason) return bad(reply, reason);
+    const conflict = specConflictMoveError(t.id, status);
+    if (conflict) return bad(reply, conflict, 409);
     moveTicket({ id: t.id, status: t.status }, status, String(body(req).comment || '').trim(), () => syncAssignee(t.id));
     publish('ticket', { ticketId: t.id });
     void tick();
@@ -202,6 +207,8 @@ export async function ticketRoutes(app: FastifyInstance) {
         result.failed.push({ id, reason: 'Ticket is unavailable on this board' });
       } else if (destinationError) {
         result.failed.push({ id, reason: destinationError });
+      } else if (specConflictMoveError(id, status)) {
+        result.failed.push({ id, reason: specConflictMoveError(id, status)! });
       } else {
         candidates.push({ id, status: t.status });
       }

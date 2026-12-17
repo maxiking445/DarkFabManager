@@ -21,8 +21,9 @@ export function nextRole(ticket: Record<string, any>): Role {
 
 /** True when the ticket only waits for a free worker: not running, blocked or flagged. */
 function isWaiting(ticket: Record<string, any>) {
-  if (ticket.flag && !['dependency', 'repair'].includes(ticket.flag)) return false;
+  if (ticket.flag && !['dependency', 'repair', 'review_pending'].includes(ticket.flag)) return false;
   const role = nextRole(ticket);
+  if (role !== 'clarify' && row('SELECT 1 FROM spec_conflicts WHERE ticket_id=?', ticket.id)) return false;
   // Without any reviewer the ticket stays listed, so the wait for one is visible.
   const unstaffed = role === 'review' && !assignedAgent(ticket, role);
   return !activeTicketRun(ticket.id) && (unstaffed || !missingCapabilities(ticket, role).length) && (role !== 'implement' || requiredDone(ticket.id));
