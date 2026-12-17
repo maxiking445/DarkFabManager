@@ -4,6 +4,8 @@ import { recover, tick } from './engine/index.ts';
 import { initializeAssignees } from './engine/assignees.ts';
 
 if (process.env.NODE_ENV !== 'test') {
+  // In Docker this process is PID 1, which ignores signals without a handler.
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => process.exit(0));
   recover();
   initializeAssignees();
   setInterval(() => void tick(), 5000);
