@@ -14,7 +14,7 @@ export async function captureScreenshot(ticketId: number, runId: number, request
   const endpoint = `http://127.0.0.1:${process.env.PORT || 3000}/api/tickets/${ticketId}/comments`;
   const { PATH, HOME, CHROMIUM_PATH, PLAYWRIGHT_BROWSERS_PATH } = process.env;
   try {
-    const result = await command(process.execPath, [helper], tmpdir(), 90000,
+    const result = await command(process.execPath, ['--disable-sigusr1', helper], tmpdir(), 90000,
       JSON.stringify({ ...request, runId, grant, endpoint }), undefined, undefined, { PATH, HOME, CHROMIUM_PATH, PLAYWRIGHT_BROWSERS_PATH });
     if (result.code === 0) return { status: 201, error: '' };
     try {

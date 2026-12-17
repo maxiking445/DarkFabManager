@@ -1,9 +1,10 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, readdirSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, readdirSync, existsSync, readFileSync, copyFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
@@ -163,4 +164,22 @@ test('an agent gets no upload token, and its request token only asks for web pag
   revokeCaptureGrants(running);
   assert.equal(await request({}), 409);
   assert.deepEqual((await detail(ticket)).comments, []);
+});
+
+test('the image keeps agents away from the capture helper and its upload token', { skip: process.platform !== 'linux' || process.getuid?.() === 0 }, async () => {
+  const dockerfile = readFileSync(new URL('../../Dockerfile', import.meta.url), 'utf8');
+  assert.doesNotMatch(dockerfile, /chown[^\n&]*\/app\b/, '/app must not belong to the user agents run as');
+  assert.match(dockerfile, /install -m 0111 [^\n]* \/usr\/local\/bin\/darkfab-node/);
+  assert.match(dockerfile, /exec darkfab-node --disable-sigusr1 /);
+
+  // The kernel behavior the image relies on: an execute-only Node hides its pipes from the same user.
+  const binary = join(dir, 'execute-only-node');
+  copyFileSync(process.execPath, binary);
+  chmodSync(binary, 0o111);
+  const child = spawn(binary, ['--disable-sigusr1', '-e', 'console.log("ready"); process.stdin.resume()'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  try {
+    await once(child.stdout, 'data');
+    assert.throws(() => readdirSync(`/proc/${child.pid}/fd`), { code: 'EACCES' });
+    assert.throws(() => readFileSync(`/proc/${child.pid}/environ`), { code: 'EACCES' });
+  } finally { child.kill(); }
 });
