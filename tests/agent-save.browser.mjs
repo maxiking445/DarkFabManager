@@ -10,6 +10,7 @@ test('agent saves report results and mark unassigned profiles as broken', async 
   const dir = mkdtempSync(join(tmpdir(), 'agent-save-browser-'));
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
   const { app } = await import('../backend/src/index.ts');
+  await app.inject({ method: 'PUT', url: '/api/onboarding', payload: { status: 'dismissed' } });
   await app.inject({ method: 'PUT', url: '/api/profile', payload: { name: 'Browser User' } });
   t.after(async () => {
     await app.close();
