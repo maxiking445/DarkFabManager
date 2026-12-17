@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { imageMarkdown, insertBlock, plainPreview, remarkTicketLinks, safeImageUrl, safeLinkUrl } from './rules.ts';
+
+const image = '/api/attachments/0b6f1c2e-1111-4222-8333-944455556666.png';
+const render = (source: string) => renderToStaticMarkup(createElement(ReactMarkdown, {
+  remarkPlugins: [remarkGfm, remarkTicketLinks([{ id: 23, project_id: 2 }])],
+  urlTransform: (url: string, key: string) => key === 'src' ? safeImageUrl(url) : safeLinkUrl(url),
+  children: source
+}));
+
+test('raw HTML is escaped and unsafe URLs are dropped', () => {
+  const html = render('<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[a](javascript:alert(1)) [b](data:text/html,x) [c](//evil.test) ![d](https://evil.test/p.png)');
+  assert.doesNotMatch(html, /<script|<img src=x|javascript:|data:|evil\.test/);
+  assert.match(html, /&lt;script&gt;/);
+});
+
+test('only HTTP(S), internal links and DarkFab attachment images survive', () => {
+  for (const url of ['https://example.com', 'http://example.com', '#/board', '/api/state']) assert.equal(safeLinkUrl(url), url);
+  for (const url of ['javascript:x', 'mailto:a@b.c', '//x', '/\\x', 'relative']) assert.equal(safeLinkUrl(url), '');
+  assert.equal(safeImageUrl(image), image);
+  for (const url of ['https://x.test' + image, '/api/state', image + '?x']) assert.equal(safeImageUrl(url), '');
+  assert.match(render(`![shot](${image})`), new RegExp(`<img src="${image}" alt="shot"`));
+});
+
+test('DF references link globally, but not inside code, links or other words', () => {
+  assert.match(render('See DF-23.'), /<a href="#\/ticket\/23\?project=2">DF-23<\/a>\./);
+  assert.match(render('- **DF-23**'), /href="#\/ticket\/23/);
+  for (const source of ['`DF-23`', '```\nDF-23\n```', 'XDF-23', 'DF-230', 'DF-99', 'DF-23-b'])
+    assert.doesNotMatch(render(source), /href/, source);
+  assert.doesNotMatch(render('[DF-23](https://example.com) https://example.com/DF-23'), /#\/ticket/);
+});
+
+test('GitHub-flavored blocks render', () => {
+  const html = render('# H\n\n| a |\n| - |\n| 1 |\n\n- [x] done\n\n```js\nx\n```');
+  for (const tag of ['<h1>', '<table>', 'type="checkbox"', '<pre>']) assert.ok(html.includes(tag), tag);
+});
+
+test('image insertion keeps the surrounding text', () => {
+  const block = imageMarkdown('my [shot].png', image);
+  assert.equal(block, `![my  shot](${image})`);
+  assert.equal(insertBlock('', 0, block), block + '\n');
+  assert.equal(insertBlock('ab', 1, block), `a\n\n${block}\n\nb`);
+  assert.equal(plainPreview(`Intro ${block}`), 'Intro my  shot');
+});
