@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 const dir = mkdtempSync(join(tmpdir(), 'darkfab-tools-'));
 Object.assign(process.env, { DATA_DIR: join(dir, 'data'), PROJECT_ROOT: join(dir, 'projects'), NODE_ENV: 'test' });
 const { db } = await import('./db.ts');
-const { blockedServers, findTool, mcpUrl, savedSwitch, toolActive } = await import('./tool-catalog.ts');
+const { blockedServers, findTool, grantedServers, mcpUrl, saveOwnedUrl, savedSwitch, toolActive } = await import('./tool-catalog.ts');
 const { applyAllTools, listTools, setToolSwitch } = await import('./tool-links.ts');
 const { disabledToolArgs } = await import('./agents.ts');
 const { app } = await import('./app.ts');
@@ -28,6 +28,8 @@ function fake(initial: Partial<Record<string, Entry>> = {}, options: { missing?:
   const deps = {
     env: {} as NodeJS.ProcessEnv,
     inDocker: true,
+    // The installed tools are covered in tool-runtime.test.ts.
+    runtime: { installed: () => false, check: async () => 0, stop: () => {} },
     discover: async () => options.tools ?? ['list_projects'],
     execute: async (bin: string, args: string[]) => {
       calls.push(`${bin} ${args.join(' ')}`);
@@ -172,7 +174,7 @@ test('runs of a provider without the link are blocked from the tool', async () =
 
 test('the API rejects unknown tools, unsupported providers and invalid values', async () => {
   const put = async (url: string, payload: object) => (await app.inject({ method: 'PUT', url, payload })).statusCode;
-  assert.equal(await put('/api/tools/blender', { enabled: true }), 404);
+  assert.equal(await put('/api/tools/unknown', { enabled: true }), 404);
   assert.equal(await put('/api/tools/darkfab/providers/ollama', { enabled: true }), 400);
   assert.equal(await put('/api/tools/darkfab/providers/codex', { enabled: 'yes' }), 400);
 });
@@ -192,11 +194,86 @@ const claudeGet = (status: string) => [
 ].join('\n');
 
 test('the multiline output of the Claude CLI is parsed', async () => {
-  for (const [status, state] of [['✔ Connected', 'configured'], ['✘ Failed to connect', 'failed']]) {
+  for (const [status, state] of [['✔ Connected', 'configured'], ['- Not checked (folder not trusted; run `claude` here)', 'configured'], ['✘ Failed to connect', 'failed']]) {
     const cli = fake({ claude: { url: URL_ } });
     const execute = cli.deps.execute;
     cli.deps.execute = async (bin: string, args: string[]) => bin === 'claude' && args[1] === 'get'
       ? { code: 0, stdout: claudeGet(status), stderr: '' } : execute(bin, args);
     assert.equal((await current(cli.deps, 'claude')).state, state);
   }
+});
+
+/** Provider CLIs that keep stdio registrations, with a fake runtime for the installed tools. */
+function stdio(options: { installed?: boolean; error?: string } = {}) {
+  const registered = new Map<string, string>(), events: string[] = [];
+  const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
+  const deps = {
+    env: {}, inDocker: true, discover: async () => ['list_projects'],
+    runtime: {
+      installed: () => options.installed ?? true,
+      check: async (item: any) => { events.push(`check ${item.id}`); if (options.error) throw Error(options.error); return 3; },
+      stop: (item: any) => void events.push(`stop ${item.id}`),
+    },
+    execute: async (bin: string, args: string[]) => {
+      if (args[0] === '--version') return ok('1.0');
+      const name = args.find(arg => arg.startsWith('darkfab-'))!, key = `${bin} ${name}`, command = registered.get(key);
+      if (args[1] === 'get') {
+        if (!command) return { code: 1, stdout: '', stderr: `No MCP server named "${name}".` };
+        return ok(bin === 'codex' ? JSON.stringify({ enabled: true, transport: { type: 'stdio', command } })
+          : `${name}:\n  Status: ✔ Connected\n  Type: stdio\n  Command: ${command}\n  Args: \n`);
+      }
+      if (args[1] === 'remove') registered.delete(key); else registered.set(key, args.at(-1)!);
+      return ok();
+    },
+  };
+  return { deps: deps as any, registered, events };
+}
+
+for (const id of ['blender', 'browser']) {
+  const item = findTool(id)!, command = item.stdio!.command;
+
+  test(`${id}: opt-in, linked only to the selected provider, stopped with its last link`, async () => {
+    const cli = stdio();
+    await applyAllTools(cli.deps);
+    assert.equal([...cli.registered.keys()].some(key => key.endsWith(item.server)), false);
+    assert.equal((await listTools(cli.deps)).find(view => view.id === id)!.enabled, false);
+    assert.deepEqual(blockedServers('claude'), []);
+
+    await setToolSwitch(item, '', true, cli.deps);
+    let view: any = await setToolSwitch(item, 'claude', true, cli.deps);
+    assert.equal(link(view, 'claude').state, 'configured');
+    assert.equal(link(view, 'codex').state, 'disabled');
+    assert.equal(view.health.state, 'healthy');
+    assert.equal(cli.registered.get(`claude ${item.server}`), command);
+    assert.equal(cli.registered.has(`codex ${item.server}`), false);
+    assert.deepEqual([grantedServers('claude'), grantedServers('codex')], [[item.server], []]);
+
+    await setToolSwitch(item, 'codex', true, cli.deps);
+    cli.events.length = 0;
+    await setToolSwitch(item, 'claude', false, cli.deps);
+    assert.equal(cli.registered.has(`claude ${item.server}`), false);
+    assert.equal(cli.registered.get(`codex ${item.server}`), command);
+    assert.ok(!cli.events.includes(`stop ${id}`));
+    view = await setToolSwitch(item, 'codex', false, cli.deps);
+    assert.ok(cli.events.includes(`stop ${id}`));
+    assert.equal(cli.registered.has(`codex ${item.server}`), false);
+  });
+
+  test(`${id}: a server that cannot start or is not installed is never reported as working`, async () => {
+    for (const options of [{ error: 'boom' }, { installed: false }]) {
+      db.exec('DELETE FROM tool_links; DELETE FROM tool_registrations');
+      const cli = stdio(options);
+      await setToolSwitch(item, '', true, cli.deps);
+      const view: any = await setToolSwitch(item, 'codex', true, cli.deps);
+      assert.equal(view.health.state, 'failed');
+      assert.equal(link(view, 'codex').state, 'failed');
+      assert.match(link(view, 'codex').message, options.error ? /boom/ : /Not installed/);
+    }
+  });
+}
+
+test('a disabled tool with a leftover registration is blocked with its own command', () => {
+  saveOwnedUrl('browser', 'codex', findTool('browser')!.stdio!.command);
+  assert.deepEqual(disabledToolArgs('codex', blockedServers('codex'), {}),
+    ['--config', 'mcp_servers.darkfab-browser={command="/opt/darkfab-tools/bin/browser-mcp",enabled=false}']);
 });

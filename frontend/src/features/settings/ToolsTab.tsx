@@ -59,6 +59,10 @@ export function ToolsTab() {
       <label className="checkbox-option"><input type="checkbox" checked={tool.enabled} disabled={busy}
         onChange={e => { const enabled = e.target.checked; void change(() => api.setToolEnabled(tool.id, enabled)); }} /> Enable {tool.name}</label>
 
+      {tool.health && (tool.health.state === 'failed'
+        ? <Alert kind="error">{tool.health.message}</Alert>
+        : <p className="muted">{tool.health.message}</p>)}
+
       <h3>Providers</h3>
       {tool.providers.map(link => <div className="list-row" key={link.provider}>
         <div>

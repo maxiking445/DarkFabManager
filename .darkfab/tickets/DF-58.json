@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": 58,
+  "project_id": 1,
+  "title": "Install Blender and Chromium MCP tools inside Docker",
+  "description": "Request 6 from the user's feature list. First integrations for the Tools catalog. Relates to DF-16's existing headless browser runtime.",
+  "acceptance": "Blender and browser tools can be enabled and linked to a provider. Their MCP servers start inside Docker and are discoverable by the linked provider. Failure status is visible and disabling removes the provider link.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Offer Blender and Chromium/browser MCP integrations in Settings > Tools. Enabling one installs or activates its server inside the Docker image/runtime, configures only selected agent providers, and reports health and setup failures. Use a documented compatible MCP server for each; Blender application/runtime and Chromium must be available inside the container.",
+  "unacceptable_behavior": "Installing a tool on the host, requiring a host application path, silently claiming setup succeeded when the MCP server cannot start, or changing unrelated providers.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": [
+    57
+  ]
+}

@@ -1749,6 +1749,12 @@ export interface components {
             /** @description Global switch of the tool */
             enabled: boolean;
             providers: components["schemas"]["ToolLink"][];
+            /** @description Result of starting the server of an enabled, image-installed tool */
+            health?: {
+                /** @enum {string} */
+                state: "healthy" | "failed" | "unverified";
+                message: string;
+            };
         };
         ToolLink: {
             provider: string;

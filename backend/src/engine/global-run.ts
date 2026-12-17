@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { row, run, json, parse, transaction } from '../db.ts';
 import { executeAgent } from '../agents.ts';
-import { blockedServers, mcpUrl, toolActive } from '../tool-catalog.ts';
+import { blockedServers, grantedServers, mcpUrl, toolActive } from '../tool-catalog.ts';
 import { redact, describeError, failureReport } from '../redact.ts';
 import { classify } from '../process.ts';
 import { clearCooldown, pauseAgent, pauseReason } from './cooldown.ts';
@@ -47,7 +47,7 @@ async function performGlobalJob(id:number,{job,agent,provider,model}:ReturnType<
   controllers.set(id,controller);
   const request=redact(`global job "${job.title}" via ${agent?.provider||'codex'}${agent?.model?` (${agent.model})`:''}`);
   try {
-    const result=await executeAgent({role:'implement',blockedTools:blockedServers(provider),provider,model,cwd:resolve(process.env.PROJECT_ROOT||process.cwd()),signal:controller.signal,timeout:60*60*1000,permissions,prompt:`You are running the scheduled global runner job "${job.title}". ${job.instructions}\n\nYou have no single project context. ${toolActive('darkfab',provider)?`Use the DarkFab Manager MCP endpoint at ${mcpUrl()} (JSON-RPC over POST) to list projects and tickets`:'The DarkFab MCP tool is not enabled for your provider; do not call it'}, then inspect the relevant GitHub repositories with the available tools. Follow the requested policy for comments, drafts, merges and approvals. Do not merge unless the job explicitly allows it. Return a structured report with every repository and action.`,log:message=>{event(id,'log',message);publish('runner',{jobId:job.id,message})}});
+    const result=await executeAgent({role:'implement',blockedTools:blockedServers(provider),grantedTools:grantedServers(provider),provider,model,cwd:resolve(process.env.PROJECT_ROOT||process.cwd()),signal:controller.signal,timeout:60*60*1000,permissions,prompt:`You are running the scheduled global runner job "${job.title}". ${job.instructions}\n\nYou have no single project context. ${toolActive('darkfab',provider)?`Use the DarkFab Manager MCP endpoint at ${mcpUrl()} (JSON-RPC over POST) to list projects and tickets`:'The DarkFab MCP tool is not enabled for your provider; do not call it'}, then inspect the relevant GitHub repositories with the available tools. Follow the requested policy for comments, drafts, merges and approvals. Do not merge unless the job explicitly allows it. Return a structured report with every repository and action.`,log:message=>{event(id,'log',message);publish('runner',{jobId:job.id,message})}});
     const quota=result.outcome==='blocked'&&(result.errorType==='quota'||classify(result.summary)==='quota');
     if(quota) pauseAgent(provider,model,result.summary); else clearCooldown(provider,model);
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',controller.signal.aborted?'cancelled':result.outcome,json(result.outcome==='pass'?result:{...result,request}),id);
