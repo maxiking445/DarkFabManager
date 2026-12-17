@@ -7,6 +7,7 @@ import { RoleMark } from '../shared/RoleMark.tsx';
 import { ROLES } from '../../lib/labels.ts';
 import { Avatar } from '../../components/ui/Avatar.tsx';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
+import { Screenshot } from './Screenshot.tsx';
 
 /** Read-only description of the work. */
 export function DescriptionPanel({ ticket }: { ticket: TicketDetail }) {
@@ -42,6 +43,7 @@ export function DiscussionPanel({ ticket, comment, onChange, onSubmit }: Discuss
         <strong>{c.author === 'User' ? profile?.name ?? c.author : c.author_display ?? c.author}</strong><small>{c.created_at}</small>
       </div>
       <p>{c.body}</p>
+      {c.attachment && <Screenshot attachment={c.attachment} />}
     </div>)}
     <textarea placeholder="Add a comment or answer a question…" value={comment} onChange={e => onChange(e.target.value)} />
     <Button variant="primary" onClick={onSubmit}>Comment</Button>
