@@ -1,5 +1,5 @@
 import { row, parse } from '../db.ts';
-import { assignedAgent, project, roleSettings } from './context.ts';
+import { assignment, project } from './context.ts';
 import { pauseReason } from './cooldown.ts';
 import { setting } from './events.ts';
 import { active } from './dispatch.ts';
@@ -14,8 +14,9 @@ export type QueueEntry = {
 export function queue(): QueueEntry[] {
   const paused = setting('paused') === 'true';
   const limits = parse<any>(setting('limits'), { clarify: 1, implement: 2, test: 1 });
-  const providerLimits = parse<any>(setting('providerLimits'), {});
   const entries: QueueEntry[] = [];
+  // Agents taken by entries further up the queue.
+  const claimed = new Set<number>();
   for (const [status, baseRole] of QUEUE_GROUPS) {
     const limit = Number(limits[baseRole] || 0);
     const busy = active(baseRole) + (baseRole === 'test' ? active('review') : 0);
@@ -26,17 +27,19 @@ export function queue(): QueueEntry[] {
     for (const ticket of waiting) {
       const role = nextRole(ticket);
       position++;
-      const { provider, model } = roleSettings(ticket, role);
-      const pause = pauseReason(provider, model);
-      const agent = assignedAgent(ticket, role)?.name ?? null;
+      const next = assignment(ticket, role, claimed);
+      const pause = next.reason ? pauseReason(next.provider, next.model) : undefined;
+      const agent = next.agent?.name ?? null;
       const projectLimit = Number(parse<any>(project(ticket).definition, {}).workerLimit || 2);
       let reason = 'Next in line, starts within seconds';
       if (paused) reason = 'Scheduler is paused';
-      else if (pause) reason = `${agent || provider} is paused: ${pause.reason}`;
+      else if (next.reason) reason = next.reason;
       else if (free <= 0) reason = limit ? `Waiting for a free ${baseRole} worker (${busy}/${limit} busy)` : `No ${baseRole} worker slots configured`;
       else if (role === 'implement' && Number(row("SELECT COUNT(*) AS n FROM runs r JOIN tickets t ON t.id=r.ticket_id WHERE r.status='running' AND r.role='implement' AND t.project_id=?", ticket.project_id)?.n || 0) >= projectLimit) reason = `Project worker limit reached (${projectLimit})`;
-      else if (providerLimits[provider] && Number(row("SELECT COUNT(*) AS n FROM runs WHERE status='running' AND provider=?", provider)?.n || 0) >= Number(providerLimits[provider])) reason = `Provider limit reached for ${provider}`;
-      else free--;
+      else {
+        free--;
+        if (next.agent) claimed.add(next.agent.id);
+      }
       entries.push({ ticket_id: ticket.id, project_id: ticket.project_id, title: ticket.title, status, role,
         agent, position, reason, paused_until: !paused && pause?.until ? pause.until : null, version });
     }

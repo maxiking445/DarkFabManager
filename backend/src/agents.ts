@@ -31,22 +31,30 @@ export function codexExecArgs(input:Pick<AgentInput,'role'|'cwd'|'model'|'permis
 const schema = { type:'object', properties:{outcome:{type:'string',enum:['pass','fail','blocked']},summary:{type:'string'},evidence:{type:'array',items:{type:'string'}},questions:{type:'array',items:{type:'string'}},conflicts:{type:'array',items:{type:'string'}}},required:['outcome','summary','evidence','questions','conflicts'],additionalProperties:false };
 export function valid(value: any): value is AgentOutput { return value && ['pass','fail','blocked'].includes(value.outcome) && typeof value.summary==='string' && ['evidence','questions','conflicts'].every(k=>Array.isArray(value[k])&&value[k].every((x:any)=>typeof x==='string')); }
 function parseOutput(text: string): AgentOutput | undefined { const match=text.match(/\{[\s\S]*\}/); if(!match) return; try { const obj=JSON.parse(match[0]); return valid(obj)?obj:undefined; } catch { return; } }
+export type ProviderStatus = {available:boolean; authenticated?:boolean; detail:string; models?:string[]};
+/** Live state of one agent provider: installed, signed in and, for Ollama, which models it serves. */
+export async function providerStatus(name:string): Promise<ProviderStatus> {
+  try {
+    if(name==='ollama') {
+      const response=await fetch(`${process.env.OLLAMA_URL||'http://127.0.0.1:11434'}/api/tags`,{signal:AbortSignal.timeout(3000)}); const body=await response.json() as any;
+      return {available:response.ok,detail:response.ok?'Connected':`HTTP ${response.status}`,models:(body.models||[]).map((m:any)=>m.name)};
+    }
+    const r=await command(name,['--version'],process.cwd(),10000);
+    const result:ProviderStatus={available:r.code===0,detail:(r.stdout||r.stderr).trim().split('\n')[0]};
+    if(r.code===0) { const status=await command(name,name==='codex'?['login','status']:['auth','status'],process.cwd(),10000);
+      result.authenticated=name==='codex'?status.code===0:status.code===0&&Boolean(JSON.parse(status.stdout).loggedIn);
+    }
+    return result;
+  } catch(e) { return {available:false,detail:String(e)}; }
+}
 export async function availability() {
   const result: Record<string,{available:boolean; authenticated?:boolean; detail:string; models:string[]; paused?:{model:string;until:string;reason:string;attempts:number}[]}> = {};
-  for (const [name,args] of Object.entries({codex:['--version'],claude:['--version']})) {
-    try { const r=await command(name,args,process.cwd(),10000); result[name]={available:r.code===0,detail:(r.stdout||r.stderr).trim().split('\n')[0],models:[]};
-      if(r.code===0) { const status=await command(name,name==='codex'?['login','status']:['auth','status'],process.cwd(),10000);
-        result[name].authenticated=name==='codex'?status.code===0:status.code===0&&Boolean(JSON.parse(status.stdout).loggedIn);
-      }
-    }
-    catch(e) { result[name]={available:false,detail:String(e),models:[]}; }
-  }
+  for (const name of ['codex','claude']) result[name]={models:[],...await providerStatus(name)};
   // Keep a useful, curated fallback when a CLI cannot expose its model catalog.
   const codexFallback=['gpt-6.3-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna','gpt-5.6-luna'];
   if(result.codex) result.codex.models=[...new Set([...codexFallback,...result.codex.models])];
   if(result.claude) result.claude.models=result.claude.available?await claudeModels():claudeFallbackModels;
-  try { const response=await fetch(`${process.env.OLLAMA_URL||'http://127.0.0.1:11434'}/api/tags`,{signal:AbortSignal.timeout(3000)}); const body=await response.json() as any; result.ollama={available:response.ok,detail:response.ok?'Connected':`HTTP ${response.status}`,models:(body.models||[]).map((m:any)=>m.name)}; }
-  catch(e) { result.ollama={available:false,detail:String(e),models:[]}; }
+  result.ollama={models:[],...await providerStatus('ollama')};
   try { const gh=await command('gh',['auth','status'],process.cwd(),10000); result.github={available:gh.code===0,authenticated:gh.code===0,detail:gh.code===0?'Authenticated':'Login required',models:[]}; }
   catch { result.github={available:false,authenticated:false,detail:'GitHub CLI unavailable',models:[]}; }
   if(result.codex?.available) result.codex.models=[...new Set([...codexFallback,...await codexModels()])];

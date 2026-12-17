@@ -1,5 +1,6 @@
 import { rows } from '../db.ts';
 import { dispatchWorkers } from './dispatch.ts';
+import { refreshProviderHealth } from './health.ts';
 import { comment, setting, update } from './events.ts';
 import { resumeFlag } from './assignees.ts';
 import { triggerJob } from './jobs.ts';
@@ -31,6 +32,7 @@ export async function tick() {
       if(ticket.flag==='merge_wait') await retryMerge(ticket);
       else update(ticket.id,ticket.status==='progress'?'todo':ticket.status,resumeFlag(ticket));
     }
+    await refreshProviderHealth();
     dispatchWorkers();
     await pollChecks();
     if(Date.now()-lastReconcile>60000) { lastReconcile=Date.now(); await reconcilePullRequests(); }

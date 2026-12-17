@@ -1,6 +1,6 @@
 import { row, rows, run, parse } from '../db.ts';
 import { join } from 'node:path';
-import { assignedAgent, project } from './context.ts';
+import { project } from './context.ts';
 import { comment, update } from './events.ts';
 import { git, gh, pushBranch, shellSafeBranch, workspace } from './git.ts';
 import { failTicket, needHuman } from './retry.ts';
@@ -48,7 +48,8 @@ export async function createPr(ticket:any,p:any,cwd:string) {
     run('UPDATE tickets SET pr_number=?,pr_url=? WHERE id=?',pr.number,pr.url,ticket.id);
     return;
   }
-  const agent=assignedAgent(ticket,'implement')?.name||'DarkFab Agent';
+  const implemented=row("SELECT snapshot FROM runs WHERE ticket_id=? AND role='implement' ORDER BY id DESC LIMIT 1",ticket.id);
+  const agent=parse<any>(implemented?.snapshot||'{}',{}).agent?.name||'DarkFab Agent';
   const type=ticket.ticket_type==='bugfix'?'fix':'feat';
   const response=await gh(['pr','create','--repo',p.github_repo,'--base',p.target_branch,'--head',ticket.branch||shellSafeBranch(ticket.id),'--title',`${type}: DF-${ticket.id} ${ticket.title}`,'--body',`Implements DF-${ticket.id} (${ticket.ticket_type||'story'}).\nImplementer: ${agent}\nTicket: .darkfab/tickets/DF-${ticket.id}.json`],cwd);
   const url=response.split('\n').at(-1)||'';
