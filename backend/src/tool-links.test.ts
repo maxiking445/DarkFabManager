@@ -8,12 +8,12 @@ import { execFileSync } from 'node:child_process';
 const dir = mkdtempSync(join(tmpdir(), 'darkfab-tools-'));
 Object.assign(process.env, { DATA_DIR: join(dir, 'data'), PROJECT_ROOT: join(dir, 'projects'), NODE_ENV: 'test' });
 const { db } = await import('./db.ts');
-const { blockedServers, findTool, savedSwitch, toolActive } = await import('./tool-catalog.ts');
+const { blockedServers, findTool, mcpUrl, savedSwitch, toolActive } = await import('./tool-catalog.ts');
 const { applyAllTools, listTools, setToolSwitch } = await import('./tool-links.ts');
 const { disabledToolArgs } = await import('./agents.ts');
 const { app } = await import('./app.ts');
 after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
-beforeEach(() => db.exec('DELETE FROM tool_links'));
+beforeEach(() => db.exec('DELETE FROM tool_links; DELETE FROM tool_registrations'));
 
 const URL_ = 'http://127.0.0.1:3000/mcp';
 const tool = findTool('darkfab')!;
@@ -26,7 +26,8 @@ function fake(initial: Partial<Record<string, Entry>> = {}, options: { missing?:
   const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
   const fail = (stderr: string) => ({ code: 1, stdout: '', stderr });
   const deps = {
-    env: {},
+    env: {} as NodeJS.ProcessEnv,
+    inDocker: true,
     discover: async () => options.tools ?? ['list_projects'],
     execute: async (bin: string, args: string[]) => {
       calls.push(`${bin} ${args.join(' ')}`);
@@ -97,6 +98,41 @@ test('existing opt-outs and registrations DarkFab does not manage are preserved'
   assert.equal((await current(cli.deps, 'claude')).state, 'failed');
   await setToolSwitch(tool, 'claude', false, cli.deps);
   assert.equal(cli.registered.claude?.url, 'http://elsewhere/mcp');
+});
+
+test('another local registration is never treated as managed', async () => {
+  for (const url of ['http://127.0.0.1:4000/mcp', 'http://localhost:3000/mcp']) {
+    db.exec('DELETE FROM tool_links; DELETE FROM tool_registrations');
+    const cli = fake({ codex: { url }, claude: { url } });
+    await applyAllTools(cli.deps);
+    await setToolSwitch(tool, '', false, cli.deps);
+    assert.deepEqual([cli.registered.codex?.url, cli.registered.claude?.url], [url, url]);
+    assert.ok(!cli.calls.some(call => / mcp (add|remove) /.test(call)));
+  }
+});
+
+test('a registration DarkFab wrote is still recognised after the port changed', async () => {
+  const cli = fake();
+  await applyAllTools(cli.deps);
+  cli.deps.env = { PORT: '4000' };
+  await applyAllTools(cli.deps);
+  assert.equal(cli.registered.codex?.url, mcpUrl({ PORT: '4000' }));
+  cli.deps.env = { PORT: '5000' };
+  await setToolSwitch(tool, 'codex', false, cli.deps);
+  assert.equal(cli.registered.codex, undefined);
+});
+
+test('outside Docker no provider CLI is run and the link is not reported as configured', async () => {
+  const cli = fake({ codex: { url: URL_ } });
+  cli.deps.inDocker = false;
+  await applyAllTools(cli.deps);
+  await setToolSwitch(tool, 'claude', false, cli.deps);
+  const [view] = await listTools(cli.deps);
+  assert.equal(link(view, 'codex').state, 'unverified');
+  assert.equal(link(view, 'claude').state, 'disabled');
+  assert.deepEqual(cli.calls, []);
+  assert.equal(cli.registered.codex?.url, URL_);
+  assert.equal(savedSwitch('darkfab', 'codex'), undefined);
 });
 
 test('a link is configured only with a connected registration and discovered tools', async () => {

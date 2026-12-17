@@ -1,15 +1,16 @@
 // Applies the persisted tool links to the CLI configuration of the agents DarkFab starts, and verifies it.
-// Only the configuration of the running process is touched (inside Docker: the container's own HOME).
+// Provider configurations are only read or changed inside Docker, where HOME belongs to DarkFab.
+import { existsSync } from 'node:fs';
 import { command, type Result } from './process.ts';
 import { redact } from './redact.ts';
 import {
   MCP_PROVIDERS, TOOL_CATALOG, TOOL_PROVIDERS, isMcpProvider, mcpUrl, profileNames, savedSwitch, saveSwitch, seedSwitch,
-  toolActive, type McpProvider, type Tool,
+  toolActive, ownedUrl, saveOwnedUrl, forgetOwnedUrl, type McpProvider, type Tool,
 } from './tool-catalog.ts';
 
 export type LinkState = 'configured' | 'unverified' | 'failed' | 'disabled' | 'unsupported';
 type Status = { state: LinkState; message: string };
-export type ToolDeps = { execute: typeof command; discover: (url: string) => Promise<string[]>; env: NodeJS.ProcessEnv };
+export type ToolDeps = { execute: typeof command; discover: (url: string) => Promise<string[]>; env: NodeJS.ProcessEnv; inDocker: boolean };
 
 /** MCP handshake and tool discovery against the registered URL. */
 export async function discoverTools(url: string): Promise<string[]> {
@@ -27,7 +28,7 @@ export async function discoverTools(url: string): Promise<string[]> {
   return ((await call(2, 'tools/list', {})).tools || []).map((tool: any) => String(tool.name));
 }
 
-const defaultDeps = (): ToolDeps => ({ execute: command, discover: discoverTools, env: process.env });
+const defaultDeps = (): ToolDeps => ({ execute: command, discover: discoverTools, env: process.env, inDocker: existsSync('/.dockerenv') });
 
 type Registration =
   | { kind: 'absent' }
@@ -61,13 +62,21 @@ async function registration(deps: ToolDeps, provider: McpProvider, tool: Tool): 
   return { kind: 'present', url: field('URL'), enabled: true, connected: /\bconnected\b/i.test(status) && !/fail|not /i.test(status), detail: status };
 }
 
-/** A registration is DarkFab's own when it points at a local /mcp endpoint; anything else was set up by someone else. */
-const managed = (url: string) => /^http:\/\/(127\.0\.0\.1|localhost):\d+\/mcp$/.test(url);
+/**
+ * Ownership of the registration with the tool's server name: DarkFab recorded writing exactly this URL, or it is exactly
+ * this app's own endpoint (as written by releases without that record). Other local URLs belong to someone else.
+ */
+const managed = (deps: ToolDeps, tool: Tool, provider: McpProvider, url: string) =>
+  url === mcpUrl(deps.env) || url === ownedUrl(tool.id, provider);
 const foreign = (tool: Tool, url: string) => `A "${tool.server}" registration that DarkFab does not manage (${redact(url) || 'no URL'}) was left unchanged.`;
 
 /** Read-only check of one link. "configured" requires both the registration and a successful tool discovery. */
 async function inspect(deps: ToolDeps, tool: Tool, provider: McpProvider): Promise<Status> {
   const active = toolActive(tool.id, provider);
+  if (!deps.inDocker) {
+    return active ? { state: 'unverified', message: 'DarkFab is not running in Docker, so it does not read or change provider configurations.' }
+      : { state: 'disabled', message: 'Agents do not use this tool.' };
+  }
   try {
     if (!await installed(deps, provider)) {
       return active ? { state: 'unverified', message: `The ${provider} CLI is not available, so the registration cannot be checked.` }
@@ -78,11 +87,11 @@ async function inspect(deps: ToolDeps, tool: Tool, provider: McpProvider): Promi
     const url = mcpUrl(deps.env);
     if (!active) {
       if (found.kind === 'absent') return { state: 'disabled', message: 'Not registered. Agents do not use this tool.' };
-      if (!managed(found.url)) return { state: 'disabled', message: foreign(tool, found.url) };
+      if (!managed(deps, tool, provider, found.url)) return { state: 'disabled', message: foreign(tool, found.url) };
       return { state: 'failed', message: 'Disabled, but the registration could not be removed. Use "Apply again".' };
     }
     if (found.kind === 'absent') return { state: 'failed', message: 'Not registered. Use "Apply again".' };
-    if (found.url !== url) return { state: 'failed', message: managed(found.url) ? `Registered with an outdated address (${found.url}). Use "Apply again".` : foreign(tool, found.url) };
+    if (found.url !== url) return { state: 'failed', message: managed(deps, tool, provider, found.url) ? `Registered with an outdated address (${found.url}). Use "Apply again".` : foreign(tool, found.url) };
     if (!found.enabled) return { state: 'failed', message: 'The registration is disabled in the provider configuration.' };
     if (!found.connected) return { state: 'failed', message: `${provider} cannot connect to the tool: ${redact(found.detail) || 'unknown status'}` };
     const tools = await deps.discover(url);
@@ -95,23 +104,31 @@ async function inspect(deps: ToolDeps, tool: Tool, provider: McpProvider): Promi
 
 /** Makes the provider configuration match the persisted link. Unmanaged registrations are never touched. */
 async function reconcile(deps: ToolDeps, tool: Tool, provider: McpProvider) {
-  if (!await installed(deps, provider)) return;
+  if (!deps.inDocker || !await installed(deps, provider)) return;
   const found = await registration(deps, provider, tool);
   // An opt-out made in the provider configuration before DarkFab stored link settings is kept.
   if (savedSwitch(tool.id, provider) === undefined) seedSwitch(tool.id, provider, !(found.kind === 'present' && !found.enabled));
   if (found.kind === 'unreadable') return;
-  if (found.kind === 'present' && !managed(found.url)) return;
+  if (found.kind === 'present' && !managed(deps, tool, provider, found.url)) {
+    forgetOwnedUrl(tool.id, provider);
+    return;
+  }
   const active = toolActive(tool.id, provider), url = mcpUrl(deps.env);
-  if (active && found.kind === 'present' && found.url === url && found.enabled) return;
+  if (active && found.kind === 'present' && found.url === url && found.enabled) {
+    saveOwnedUrl(tool.id, provider, url);
+    return;
+  }
   if (found.kind === 'present') {
     const removed = await cli(deps, provider, ['mcp', 'remove', ...scope(provider), tool.server]);
     if (removed.code !== 0) throw Error(output(removed) || 'Could not remove the MCP registration');
   }
+  forgetOwnedUrl(tool.id, provider);
   if (!active) return;
   const added = await cli(deps, provider, provider === 'claude'
     ? ['mcp', 'add', ...scope(provider), '--transport', 'http', tool.server, url]
     : ['mcp', 'add', tool.server, '--url', url]);
   if (added.code !== 0) throw Error(output(added) || 'MCP registration failed');
+  saveOwnedUrl(tool.id, provider, url);
 }
 
 // CLI configuration files are rewritten as a whole, so changes and checks run one after another.
@@ -169,7 +186,7 @@ export async function applyAllTools(deps = defaultDeps()) {
   for (const tool of TOOL_CATALOG) {
     seedSwitch(tool.id, '');
     await applyTool(tool, deps);
-    // Providers without an installed CLI get the default too.
-    for (const provider of MCP_PROVIDERS) seedSwitch(tool.id, provider);
+    // Providers without an installed CLI get the default too. Outside Docker an opt-out cannot be read yet.
+    if (deps.inDocker) for (const provider of MCP_PROVIDERS) seedSwitch(tool.id, provider);
   }
 }

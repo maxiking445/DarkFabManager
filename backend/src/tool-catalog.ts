@@ -23,6 +23,20 @@ db.exec(`CREATE TABLE IF NOT EXISTS tool_links (
   PRIMARY KEY(tool, provider)
 )`);
 
+// The URL DarkFab itself last wrote into a provider configuration. It is the proof of ownership of a registration.
+db.exec(`CREATE TABLE IF NOT EXISTS tool_registrations (
+  tool TEXT NOT NULL, provider TEXT NOT NULL, url TEXT NOT NULL,
+  PRIMARY KEY(tool, provider)
+)`);
+export const ownedUrl = (tool: string, provider: string) =>
+  row('SELECT url FROM tool_registrations WHERE tool=? AND provider=?', tool, provider)?.url as string | undefined;
+export function saveOwnedUrl(tool: string, provider: string, url: string) {
+  db.prepare('INSERT INTO tool_registrations(tool,provider,url) VALUES (?,?,?) ON CONFLICT(tool,provider) DO UPDATE SET url=excluded.url')
+    .run(tool, provider, url);
+}
+export const forgetOwnedUrl = (tool: string, provider: string) =>
+  void db.prepare('DELETE FROM tool_registrations WHERE tool=? AND provider=?').run(tool, provider);
+
 export function savedSwitch(tool: string, provider = '') {
   const saved = row('SELECT enabled FROM tool_links WHERE tool=? AND provider=?', tool, provider);
   return saved ? Boolean(saved.enabled) : undefined;
