@@ -3130,6 +3130,13 @@ export interface operations {
                     };
                 };
             };
+            /** @description Missing or unknown bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     callMcp: {
@@ -3160,6 +3167,13 @@ export interface operations {
             };
             /** @description Notification accepted */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or unknown bearer token */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

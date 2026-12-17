@@ -63,10 +63,22 @@ export const jobSchema = z.object({
 /** Error text for a rejected schedule: cron problems are explained, the rest stays generic. */
 export const jobError = (error: z.ZodError) => error.issues.find(issue => issue.path[0] === 'cron')?.message ?? 'Invalid schedule';
 
-export const settingKeys = [
-  'paused', 'limits', 'providerLimits', 'autoRetryQuota', 'retryMinutes', 'agentPermissions',
-  'role:clarify', 'role:implement', 'role:test', 'role:review', 'role:ux'
-];
+const modelChoice = z.looseObject({ provider: z.string().optional(), model: z.string().optional() });
+const concurrency = z.record(z.string(), z.number().int().nonnegative());
+
+/** Any subset of the manager settings (SettingsPatch in the contract). Unknown keys are rejected. */
+export const settingsSchema = z.strictObject({
+  paused: z.boolean(),
+  limits: concurrency,
+  providerLimits: concurrency,
+  autoRetryQuota: z.boolean(),
+  retryMinutes: z.number().nonnegative(),
+  agentPermissions: z.looseObject({
+    codexApproval: z.string().optional(), claudeMode: z.string().optional(), claudeAllowedTools: z.string().optional()
+  }),
+  'role:clarify': modelChoice, 'role:implement': modelChoice, 'role:test': modelChoice,
+  'role:review': modelChoice, 'role:ux': modelChoice
+}).partial();
 
 export const resumableFlags = [
   'interrupted', 'cancelled', 'blocked', 'auth', 'quota', 'environment', 'model',

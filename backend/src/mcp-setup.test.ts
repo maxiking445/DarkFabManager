@@ -7,7 +7,7 @@ test('Codex setup writes and verifies the host configuration with an isolated en
   const env={HOME:'/data/home',MCP_CODEX_HOME:'/host-codex'};
   const result=await setupMcp('codex',async(...args)=>{
     calls.push(args);
-    return {code:0,stderr:'',stdout:args[1].includes('get')?JSON.stringify({enabled:true,transport:{url:'http://127.0.0.1:3000/mcp'}}):'Added'};
+    return {code:0,stderr:'',stdout:args[1].includes('get')?JSON.stringify({enabled:true,transport:{url:'http://127.0.0.1:3000/mcp',bearer_token_env_var:'DARKFAB_MCP_TOKEN'}}):'Added'};
   },env);
   assert.equal(result.configured,true);
   assert.equal(calls.length,2);

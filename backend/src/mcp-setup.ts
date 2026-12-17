@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { command } from './process.ts';
+import { CLIENT_TOKEN_VARIABLE } from './services/mcp-auth.ts';
 
 export type McpTarget='internal'|'host';
 export const inDocker=()=>existsSync('/.dockerenv');
@@ -11,10 +12,12 @@ export const inDocker=()=>existsSync('/.dockerenv');
  */
 export async function setupMcp(provider: 'codex'|'claude', execute = command, env = process.env, target: McpTarget = 'host') {
   const url=`http://127.0.0.1:${env.PORT||3000}/mcp`;
+  // Only a reference to the variable is stored: both CLIs read the token from their environment.
+  const header=`Authorization: Bearer \${${CLIENT_TOKEN_VARIABLE}}`;
   const args=provider==='claude'
-    ? ['mcp','add','--scope','user','--transport','http','darkfab-manager',url]
-    : ['mcp','add','darkfab-manager','--url',url];
-  const base={provider,url,command:`${provider} ${args.join(' ')}`};
+    ? ['mcp','add','--scope','user','--transport','http','darkfab-manager',url,'--header',header]
+    : ['mcp','add','darkfab-manager','--url',url,'--bearer-token-env-var',CLIENT_TOKEN_VARIABLE];
+  const base={provider,url,command:`${provider} ${args.map(arg=>arg===header?`'${header}'`:arg).join(' ')}`};
   const targetEnv=target==='host'&&provider==='codex'&&env.MCP_CODEX_HOME?{...env,CODEX_HOME:env.MCP_CODEX_HOME}:env;
   if(target==='host'&&provider==='claude'&&inDocker())
     return {...base,target,configured:false,output:'',message:'The app runs in a container and cannot change your computer. Run the command below in your own terminal.'};
@@ -34,11 +37,11 @@ export async function setupMcp(provider: 'codex'|'claude', execute = command, en
     if(checked.code!==0)throw Error(checked.stderr||checked.stdout||'Could not verify MCP registration');
     if(provider==='codex') {
       const saved=JSON.parse(checked.stdout);
-      if(saved.enabled===false||saved.transport?.url!==url)throw Error('Saved MCP configuration does not match the application URL.');
+      if(saved.enabled===false||saved.transport?.url!==url||saved.transport?.bearer_token_env_var!==CLIENT_TOKEN_VARIABLE)throw Error('Saved MCP configuration does not match the application URL.');
     }
     return {...base,target,configured:true,output:checked.stdout.trim(),message:target==='internal'
       ? 'Registered for the agents DarkFab starts.'
-      : 'MCP registration verified. Restart Codex or Claude to load the server and its tools in existing sessions.'};
+      : `MCP registration verified. Set ${CLIENT_TOKEN_VARIABLE} to the manager's value in the environment of Codex or Claude, then restart it.`};
   } catch(error) {
     return {...base,target,configured:false,output:String(error),message:`MCP setup failed: ${String(error)}. Run the command below on your computer if needed.`};
   }

@@ -1,16 +1,21 @@
-// MCP tools for the management operations of the app. Every tool goes through the HTTP route (or profile
-// service) the UI uses, so validation and workflow guards exist in one place only. See docs/mcp.md.
+// MCP tools for the management operations of the app. Every tool calls the service the HTTP route calls,
+// so validation and workflow guards exist in one place only. See docs/mcp.md.
 import { z } from 'zod';
 import { profileTools } from '../profile-tools.ts';
-import { profileId, roleKey } from '../profiles.ts';
-import { isResumable, settingKeys } from '../schemas.ts';
+import { ProfileError, profileId, resetRoleInstructions, roleKey } from '../profiles.ts';
+import { settingsSchema } from '../schemas.ts';
+import * as integrations from './integrations.ts';
+import * as jobs from './jobs.ts';
+import * as projects from './projects.ts';
+import * as runs from './runs.ts';
+import * as system from './system.ts';
+import * as tickets from './tickets.ts';
+import type { Caller } from './mcp-server.ts';
 
-/** A rejected operation: reported to the client as a tool result with `isError`. */
-export class WorkflowError extends Error {
-  constructor(message: string, readonly details?: unknown) { super(message); }
+/** Some items of a batch failed: reported with `isError` and the whole per-item report. */
+export class PartialFailure extends Error {
+  constructor(message: string, readonly report: object) { super(message); }
 }
-
-export type Api = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: unknown) => Promise<any>;
 
 export type McpTool = {
   description: string;
@@ -19,7 +24,7 @@ export type McpTool = {
   admin: boolean;
   /** HTTP operations (contract notation) this tool stands for. */
   routes: string[];
-  call: (input: unknown, api: Api) => unknown;
+  call: (input: unknown, caller: Caller) => unknown;
 };
 
 export class InvalidArguments extends Error {}
@@ -27,19 +32,19 @@ export class InvalidArguments extends Error {}
 type Options = { admin?: boolean; routes: string[] };
 
 function tool<S extends z.ZodRawShape>(description: string, shape: S, options: Options,
-  execute: (input: z.output<z.ZodObject<S>>, api: Api) => unknown): McpTool {
+  execute: (input: z.output<z.ZodObject<S>>, caller: Caller) => unknown): McpTool {
   const schema = z.strictObject(shape);
   return {
     description,
     inputSchema: z.toJSONSchema(schema, { io: 'input' }),
     admin: !!options.admin,
     routes: options.routes,
-    call(input, api) {
+    call(input, caller) {
       const parsed = schema.safeParse(input);
       if (!parsed.success) {
         throw new InvalidArguments(parsed.error.issues.map(i => [i.path.join('.'), i.message].filter(Boolean).join(': ')).join('; '));
       }
-      return execute(parsed.data as z.output<z.ZodObject<S>>, api);
+      return execute(parsed.data as z.output<z.ZodObject<S>>, caller);
     },
   };
 }
@@ -49,7 +54,7 @@ const text = z.string();
 const record = z.record(z.string(), z.unknown());
 const confirm = z.literal(true).describe('Must be true: confirms an operation that cannot be undone.');
 
-// Field types only. Required fields and value rules are enforced by the HTTP route.
+// Field types only. Required fields and value rules are enforced by the services.
 const ticketFields = {
   title: text, description: text, acceptance: text, instructions: text, test_instructions: text,
   ticket_type: z.enum(['story', 'bugfix', 'feature']),
@@ -74,159 +79,158 @@ function optional<S extends z.ZodRawShape>(shape: S) {
 }
 
 const pick = (source: Record<string, any>, keys: string[]) => Object.fromEntries(keys.filter(key => key in source).map(key => [key, source[key]]));
-const state = (api: Api) => api('GET', '/api/state');
-const find = (list: any[], wanted: number, name: string) => {
-  const found = list.find(entry => entry.id === wanted);
-  if (!found) throw new WorkflowError(`${name} not found`);
-  return found;
-};
+
+// Responses carry only these fields. Snapshots, results, check evidence and log text are raw CLI output or
+// configuration that may hold credentials no filter can recognise.
+const safeRun = (run: Record<string, any>) => ({
+  ...pick(run, ['id', 'ticket_id', 'job_id', 'role', 'provider', 'model', 'status', 'started_at', 'ended_at']),
+  ...(run.result?.outcome ? { outcome: run.result.outcome } : {}),
+});
+const safeCheck = (check: Record<string, any>) => pick(check, ['id', 'run_id', 'kind', 'status', 'created_at']);
+// For these flags the waiting reason quotes the failed command.
+const technicalFlags = ['auth', 'quota', 'environment', 'model', 'approval_needed', 'prerequisite', 'failure'];
+const safeTicket = (ticket: Record<string, any>) => ({
+  ...ticket, runs: ticket.runs.map(safeRun), checks: ticket.checks.map(safeCheck),
+  ...(technicalFlags.includes(ticket.flag) && ticket.wait_reason ? { wait_reason: 'Technical failure; see the manager UI' } : {}),
+});
+
+function safeSettings() {
+  const shown: Record<string, any> = pick(system.getSettings(), Object.keys(settingsSchema.shape));
+  if (shown.agentPermissions) shown.agentPermissions = pick(shown.agentPermissions, ['codexApproval', 'claudeMode', 'claudeAllowedTools']);
+  for (const key of Object.keys(shown).filter(key => key.startsWith('role:'))) shown[key] = pick(Object(shown[key]), ['provider', 'model']);
+  return shown;
+}
 
 /** Health without CLI output or error text, which may quote account details. */
-async function providerHealth(api: Api) {
-  const providers = await api('GET', '/api/providers');
-  return Object.entries<any>(providers).map(([provider, status]) => ({
+async function providerHealth() {
+  return Object.entries<any>(await system.providers()).map(([provider, status]) => ({
     provider, available: status.available, authenticated: status.authenticated, models: status.models,
     paused: (status.paused || []).map(({ model, until, attempts }: any) => ({ model, until, attempts })),
   }));
 }
 
-const ticketAction = (description: string, action: string, admin: boolean) =>
-  tool(description, { id }, { admin, routes: [`post /api/tickets/{id}/${action}`] },
-    ({ id }, api) => api('POST', `/api/tickets/${id}/${action}`));
+const ticketAction = (description: string, action: string, admin: boolean, execute: (id: number) => unknown) =>
+  tool(description, { id }, { admin, routes: [`post /api/tickets/{id}/${action}`] }, ({ id }) => execute(id));
 
 const managementTools: Record<string, McpTool> = {
-  get_health: tool('Check that the manager answers', {}, { routes: ['get /api/health'] }, (_, api) => api('GET', '/api/health')),
+  get_health: tool('Check that the manager answers', {}, { routes: ['get /api/health'] }, () => system.health()),
 
   // Projects and repositories
-  list_projects: tool('List DarkFab projects', {}, { routes: ['get /api/state'] }, async (_, api) =>
-    (await state(api)).projects.map((p: any) => pick(p, ['id', 'name', 'repo_path', 'github_repo', 'target_branch']))),
-  get_project: tool('Read one project including its definition', { id }, { routes: ['get /api/state'] }, async ({ id }, api) =>
-    find((await state(api)).projects, id, 'Project')),
+  list_projects: tool('List DarkFab projects', {}, { routes: ['get /api/state'] }, () =>
+    system.state().projects.map(p => pick(p, ['id', 'name', 'repo_path', 'github_repo', 'target_branch']))),
+  get_project: tool('Read one project including its definition', { id }, { routes: ['get /api/state'] }, ({ id }) => projects.getProject(id)),
   create_project: tool('Register a project from a local repository path or a GitHub repository', { ...optional(projectFields), name: text }, { admin: true, routes: ['post /api/projects'] },
-    (input, api) => api('POST', '/api/projects', input)),
+    input => projects.createProject(input)),
   update_project: tool('Update the supplied project fields. A supplied definition replaces the whole definition.', { id, ...optional(projectFields) }, { admin: true, routes: ['put /api/projects/{id}'] },
-    async ({ id, ...fields }, api) => {
-      const current = find((await state(api)).projects, id, 'Project');
-      return api('PUT', `/api/projects/${id}`, { ...pick(current, Object.keys(projectFields)), ...fields });
-    }),
+    ({ id, ...fields }) => projects.patchProject(id, fields)),
   inspect_repository: tool('Detect the toolchain of a local repository path', { path: text }, { admin: true, routes: ['get /api/inspect'] },
-    ({ path }, api) => api('GET', `/api/inspect?path=${encodeURIComponent(path)}`)),
+    ({ path }) => projects.inspectPath(path)),
   list_project_build_files: tool('Names of the build files found in a project repository (contents are not returned)', { id }, { routes: ['get /api/projects/{id}/inspect'] },
-    async ({ id }, api) => ({ files: Object.keys(await api('GET', `/api/projects/${id}/inspect`)) })),
+    ({ id }) => ({ files: Object.keys(projects.buildFiles(id)) })),
   initialize_project: tool('Create the .darkfab folder and import its tickets', { id }, { admin: true, routes: ['post /api/projects/{id}/initialize'] },
-    ({ id }, api) => api('POST', `/api/projects/${id}/initialize`)),
+    ({ id }) => projects.initializeProject(id)),
   analyze_project: tool('Analyze the repository and create provisional draft tickets', { id }, { admin: true, routes: ['post /api/projects/{id}/analyze'] },
-    ({ id }, api) => api('POST', `/api/projects/${id}/analyze`)),
+    ({ id }) => projects.analyzeProject(id)),
   list_project_issues: tool('List open GitHub issues of a project', { id }, { routes: ['get /api/projects/{id}/issues'] },
-    ({ id }, api) => api('GET', `/api/projects/${id}/issues`)),
+    ({ id }) => projects.listIssues(id)),
   import_project_issues: tool('Import open GitHub issues as draft tickets', { id }, { admin: true, routes: ['post /api/projects/{id}/import-issues'] },
-    ({ id }, api) => api('POST', `/api/projects/${id}/import-issues`)),
+    ({ id }) => projects.importIssues(id)),
   list_github_repositories: tool('List GitHub repositories visible to the manager', {}, { admin: true, routes: ['get /api/github/repos'] },
-    (_, api) => api('GET', '/api/github/repos')),
+    () => integrations.githubRepositories()),
   clone_github_repository: tool('Clone a GitHub repository (owner/name) into the managed folder', { repo: text }, { admin: true, routes: ['post /api/github/clone'] },
-    (input, api) => api('POST', '/api/github/clone', input)),
+    ({ repo }) => integrations.cloneRepository(repo)),
 
   // Tickets
-  list_tickets: tool('List tickets, optionally by project', { project_id: id.optional() }, { routes: ['get /api/state'] }, async ({ project_id }, api) =>
-    (await state(api)).tickets.filter((t: any) => !project_id || t.project_id === project_id)
-      .map((t: any) => pick(t, ['id', 'project_id', 'title', 'status', 'flag']))),
+  list_tickets: tool('List tickets, optionally by project', { project_id: id.optional() }, { routes: ['get /api/state'] }, ({ project_id }) =>
+    system.state().tickets.filter(t => !project_id || t.project_id === project_id)
+      .map(t => pick(t, ['id', 'project_id', 'title', 'status', 'flag']))),
   search_tickets: tool('Search tickets across projects by ID, title or project name', { query: text, project_id: id.optional(), current_project_id: id.optional() }, { routes: ['get /api/tickets/search'] },
-    ({ query, project_id, current_project_id }, api) => api('GET', `/api/tickets/search?${new URLSearchParams({ q: query, project_id: String(project_id ?? 0), current_project_id: String(current_project_id ?? 0) })}`)),
+    ({ query, project_id, current_project_id }) => tickets.searchTickets(query, project_id ?? 0, current_project_id ?? 0)),
   get_ticket: tool('Read a ticket with comments, dependencies, links, runs and checks', { id }, { routes: ['get /api/tickets/{id}'] },
-    ({ id }, api) => api('GET', `/api/tickets/${id}`)),
+    ({ id }) => safeTicket(tickets.getTicket(id))),
   get_ticket_instructions: tool('Preview the instructions an agent role would receive for a ticket', { id, role: z.enum(['clarify', 'implement', 'test', 'review']) }, { routes: ['get /api/tickets/{id}/instructions/{role}'] },
-    ({ id, role }, api) => api('GET', `/api/tickets/${id}/instructions/${role}`)),
+    ({ id, role }) => tickets.ticketInstructions(id, role)),
   create_ticket: tool('Create a draft ticket for an existing project', {
     ...optional(ticketFields), project_id: id, title: text, desired_behavior: text, unacceptable_behavior: text,
-  }, { routes: ['post /api/tickets'] }, async (input, api) => ({ ...await api('POST', '/api/tickets', input), status: 'draft' })),
+  }, { routes: ['post /api/tickets'] }, input => ({ ...tickets.createTicket(input), status: 'draft' })),
   update_ticket: tool('Update the supplied ticket fields. Raises the revision; a ticket past Draft becomes stale until it is resumed.', { id, ...optional(ticketFields) }, { routes: ['put /api/tickets/{id}'] },
-    async ({ id, ...fields }, api) => {
-      const current = await api('GET', `/api/tickets/${id}`);
-      return api('PUT', `/api/tickets/${id}`, { ...pick(current, Object.keys(ticketFields)), ...fields });
-    }),
+    ({ id, ...fields }) => tickets.patchTicket(id, fields)),
   delete_ticket: tool('Delete a ticket with its comments and history. Running tickets cannot be deleted.', { id, confirm }, { admin: true, routes: ['delete /api/tickets/{id}'] },
-    ({ id }, api) => api('DELETE', `/api/tickets/${id}`)),
-  add_comment: tool('Add a comment to a ticket', { id, body: text }, { routes: ['post /api/tickets/{id}/comments'] },
-    ({ id, body }, api) => api('POST', `/api/tickets/${id}/comments`, { body })),
+    ({ id }, { log }) => tickets.deleteTicket(id, log)),
+  add_comment: tool('Add a comment to a ticket. With admin scope it counts as a human comment, otherwise it is labelled "MCP client".', { id, body: text }, { routes: ['post /api/tickets/{id}/comments'] },
+    ({ id, body }, { scope }) => tickets.addComment(id, body, scope === 'admin' ? 'User' : 'MCP client')),
   answer_ticket: tool('Answer an open question: add the answer as a comment and resume the ticket', { id, body: text }, { admin: true, routes: ['post /api/tickets/{id}/comments', 'post /api/tickets/{id}/resume'] },
-    async ({ id, body }, api) => {
-      const ticket = await api('GET', `/api/tickets/${id}`);
-      // Checked first so that a ticket which cannot resume does not keep a half-applied answer.
-      if (!isResumable(ticket)) throw new WorkflowError('Ticket is not resumable');
-      await api('POST', `/api/tickets/${id}/comments`, { body });
-      return api('POST', `/api/tickets/${id}/resume`);
-    }),
+    ({ id, body }) => tickets.answerTicket(id, body)),
   set_ticket_assignee: tool('Assign a ticket to nobody, a human or an agent', {
     id, kind: z.enum(['unassigned', 'human', 'agent']), agent_id: id.optional(), role: text.optional(),
-  }, { routes: ['put /api/tickets/{id}/assignee'] }, ({ id, ...assignee }, api) => api('PUT', `/api/tickets/${id}/assignee`, assignee)),
+  }, { routes: ['put /api/tickets/{id}/assignee'] }, ({ id, ...assignee }) => tickets.setAssignee(id, assignee)),
   link_tickets: tool('Add an informational link between two tickets', { id, ticket_id: id }, { routes: ['post /api/tickets/{id}/links'] },
-    ({ id, ticket_id }, api) => api('POST', `/api/tickets/${id}/links`, { ticket_id })),
+    ({ id, ticket_id }) => tickets.addLink(id, ticket_id)),
   unlink_tickets: tool('Remove the link between two tickets', { id, ticket_id: id }, { routes: ['delete /api/tickets/{id}/links/{otherId}'] },
-    ({ id, ticket_id }, api) => api('DELETE', `/api/tickets/${id}/links/${ticket_id}`)),
+    ({ id, ticket_id }) => tickets.removeLink(id, ticket_id)),
   set_ticket_dependencies: tool('Replace the dependencies of a ticket. Removing one can release waiting work.', { id, ids: z.array(id) }, { admin: true, routes: ['put /api/tickets/{id}/dependencies'] },
-    ({ id, ids }, api) => api('PUT', `/api/tickets/${id}/dependencies`, { ids })),
+    ({ id, ids }) => tickets.setDependencies(id, ids)),
   move_ticket: tool('Move a ticket to another column under the manual move rules', { id, status: text, comment: text.optional() }, { admin: true, routes: ['post /api/tickets/{id}/move'] },
-    ({ id, ...move }, api) => api('POST', `/api/tickets/${id}/move`, move)),
+    ({ id, ...move }) => tickets.manualMove(id, move)),
   bulk_move_tickets: tool('Move several tickets of one project. Reports each ticket; any failure marks the result as an error.', {
     project_id: id, ids: z.array(id).nonempty(), status: text, comment: text.optional(),
-  }, { admin: true, routes: ['post /api/projects/{id}/tickets/move'] }, async ({ project_id, ...move }, api) => {
-    const result = await api('POST', `/api/projects/${project_id}/tickets/move`, move);
+  }, { admin: true, routes: ['post /api/projects/{id}/tickets/move'] }, ({ project_id, ...move }, { log }) => {
+    const result = tickets.bulkMove(project_id, move, log);
     const report = { ...result, counts: { moved: result.moved.length, unchanged: result.unchanged.length, failed: result.failed.length } };
-    if (result.failed.length) throw new WorkflowError('Some tickets could not be moved', report);
+    if (result.failed.length) throw new PartialFailure('Some tickets could not be moved', report);
     return report;
   }),
-  approve_ticket: ticketAction('Approve a draft ticket so it enters Ready Check', 'approve', true),
-  move_ticket_to_top: ticketAction('Give a waiting ticket the highest priority in its queue', 'move-to-top', false),
-  resume_ticket: ticketAction('Resume a blocked or paused ticket', 'resume', true),
-  pause_ticket: ticketAction('Pause a ticket', 'pause', false),
+  approve_ticket: ticketAction('Approve a draft ticket so it enters Ready Check', 'approve', true, tickets.approveTicket),
+  move_ticket_to_top: ticketAction('Give a waiting ticket the highest priority in its queue', 'move-to-top', false, tickets.moveTicketToTop),
+  resume_ticket: ticketAction('Resume a blocked or paused ticket', 'resume', true, tickets.resumeTicket),
+  pause_ticket: ticketAction('Pause a ticket', 'pause', false, tickets.pauseTicket),
 
   // Queue and runs
-  get_queue: tool('Read the waiting queues and their versions', {}, { routes: ['get /api/queue'] }, (_, api) => api('GET', '/api/queue')),
+  get_queue: tool('Read the waiting queues and their versions', {}, { routes: ['get /api/queue'] }, () => runs.getQueue()),
   reorder_queue: tool('Reorder one queue; version must match the queue that was read', { status: text, ids: z.array(id), version: text }, { routes: ['put /api/queue/{status}'] },
-    ({ status, ...order }, api) => api('PUT', `/api/queue/${encodeURIComponent(status)}`, order)),
-  list_runs: tool('List the latest 100 runs, optionally for one ticket', { ticket_id: id.optional() }, { routes: ['get /api/state'] }, async ({ ticket_id }, api) =>
-    (await state(api)).runs.filter((r: any) => !ticket_id || r.ticket_id === ticket_id)
-      .map((r: any) => pick(r, ['id', 'ticket_id', 'job_id', 'role', 'provider', 'model', 'status', 'started_at', 'ended_at']))),
-  get_run: tool('Read the state of one run', { id }, { routes: ['get /api/runs/{id}'] }, ({ id }, api) => api('GET', `/api/runs/${id}`)),
-  get_run_events: tool('Read the log events of a run (credentials are redacted)', { id }, { admin: true, routes: ['get /api/runs/{id}/events'] },
-    ({ id }, api) => api('GET', `/api/runs/${id}/events`)),
+    ({ status, ...order }) => runs.reorder(status, order)),
+  list_runs: tool('List the latest 100 runs, optionally for one ticket', { ticket_id: id.optional() }, { routes: ['get /api/state'] }, ({ ticket_id }) =>
+    system.state().runs.filter((r: any) => !ticket_id || r.ticket_id === ticket_id).map(safeRun)),
+  get_run: tool('Read the state of one run', { id }, { routes: ['get /api/runs/{id}'] }, ({ id }) => runs.getRun(id)),
+  get_run_events: tool('Read the event timeline of a run (kind and time; log text is not returned)', { id }, { admin: true, routes: ['get /api/runs/{id}/events'] },
+    ({ id }) => runs.getRunEvents(id).map(event => pick(event, ['id', 'run_id', 'kind', 'created_at']))),
   cancel_run: tool('Cancel an active run', { id, confirm }, { admin: true, routes: ['post /api/runs/{id}/cancel'] },
-    ({ id }, api) => api('POST', `/api/runs/${id}/cancel`)),
+    ({ id }) => runs.cancelRun(id)),
 
   // Scheduled jobs
-  list_schedules: tool('List scheduled jobs with their last run', {}, { routes: ['get /api/state'] }, async (_, api) => (await state(api)).jobs),
+  list_schedules: tool('List scheduled jobs with their last run', {}, { routes: ['get /api/state'] }, () => jobs.listJobs()),
   create_schedule: tool('Create a project or global scheduled runner job (scope defaults to global)', {
     ...optional(jobFields), title: text, instructions: text,
-  }, { admin: true, routes: ['post /api/jobs'] }, (input, api) =>
-    api('POST', '/api/jobs', { ...input, scope: input.scope ?? 'global', project_id: input.project_id ?? null })),
+  }, { admin: true, routes: ['post /api/jobs'] }, input =>
+    jobs.createJob({ ...input, scope: input.scope ?? 'global', project_id: input.project_id ?? null })),
   update_schedule: tool('Update the supplied fields of a scheduled job', { id, ...optional(jobFields) }, { admin: true, routes: ['put /api/jobs/{id}'] },
-    async ({ id, ...fields }, api) => {
-      const current = find((await state(api)).jobs, id, 'Schedule');
-      return api('PUT', `/api/jobs/${id}`, { ...pick(current, Object.keys(jobFields)), ...fields });
-    }),
+    ({ id, ...fields }) => jobs.patchJob(id, fields)),
   set_schedule_enabled: tool('Enable or disable a scheduled job', { id, enabled: z.boolean() }, { admin: true, routes: ['patch /api/jobs/{id}/enabled'] },
-    ({ id, enabled }, api) => api('PATCH', `/api/jobs/${id}/enabled`, { enabled })),
+    ({ id, enabled }) => jobs.setJobEnabled(id, { enabled })),
   run_schedule: tool('Start a scheduled job now', { id }, { admin: true, routes: ['post /api/jobs/{id}/run'] },
-    ({ id }, api) => api('POST', `/api/jobs/${id}/run`)),
+    ({ id }) => jobs.runJob(id)),
 
   // Profile, settings, providers and tool registration
-  get_profile: tool('Read the user profile', {}, { routes: ['get /api/state'] }, async (_, api) => (await state(api)).profile),
+  get_profile: tool('Read the user profile', {}, { routes: ['get /api/state'] }, () => system.getProfile()),
   update_profile: tool('Update the user name and picture', { name: text, avatar: text.optional() }, { routes: ['put /api/profile'] },
-    (input, api) => api('PUT', '/api/profile', input)),
-  get_settings: tool('Read the manager settings', {}, { routes: ['get /api/state'] }, async (_, api) => pick((await state(api)).settings, settingKeys)),
-  update_settings: tool('Update the supplied manager settings', optional(Object.fromEntries(settingKeys.map(key => [key, z.unknown()]))), { admin: true, routes: ['put /api/settings'] },
-    (input, api) => api('PUT', '/api/settings', input)),
-  reset_role_instructions: tool('Reset global role instructions, or remove a project override', { key: roleKey, project_id: z.int().nonnegative().optional() }, { admin: true, routes: ['post /api/roles/{role}/{project}/reset'] },
-    ({ key, project_id }, api) => api('POST', `/api/roles/${key}/${project_id ?? 0}/reset`)),
-  get_provider_health: tool('Availability, sign-in state, models and pauses of the providers', {}, { routes: ['get /api/providers'] }, (_, api) => providerHealth(api)),
+    input => system.updateProfile(input)),
+  update_onboarding: tool('Update the progress of the first-launch setup guide', {
+    status: text.optional(), step: text.optional(), skipped: z.array(text).optional(), project_id: z.int().nonnegative().optional(),
+  }, { routes: ['put /api/onboarding'] }, input => system.updateOnboarding(input)),
+  get_settings: tool('Read the manager settings', {}, { routes: ['get /api/state'] }, () => safeSettings()),
+  update_settings: tool('Update the supplied manager settings', settingsSchema.shape, { admin: true, routes: ['put /api/settings'] },
+    input => system.updateSettings(input)),
+  reset_role_instructions: tool('Reset global role instructions, or remove a project override', { key: roleKey, project_id: z.int().nonnegative().optional(), confirm }, { admin: true, routes: ['post /api/roles/{role}/{project}/reset'] },
+    ({ key, project_id }) => resetRoleInstructions(key, project_id ?? 0)),
+  get_provider_health: tool('Availability, sign-in state, models and pauses of the providers', {}, { routes: ['get /api/providers'] }, () => providerHealth()),
   resume_provider: tool('Lift the quota pause of a provider model', { provider: z.enum(['codex', 'claude', 'ollama']), model: text.optional() }, { admin: true, routes: ['post /api/providers/{provider}/resume'] },
-    ({ provider, model }, api) => api('POST', `/api/providers/${provider}/resume`, { model: model ?? '' })),
-  get_mcp_status: tool('Whether the application MCP is registered for the agents DarkFab starts', {}, { routes: ['get /api/mcp/status'] }, async (_, api) => {
-    const { docker, internal } = await api('GET', '/api/mcp/status');
-    return { docker, internal: Object.fromEntries(Object.entries<any>(internal).map(([name, s]) => [name, { configured: s.configured }])) };
+    ({ provider, model }) => system.resumeProvider(provider, model ?? '')),
+  get_mcp_status: tool('Whether the application MCP is registered for the agents DarkFab starts', {}, { routes: ['get /api/mcp/status'] }, () => {
+    const { docker, internal } = integrations.mcpStatus();
+    return { docker, internal: Object.fromEntries(Object.entries(internal).map(([name, s]) => [name, { configured: s.configured }])) };
   }),
   setup_mcp: tool('Register the application MCP with a CLI on the host', { provider: z.enum(['codex', 'claude']) }, { admin: true, routes: ['post /api/mcp/setup'] },
-    async (input, api) => pick(await api('POST', '/api/mcp/setup', input), ['provider', 'target', 'configured'])),
+    async ({ provider }) => pick(await integrations.registerMcp(provider), ['provider', 'target', 'configured'])),
 };
 
 // Agent and role tools call the profile service directly, which the REST routes use as well.
@@ -239,7 +243,15 @@ const adminProfileTools: Record<string, string[]> = {
 export const mcpTools = new Map<string, McpTool>([
   ...Object.entries(managementTools),
   ...[...profileTools].map(([name, { description, inputSchema, call }]): [string, McpTool] => [name, {
-    description, inputSchema, call,
+    description, inputSchema,
+    call(input: unknown) {
+      try {
+        return call(input);
+      } catch (error) {
+        if (error instanceof ProfileError && error.status === 400) throw new InvalidArguments(error.message);
+        throw error;
+      }
+    },
     admin: name in adminProfileTools,
     routes: adminProfileTools[name] ?? ['get /api/state'],
   }]),

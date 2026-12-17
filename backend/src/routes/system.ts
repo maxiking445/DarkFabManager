@@ -1,62 +1,15 @@
 import type { FastifyInstance } from 'fastify';
-import { rows } from '../db.ts';
-import { listAgents } from '../profiles.ts';
-import { availability } from '../agents.ts';
-import { listeners, tick } from '../engine/index.ts';
-import { clearCooldown, cooldowns } from '../engine/cooldown.ts';
-import { bad, body } from '../http.ts';
-import { jobView, projectView, runView, settings, ticketListView } from '../serializers.ts';
-import { saveUserProfile, userProfile, userProfileSchema } from '../user-profile.ts';
-import { publish } from '../engine/events.ts';
-import { onboarding, onboardingSchema, saveOnboarding } from '../onboarding.ts';
+import { listeners } from '../engine/index.ts';
+import { body, respond } from '../http.ts';
+import * as system from '../services/system.ts';
 
 export async function systemRoutes(app: FastifyInstance) {
-  app.get('/api/health', async () => ({ ok: true }));
-
-  app.get('/api/state', async (req: any) => ({
-    profile: userProfile(),
-    onboarding: onboarding(),
-    projects: rows('SELECT * FROM projects ORDER BY id DESC').map(projectView),
-    tickets: rows('SELECT * FROM tickets ORDER BY id').map(ticketListView),
-    settings: settings(),
-    roles: rows('SELECT * FROM role_profiles'),
-    roleCatalog: rows('SELECT * FROM role_catalog ORDER BY key'),
-    agents: listAgents(),
-    jobs: rows('SELECT * FROM scheduled_jobs ORDER BY id').map(jobView),
-    // The latest 100 runs, every running one (board cards show them) and the run named by ?run=, so a link to an older run can show it.
-    runs: rows("SELECT * FROM (SELECT * FROM runs ORDER BY id DESC LIMIT 100) UNION SELECT * FROM runs WHERE status='running' OR id=? ORDER BY id DESC", Number(req.query.run) || 0).map(runView)
-  }));
-
-  app.put('/api/profile', async (req, reply) => {
-    const parsed = userProfileSchema.safeParse(body(req));
-    if (!parsed.success) return bad(reply, 'Enter a name and choose a supported profile picture up to 256 KB');
-    const profile = { name: parsed.data.name, avatar: parsed.data.avatar ?? userProfile()?.avatar ?? '' };
-    saveUserProfile(profile);
-    publish('profile', {});
-    return profile;
-  });
-
-  app.put('/api/onboarding', async (req, reply) => {
-    const parsed = onboardingSchema.safeParse(body(req));
-    if (!parsed.success) return bad(reply, 'Invalid setup progress');
-    const saved = saveOnboarding(parsed.data);
-    publish('onboarding', {});
-    return saved;
-  });
-
-  app.get('/api/providers', async () => {
-    const result = await availability();
-    for (const { provider, ...pause } of cooldowns()) {
-      if (result[provider]) (result[provider].paused ??= []).push(pause);
-    }
-    return result;
-  });
-
-  app.post('/api/providers/:provider/resume', async (req: any) => {
-    clearCooldown(String(req.params.provider), String(body(req).model ?? ''));
-    void tick();
-    return { ok: true };
-  });
+  app.get('/api/health', async () => system.health());
+  app.get('/api/state', async (req: any) => system.state(Number(req.query.run) || 0));
+  app.put('/api/profile', async (req, reply) => respond(reply, () => system.updateProfile(body(req))));
+  app.put('/api/onboarding', async (req, reply) => respond(reply, () => system.updateOnboarding(body(req))));
+  app.get('/api/providers', async () => system.providers());
+  app.post('/api/providers/:provider/resume', async (req: any) => system.resumeProvider(String(req.params.provider), String(body(req).model ?? '')));
 
   // Server-sent events: live run output and "something changed" pings.
   app.get('/api/events', async (_req, reply) => {

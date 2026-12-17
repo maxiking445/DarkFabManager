@@ -8,7 +8,8 @@ import { parse } from 'yaml';
 
 const dir = mkdtempSync(join(tmpdir(), 'darkfab-mcp-'));
 const token = 'test-admin-token-0123456789';
-Object.assign(process.env, { DATA_DIR: join(dir, 'data'), PROJECT_ROOT: join(dir, 'projects'), NODE_ENV: 'test', DARKFAB_MCP_ADMIN_TOKEN: token });
+const clientToken = 'test-client-token-0123456789';
+Object.assign(process.env, { DATA_DIR: join(dir, 'data'), PROJECT_ROOT: join(dir, 'projects'), NODE_ENV: 'test', DARKFAB_MCP_ADMIN_TOKEN: token, DARKFAB_MCP_TOKEN: clientToken });
 mkdirSync(process.env.PROJECT_ROOT!, { recursive: true });
 
 test('MCP management tools', async t => {
@@ -16,6 +17,7 @@ test('MCP management tools', async t => {
   const { run } = await import('./db.ts');
   const { mcpTools } = await import('./services/mcp-tools.ts');
   const { command } = await import('./process.ts');
+  const { ensureClientToken } = await import('./services/mcp-auth.ts');
   t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
 
   const rpc = async (method: string, params?: unknown, authorization = `Bearer ${token}`) =>
@@ -41,7 +43,8 @@ test('MCP management tools', async t => {
 
   await t.test('every API operation has a tool or a documented exclusion, and docs list every tool', () => {
     const spec = parse(readFileSync(new URL('../../contract/openapi.yaml', import.meta.url), 'utf8'));
-    const excluded = /^\/api\/(login\/|events$)|^\/mcp$/;
+    // Sign-in codes, the event stream, and the image routes (capture tokens and binary files).
+    const excluded = /^\/api\/(login\/|events$|tickets\/\{id\}\/(screenshots$|attachments\/))|^\/mcp$/;
     const operations = Object.entries<any>(spec.paths).filter(([path]) => !excluded.test(path))
       .flatMap(([path, item]) => ['get', 'post', 'put', 'patch', 'delete'].filter(m => item[m]).map(m => `${m} ${path}`));
     const covered = new Set([...mcpTools.values()].flatMap(tool => tool.routes));
@@ -50,16 +53,49 @@ test('MCP management tools', async t => {
     assert.deepEqual(operations.map(shape).filter(route => !new Set([...covered].map(shape)).has(route)), []);
     const docs = readFileSync(new URL('../../docs/mcp.md', import.meta.url), 'utf8');
     for (const [name, tool] of mcpTools) {
-      assert.ok(docs.includes(`| \`${name}\` | ${tool.admin ? 'admin' : 'open'} |`), `docs/mcp.md: ${name}`);
+      assert.ok(docs.includes(`| \`${name}\` | ${tool.admin ? 'admin' : 'client'} |`), `docs/mcp.md: ${name}`);
     }
+  });
+
+  await t.test('every MCP request without verifiable authority is denied before anything happens', async () => {
+    const requests = [
+      { method: 'initialize' }, { method: 'tools/list' }, { method: 'notifications/initialized' },
+      ...[...mcpTools.keys()].map(name => ({ method: 'tools/call', params: { name, arguments: {} } })),
+    ];
+    for (const authorization of ['', 'Bearer wrong', clientToken, `Basic ${clientToken}`]) {
+      for (const request of requests) {
+        const reply = await app.inject({ method: 'POST', url: '/mcp', headers: { authorization }, payload: { jsonrpc: '2.0', id: 1, ...request } });
+        assert.equal(reply.statusCode, 401, `${authorization} ${JSON.stringify(request)}`);
+        assert.equal(reply.json().error.code, -32001);
+      }
+      assert.equal((await app.inject({ url: '/mcp', headers: { authorization } })).statusCode, 401);
+    }
+    // Without configured tokens nothing can be verified, whatever the caller sends.
+    delete process.env.DARKFAB_MCP_TOKEN;
+    delete process.env.DARKFAB_MCP_ADMIN_TOKEN;
+    for (const authorization of [`Bearer ${clientToken}`, `Bearer ${token}`, 'Bearer ']) {
+      const reply = await app.inject({ method: 'POST', url: '/mcp', headers: { authorization }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
+      assert.equal(reply.statusCode, 401);
+    }
+    Object.assign(process.env, { DARKFAB_MCP_ADMIN_TOKEN: token, DARKFAB_MCP_TOKEN: clientToken });
+  });
+
+  await t.test('agents get a client token that never equals the admin token', () => {
+    for (const env of [{}, { DARKFAB_MCP_TOKEN: 'short' }, { DARKFAB_MCP_TOKEN: token, DARKFAB_MCP_ADMIN_TOKEN: token }] as NodeJS.ProcessEnv[]) {
+      ensureClientToken(env);
+      assert.ok(env.DARKFAB_MCP_TOKEN!.length >= 32 && env.DARKFAB_MCP_TOKEN !== env.DARKFAB_MCP_ADMIN_TOKEN);
+    }
+    const env = { DARKFAB_MCP_TOKEN: clientToken };
+    ensureClientToken(env);
+    assert.equal(env.DARKFAB_MCP_TOKEN, clientToken);
   });
 
   await t.test('sensitive tools are denied without a verifiable admin token', async () => {
     for (const [name, tool] of mcpTools) {
-      if (tool.admin) await rejected(name, {}, /Admin scope required/, 'Bearer wrong');
+      if (tool.admin) await rejected(name, {}, /Admin scope required/, `Bearer ${clientToken}`);
     }
     delete process.env.DARKFAB_MCP_ADMIN_TOKEN;
-    await rejected('update_settings', { paused: false }, /Admin scope required/);
+    await rejected('update_settings', { paused: false }, /Admin scope required/, `Bearer ${clientToken}`);
     process.env.DARKFAB_MCP_ADMIN_TOKEN = token;
     assert.equal((await ok('get_settings')).paused, true);
   });
@@ -115,6 +151,73 @@ test('MCP management tools', async t => {
     await rejected('cancel_run', { id: 999, confirm: true }, /not active/);
     await ok('update_profile', { name: 'Ada' });
     assert.equal((await ok('get_profile')).name, 'Ada');
+  });
+
+  await t.test('MCP and the HTTP API run the same services and report the same refusals', async () => {
+    for (const file of ['routes/mcp.ts', 'services/mcp-tools.ts', 'services/mcp-server.ts']) {
+      const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+      assert.doesNotMatch(source, /\.inject\(|fetch\(|db\.ts/, file);
+    }
+    const id = (await ok('create_ticket', { ...required, title: 'Parity' })).id;
+    const cases: [string, object, 'GET' | 'POST' | 'PUT', string, object?][] = [
+      ['approve_ticket', { id: 999 }, 'POST', '/api/tickets/999/approve'],
+      ['resume_ticket', { id }, 'POST', `/api/tickets/${id}/resume`],
+      ['move_ticket', { id, status: 'done' }, 'POST', `/api/tickets/${id}/move`, { status: 'done' }],
+      ['move_ticket_to_top', { id }, 'POST', `/api/tickets/${id}/move-to-top`],
+      ['add_comment', { id, body: ' ' }, 'POST', `/api/tickets/${id}/comments`, { body: ' ' }],
+      ['link_tickets', { id, ticket_id: id }, 'POST', `/api/tickets/${id}/links`, { ticket_id: id }],
+      ['set_ticket_assignee', { id, kind: 'agent', agent_id: 999 }, 'PUT', `/api/tickets/${id}/assignee`, { kind: 'agent', agent_id: 999 }],
+      ['reorder_queue', { status: 'todo', ids: [], version: 'old' }, 'PUT', '/api/queue/todo', { ids: [], version: 'old' }],
+      ['initialize_project', { id: 999 }, 'POST', '/api/projects/999/initialize'],
+      ['run_schedule', { id: 999 }, 'POST', '/api/jobs/999/run'],
+    ];
+    for (const [name, args, method, url, payload] of cases) {
+      const http = await app.inject({ method, url, payload });
+      assert.ok(http.statusCode >= 400, name);
+      const reply = await call(name, args);
+      assert.equal(reply.result?.isError, true, `${name}: ${JSON.stringify(reply)}`);
+      assert.equal(reply.result.content[0].text, http.json().error, name);
+    }
+  });
+
+  await t.test('an active run guards assignments and deletion, and a non-admin comment is not a human one', async () => {
+    const id = (await ok('create_ticket', { ...required, title: 'Busy' })).id;
+    run("INSERT INTO runs(ticket_id,role,provider,model,status,snapshot) VALUES (?,'implement','codex','m','running','{}')", id);
+    await rejected('update_ticket', { id, review_agents: [1] }, /while a run is active/);
+    await rejected('set_ticket_assignee', { id, kind: 'human' }, /while a run is active/);
+    await rejected('delete_ticket', { id, confirm: true }, /running ticket/);
+    for (const name of ['delete_ticket', 'cancel_run']) assert.equal((await call(name, { id })).error.code, -32602, name);
+    for (const [name, args] of [['delete_agent', { id: 1 }], ['delete_role', { key: 'docs' }], ['reset_role_instructions', { key: 'test' }]] as const) {
+      assert.match((await call(name, args)).error.message, /confirm/, name);
+    }
+    run("UPDATE runs SET status='failed' WHERE ticket_id=?", id);
+    await call('add_comment', { id, body: 'From an agent' }, `Bearer ${clientToken}`);
+    await ok('add_comment', { id, body: 'From a person' });
+    assert.deepEqual((await ok('get_ticket', { id })).comments.map((c: any) => [c.author, c.author_kind]), [['MCP client', 'system'], ['User', 'human']]);
+  });
+
+  await t.test('raw configuration, CLI output and log text are not returned', async () => {
+    const hidden = 'opaque-value-no-pattern-knows';
+    const id = (await ok('create_ticket', { ...required, title: 'Raw' })).id;
+    const runId = Number(run("INSERT INTO runs(ticket_id,role,provider,model,status,snapshot,result) VALUES (?,'implement','codex','m','failed',?,?)",
+      id, JSON.stringify({ agent: { permissions: { x: hidden } } }), JSON.stringify({ outcome: 'blocked', summary: hidden })).lastInsertRowid);
+    run("INSERT INTO checks(ticket_id,run_id,kind,status,evidence) VALUES (?,?,'test','fail',?)", id, runId, hidden);
+    run("INSERT INTO events(run_id,kind,message) VALUES (?,'log',?)", runId, hidden);
+    run("INSERT INTO settings(key,value) VALUES ('agentPermissions',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      JSON.stringify({ claudeMode: 'auto', rawConfig: hidden }));
+    for (const [name, args] of [['get_ticket', { id }], ['list_runs', {}], ['get_run', { id: runId }], ['get_run_events', { id: runId }], ['get_settings', {}]] as const) {
+      assert.ok(!JSON.stringify(await ok(name, args)).includes(hidden), name);
+    }
+    run("UPDATE tickets SET flag='auth',wait_reason=? WHERE id=?", hidden, id);
+    assert.equal((await ok('get_ticket', { id })).wait_reason, 'Technical failure; see the manager UI');
+    assert.equal((await ok('get_ticket', { id })).runs[0].outcome, 'blocked');
+    assert.equal((await ok('get_settings')).agentPermissions.claudeMode, 'auto');
+    // External command failures quote CLI output; the client only learns that the command failed.
+    const failed = await call('clone_github_repository', { repo: hidden });
+    assert.equal(failed.result.isError, true);
+    assert.match(failed.result.content[0].text, /external command failed/i);
+    await rejected('update_settings', { paused: false }, /Admin scope/, `Bearer ${clientToken}`);
+    assert.equal((await call('update_settings', { paused: 'yes' })).error.code, -32602);
   });
 
   await t.test('credentials are redacted and protocol errors use JSON-RPC codes', async () => {

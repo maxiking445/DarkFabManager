@@ -12,8 +12,8 @@ const label = (provider: Provider) => provider === 'claude' ? 'Claude' : 'Codex'
 function hostCommand(provider: Provider) {
   const url = `${location.origin}/mcp`;
   return provider === 'claude'
-    ? `claude mcp add --scope user --transport http darkfab-manager ${url}`
-    : `codex mcp add darkfab-manager --url ${url}`;
+    ? `claude mcp add --scope user --transport http darkfab-manager ${url} --header 'Authorization: Bearer \${DARKFAB_MCP_TOKEN}'`
+    : `codex mcp add darkfab-manager --url ${url} --bearer-token-env-var DARKFAB_MCP_TOKEN`;
 }
 
 /** MCP server registration, shown separately for the agents DarkFab runs and for the user's own CLIs. */
@@ -45,6 +45,7 @@ export function McpPanel() {
     })}
 
     <h3>This computer · your own Claude and Codex</h3>
+    <p className="muted">Requests need a token. Set <code>DARKFAB_MCP_TOKEN</code> to the same value (at least 16 characters) for DarkFab and in the environment of your CLI.</p>
     {status?.docker
       ? <p className="muted">DarkFab runs in a container, so it can only change your computer's Codex. For Claude, run the command in your own terminal and restart Claude; it then appears under <code>/mcp</code>.</p>
       : <p className="muted">DarkFab runs directly on this computer, so the button below sets it up here.</p>}

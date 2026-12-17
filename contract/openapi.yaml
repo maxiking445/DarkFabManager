@@ -678,6 +678,7 @@ paths:
       summary: MCP server description
       responses:
         '200': { description: 'Server info', content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '401': { description: 'Missing or unknown bearer token' }
     post:
       tags: [integrations]
       operationId: callMcp
@@ -686,6 +687,7 @@ paths:
       responses:
         '200': { description: 'JSON-RPC response', content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         '204': { description: 'Notification accepted' }
+        '401': { description: 'Missing or unknown bearer token' }
 components:
   parameters:
     Id:

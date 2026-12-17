@@ -4,7 +4,8 @@ import multipart from '@fastify/multipart';
 import { createReadStream, existsSync } from 'node:fs';
 import { row, run, parse, transaction } from '../db.ts';
 import { comment, publish } from '../engine/events.ts';
-import { bad, body, params } from '../http.ts';
+import { bad, body, params, respond } from '../http.ts';
+import { addComment } from '../services/tickets.ts';
 import { attachmentPath, removeScreenshot, storeScreenshot, MAX_BYTES, TYPES, UploadError, type ImageType } from '../services/attachments.ts';
 import { captureScreenshot } from '../services/capture.ts';
 import { captureGrant, type CaptureGrant } from '../services/capture-grants.ts';
@@ -112,11 +113,7 @@ export async function commentRoutes(app: FastifyInstance) {
 
   app.post('/api/tickets/:id/comments', async (req: any, reply) => {
     if (req.isMultipart()) return addScreenshot(req, reply);
-    const id = params(req), b = body(req);
-    if (!ticketExists(id) || !b.body?.trim()) return bad(reply, 'Ticket and comment required');
-    run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", id, 'User', b.body.trim());
-    publish('ticket', { ticketId: id });
-    return reply.code(201).send({ ok: true });
+    return respond(reply, () => addComment(params(req), body(req).body), 201);
   });
 
   app.post('/api/tickets/:id/screenshots', requestScreenshot);
