@@ -6,6 +6,7 @@ import { ProfileError, profileId, resetRoleInstructions, roleKey } from '../prof
 import { settingsSchema } from '../schemas.ts';
 import * as integrations from './integrations.ts';
 import * as jobs from './jobs.ts';
+import { keepHidden, safeCheckConfig, safeDefinition, safePermissions, safeRoleModels } from './mcp-views.ts';
 import * as projects from './projects.ts';
 import * as runs from './runs.ts';
 import * as system from './system.ts';
@@ -90,15 +91,46 @@ const safeCheck = (check: Record<string, any>) => pick(check, ['id', 'run_id', '
 // For these flags the waiting reason quotes the failed command.
 const technicalFlags = ['auth', 'quota', 'environment', 'model', 'approval_needed', 'prerequisite', 'failure'];
 const safeTicket = (ticket: Record<string, any>) => ({
-  ...ticket, runs: ticket.runs.map(safeRun), checks: ticket.checks.map(safeCheck),
+  ...ticket, check_config: safeCheckConfig(ticket.check_config), role_models: safeRoleModels(ticket.role_models), runs: ticket.runs.map(safeRun), checks: ticket.checks.map(safeCheck),
   ...(technicalFlags.includes(ticket.flag) && ticket.wait_reason ? { wait_reason: 'Technical failure; see the manager UI' } : {}),
 });
 
 function safeSettings() {
   const shown: Record<string, any> = pick(system.getSettings(), Object.keys(settingsSchema.shape));
-  if (shown.agentPermissions) shown.agentPermissions = pick(shown.agentPermissions, ['codexApproval', 'claudeMode', 'claudeAllowedTools']);
+  if (shown.agentPermissions) shown.agentPermissions = safePermissions(shown.agentPermissions);
   for (const key of Object.keys(shown).filter(key => key.startsWith('role:'))) shown[key] = pick(Object(shown[key]), ['provider', 'model']);
   return shown;
+}
+
+const safeProject = <P extends { definition?: unknown }>(project: P) => ({ ...project, definition: safeDefinition(project.definition) });
+
+/** The instruction preview, with profile and configuration reduced to the same allowlists as elsewhere. */
+function safeInstructions(snapshot: ReturnType<typeof tickets.ticketInstructions>) {
+  const { agent } = snapshot;
+  return {
+    ...snapshot,
+    project: safeProject(snapshot.project),
+    agent: agent && { ...pick(agent, ['id', 'name', 'avatar', 'thinkingLevel']), permissions: safePermissions(agent.permissions) },
+    ticket: { ...snapshot.ticket, check_config: safeCheckConfig(snapshot.ticket.check_config) },
+  };
+}
+
+/** Partial updates of objects that responses show only in part. */
+function updateProject(id: number, fields: Record<string, any>) {
+  if (fields.definition) fields.definition = keepHidden(safeDefinition, projects.getProject(id).definition, fields.definition);
+  return projects.patchProject(id, fields);
+}
+function updateTicket(id: number, fields: Record<string, any>) {
+  if (fields.check_config || fields.role_models) {
+    const current = tickets.getTicket(id);
+    if (fields.check_config) fields.check_config = keepHidden(safeCheckConfig, current.check_config, fields.check_config);
+    if (fields.role_models) fields.role_models = keepHidden(safeRoleModels, current.role_models, fields.role_models);
+  }
+  return tickets.patchTicket(id, fields);
+}
+function updateSettings(input: Record<string, any>) {
+  if (input.agentPermissions) input.agentPermissions = keepHidden(safePermissions, system.getSettings().agentPermissions, input.agentPermissions);
+  return system.updateSettings(input);
 }
 
 /** Health without CLI output or error text, which may quote account details. */
@@ -118,11 +150,11 @@ const managementTools: Record<string, McpTool> = {
   // Projects and repositories
   list_projects: tool('List DarkFab projects', {}, { routes: ['get /api/state'] }, () =>
     system.state().projects.map(p => pick(p, ['id', 'name', 'repo_path', 'github_repo', 'target_branch']))),
-  get_project: tool('Read one project including its definition', { id }, { routes: ['get /api/state'] }, ({ id }) => projects.getProject(id)),
+  get_project: tool('Read one project including its definition', { id }, { routes: ['get /api/state'] }, ({ id }) => safeProject(projects.getProject(id))),
   create_project: tool('Register a project from a local repository path or a GitHub repository', { ...optional(projectFields), name: text }, { admin: true, routes: ['post /api/projects'] },
     input => projects.createProject(input)),
   update_project: tool('Update the supplied project fields. A supplied definition replaces the whole definition.', { id, ...optional(projectFields) }, { admin: true, routes: ['put /api/projects/{id}'] },
-    ({ id, ...fields }) => projects.patchProject(id, fields)),
+    ({ id, ...fields }) => updateProject(id, fields)),
   inspect_repository: tool('Detect the toolchain of a local repository path', { path: text }, { admin: true, routes: ['get /api/inspect'] },
     ({ path }) => projects.inspectPath(path)),
   list_project_build_files: tool('Names of the build files found in a project repository (contents are not returned)', { id }, { routes: ['get /api/projects/{id}/inspect'] },
@@ -130,7 +162,7 @@ const managementTools: Record<string, McpTool> = {
   initialize_project: tool('Create the .darkfab folder and import its tickets', { id }, { admin: true, routes: ['post /api/projects/{id}/initialize'] },
     ({ id }) => projects.initializeProject(id)),
   analyze_project: tool('Analyze the repository and create provisional draft tickets', { id }, { admin: true, routes: ['post /api/projects/{id}/analyze'] },
-    ({ id }) => projects.analyzeProject(id)),
+    ({ id }) => safeProject(projects.analyzeProject(id))),
   list_project_issues: tool('List open GitHub issues of a project', { id }, { routes: ['get /api/projects/{id}/issues'] },
     ({ id }) => projects.listIssues(id)),
   import_project_issues: tool('Import open GitHub issues as draft tickets', { id }, { admin: true, routes: ['post /api/projects/{id}/import-issues'] },
@@ -149,12 +181,12 @@ const managementTools: Record<string, McpTool> = {
   get_ticket: tool('Read a ticket with comments, dependencies, links, runs and checks', { id }, { routes: ['get /api/tickets/{id}'] },
     ({ id }) => safeTicket(tickets.getTicket(id))),
   get_ticket_instructions: tool('Preview the instructions an agent role would receive for a ticket', { id, role: z.enum(['clarify', 'implement', 'test', 'review']) }, { routes: ['get /api/tickets/{id}/instructions/{role}'] },
-    ({ id, role }) => tickets.ticketInstructions(id, role)),
+    ({ id, role }) => safeInstructions(tickets.ticketInstructions(id, role))),
   create_ticket: tool('Create a draft ticket for an existing project', {
     ...optional(ticketFields), project_id: id, title: text, desired_behavior: text, unacceptable_behavior: text,
   }, { routes: ['post /api/tickets'] }, input => ({ ...tickets.createTicket(input), status: 'draft' })),
   update_ticket: tool('Update the supplied ticket fields. Raises the revision; a ticket past Draft becomes stale until it is resumed.', { id, ...optional(ticketFields) }, { routes: ['put /api/tickets/{id}'] },
-    ({ id, ...fields }) => tickets.patchTicket(id, fields)),
+    ({ id, ...fields }) => updateTicket(id, fields)),
   delete_ticket: tool('Delete a ticket with its comments and history. Running tickets cannot be deleted.', { id, confirm }, { admin: true, routes: ['delete /api/tickets/{id}'] },
     ({ id }, { log }) => tickets.deleteTicket(id, log)),
   add_comment: tool('Add a comment to a ticket. With admin scope it counts as a human comment, otherwise it is labelled "MCP client".', { id, body: text }, { routes: ['post /api/tickets/{id}/comments'] },
@@ -219,7 +251,7 @@ const managementTools: Record<string, McpTool> = {
   }, { routes: ['put /api/onboarding'] }, input => system.updateOnboarding(input)),
   get_settings: tool('Read the manager settings', {}, { routes: ['get /api/state'] }, () => safeSettings()),
   update_settings: tool('Update the supplied manager settings', settingsSchema.shape, { admin: true, routes: ['put /api/settings'] },
-    input => system.updateSettings(input)),
+    input => updateSettings(input)),
   reset_role_instructions: tool('Reset global role instructions, or remove a project override', { key: roleKey, project_id: z.int().nonnegative().optional(), confirm }, { admin: true, routes: ['post /api/roles/{role}/{project}/reset'] },
     ({ key, project_id }) => resetRoleInstructions(key, project_id ?? 0)),
   get_provider_health: tool('Availability, sign-in state, models and pauses of the providers', {}, { routes: ['get /api/providers'] }, () => providerHealth()),

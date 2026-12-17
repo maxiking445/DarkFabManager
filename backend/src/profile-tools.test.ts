@@ -125,6 +125,7 @@ test('MCP manages the agent and role profiles used by the UI and REST API', asyn
     assert.equal(edited.model, 'writer-model');
     assert.equal(edited.enabled, false);
     assert.deepEqual(edited.permissions, { codexApproval: 'never' });
+    assert.equal((await success('get_agent', { id })).instructions, undefined);
 
     assert.deepEqual(await success('delete_agent', { id, confirm: true }), { id });
     assert.deepEqual(await success('delete_role', { key, confirm: true }), { key });

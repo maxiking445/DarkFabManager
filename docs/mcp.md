@@ -45,7 +45,7 @@ Tools that delete or discard data, or cancel a run, require `"confirm": true`.
 
 ## Partial updates
 
-`update_ticket`, `update_project`, `update_schedule` and `update_agent` merge the supplied fields into the current record, then apply the full validation. A nested object such as `definition` or `check_config` is replaced as a whole. `update_ticket` raises the revision; a ticket past Draft becomes `stale` until resumed, and assignments cannot change during a run.
+`update_ticket`, `update_project`, `update_schedule` and `update_agent` merge the supplied fields into the current record, then apply the full validation. A nested object such as `definition` or `check_config` is replaced as a whole, except for the entries MCP does not show (see below). `update_ticket` raises the revision; a ticket past Draft becomes `stale` until resumed, and assignments cannot change during a run.
 
 ## Comments
 
@@ -56,8 +56,14 @@ A comment added with the admin token is a human comment by `User`, like one writ
 - Runs carry IDs, role, provider, model, state, times and outcome. Instruction snapshots, result text, check evidence and run log text are not returned; read them in the UI.
 - The waiting reason of a technical failure is replaced by a generic message.
 - Settings are limited to the known fields. Provider health omits CLI output and error text.
+- Agent profiles carry ID, name, roles, provider, model, avatar, enabled state, thinking level and permissions. Agent instructions and capabilities can be written but not read back; read them in the UI.
+- Permissions carry only `codexApproval`, `claudeMode` and `claudeAllowedTools`, each only with a recognised value. A tool list with patterns such as `Bash(...)` is left out.
+- Project definitions carry only the known keys listed in `contract/openapi.yaml`. Ticket `check_config` carries `testCommand` and `http`, `role_models` carries provider and model.
+- These rules also apply to `get_ticket_instructions` and `analyze_project`.
 
-Free text such as ticket descriptions, comments and project definitions is returned as written, with recognised credential formats redacted. No filter recognises every secret, so do not put secrets there.
+When `update_project`, `update_ticket`, `update_agent` or `update_settings` replaces one of these objects, stored entries that responses leave out are kept. They can be removed in the UI or through the HTTP API.
+
+Free text such as ticket descriptions, comments, role instructions, job instructions and the known project definition fields is returned as written, with recognised credential formats redacted. No filter recognises every secret, so do not put secrets there.
 
 ## Not exposed
 

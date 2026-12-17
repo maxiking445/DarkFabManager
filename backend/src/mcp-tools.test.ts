@@ -220,6 +220,44 @@ test('MCP management tools', async t => {
     assert.equal((await call('update_settings', { paused: 'yes' })).error.code, -32602);
   });
 
+  await t.test('profiles and configuration are returned by allowlist, and hidden entries survive updates', async () => {
+    const hidden = 'unrecognized-sensitive-value';
+    const permissions = { claudeMode: 'auto', codexApproval: hidden, claudeAllowedTools: `Read,Bash(${hidden})`, rawConfig: { opaque: hidden } };
+    const agentId = (await ok('create_agent', {
+      name: 'Opaque', provider: 'codex', model: 'm', roles: ['implement'], permissions, instructions: hidden, capabilities: hidden,
+    })).id;
+    const definition = { purpose: 'Shown', rawConfig: hidden, scripts: { deploy: hidden }, workerLimit: hidden, roleModels: { test: { provider: 'codex', opaque: hidden } } };
+    await ok('update_project', { id: projectId, definition });
+    const id = (await ok('create_ticket', {
+      ...required, title: 'Configured', agent_assignments: { implement: agentId },
+      check_config: { testCommand: 'npm test', rawConfig: hidden }, role_models: { test: { model: 'm', rawConfig: hidden } },
+    })).id;
+
+    const project = await ok('get_project', { id: projectId });
+    assert.deepEqual(project.definition, { purpose: 'Shown', roleModels: { test: { provider: 'codex' } } });
+    const agent = await ok('get_agent', { id: agentId });
+    assert.deepEqual(agent.permissions, { claudeMode: 'auto' });
+    const preview = await ok('get_ticket_instructions', { id, role: 'implement' });
+    assert.equal(preview.agent.id, agentId);
+    assert.equal(preview.ticket.check_config.testCommand, 'npm test');
+    for (const response of [agent, project, preview, await ok('list_agents'), await ok('get_ticket', { id }), await ok('analyze_project', { id: projectId })]) {
+      assert.ok(!JSON.stringify(response).includes(hidden), JSON.stringify(response));
+    }
+
+    // Writing back what was read keeps what was not shown.
+    await ok('update_agent', { id: agentId, permissions: { claudeMode: 'manual' } });
+    await ok('update_project', { id: projectId, definition: { purpose: 'Changed' } });
+    await ok('update_ticket', { id, check_config: { testCommand: 'npm run check' } });
+    const stored = async (url: string) => (await app.inject({ url })).json();
+    const state = await stored('/api/state');
+    const saved = state.agents.find((entry: any) => entry.id === agentId);
+    assert.deepEqual(saved.permissions, { ...permissions, claudeMode: 'manual' });
+    assert.equal(saved.instructions, hidden);
+    const savedDefinition = state.projects.find((entry: any) => entry.id === projectId).definition;
+    assert.deepEqual([savedDefinition.purpose, savedDefinition.rawConfig], ['Changed', hidden]);
+    assert.deepEqual((await stored(`/api/tickets/${id}`)).check_config, { testCommand: 'npm run check', rawConfig: hidden });
+  });
+
   await t.test('credentials are redacted and protocol errors use JSON-RPC codes', async () => {
     const secret = `ghp_${'a'.repeat(36)}`;
     const id = (await ok('create_ticket', { ...required, title: 'Secrets', description: `${secret} https://user:pw@host/x API_KEY=abc123` })).id;
