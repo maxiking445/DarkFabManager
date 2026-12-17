@@ -40,6 +40,9 @@ export function triggerJob(jobId:number, date?:string) {
       return {error:'Job is already queued, running or just requested',status:409};
 
     let id:number;
+    // Run history is persisted and shown in the Runs view; the schedule itself keeps what the user entered.
+    const title=redact(job.title), instructions=redact(job.instructions);
+    const snapshot=json({...job,title,instructions});
     const label=date&&job.cron?new Intl.DateTimeFormat('sv-SE',{timeZone:job.timezone||'UTC',dateStyle:'short',timeStyle:'short'}).format(new Date(date)):date||'manual';
     if(job.scope==='global'){
       const agent=job.agent_id?row('SELECT * FROM agent_profiles WHERE id=?',job.agent_id):undefined;
@@ -50,15 +53,15 @@ export function triggerJob(jobId:number, date?:string) {
         return {error:'No worker capacity available',status:409};
       // Global runners have no repository ticket. Ticket IDs start at one.
       id=Number(run(`INSERT INTO runs(ticket_id,role,provider,model,status,snapshot,started_at)
-        VALUES (0,'implement',?,?,'running',?,CURRENT_TIMESTAMP)`,provider,agent?.model||'',json(job)).lastInsertRowid);
+        VALUES (0,'implement',?,?,'running',?,CURRENT_TIMESTAMP)`,provider,agent?.model||'',snapshot).lastInsertRowid);
     }else{
       if(!row('SELECT 1 FROM projects WHERE id=?',job.project_id))return {error:'Project not found',status:409};
-      const ticketId=Number(run("INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,agent_assignments,status,approved_revision,approved_at) VALUES (?,?,?,?,?,?,?,?,?,1,CURRENT_TIMESTAMP)",job.project_id,`${job.title} (${label})`,job.instructions,job.instructions,'Unintended changes to unrelated behavior or dependencies.',job.instructions,job.instructions,json(job.agent_id?{implement:job.agent_id}:{}),'ready_check').lastInsertRowid);
+      const ticketId=Number(run("INSERT INTO tickets(project_id,title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,agent_assignments,status,approved_revision,approved_at) VALUES (?,?,?,?,?,?,?,?,?,1,CURRENT_TIMESTAMP)",job.project_id,`${title} (${label})`,instructions,instructions,'Unintended changes to unrelated behavior or dependencies.',instructions,instructions,json(job.agent_id?{implement:job.agent_id}:{}),'ready_check').lastInsertRowid);
       syncAssignee(ticketId);
       id=Number(run(`INSERT INTO runs(ticket_id,role,provider,status,snapshot)
-        VALUES (?,'clarify','','queued',?)`,ticketId,json(job)).lastInsertRowid);
+        VALUES (?,'clarify','','queued',?)`,ticketId,snapshot).lastInsertRowid);
     }
-    run('UPDATE runs SET job_id=?,job_title=?,trigger_source=?,requested_at=CURRENT_TIMESTAMP WHERE id=?',job.id,job.title,date?'scheduled':'manual',id);
+    run('UPDATE runs SET job_id=?,job_title=?,trigger_source=?,requested_at=CURRENT_TIMESTAMP WHERE id=?',job.id,title,date?'scheduled':'manual',id);
     if(date&&job.cron)run('UPDATE scheduled_jobs SET next_run=? WHERE id=?',nextRun(job,new Date(Math.max(Date.now(),Date.parse(date)))),job.id);
     else if(date)run('UPDATE scheduled_jobs SET last_date=? WHERE id=?',date,job.id);
     return {job,id};
@@ -66,7 +69,7 @@ export function triggerJob(jobId:number, date?:string) {
   if(!reservation.job)return reservation;
   const {job,id}=reservation;
   if(job.scope==='global'){
-    publish('scheduler',{jobId:job.id,title:job.title,instructions:job.instructions});
+    publish('scheduler',{jobId:job.id,title:redact(job.title),instructions:redact(job.instructions)});
     void performGlobalJob(job,id);
   }else if(!date)dispatchWorkers();
   return {runId:id};

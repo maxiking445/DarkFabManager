@@ -38,6 +38,12 @@ test('relative request paths lose query values and fragments', () => {
   assert.equal(redact(out, {}), out);
   assert.equal(redact('Why? See owner/repo#12 and issue #47.', {}), 'Why? See owner/repo#12 and issue #47.');
 });
+test('fragments are removed from relative paths that have no leading slash', () => {
+  assert.equal(redact('GET api/v1/items#privatefragment HTTP 500', {}), 'GET api/v1/items HTTP 500');
+  const out = redact('GET items#methodfrag; GET items?rawquery#f; fetch api/v1/items#barefrag; (owner/repo#privatefrag)', {});
+  leaks(out, 'methodfrag', 'rawquery', 'barefrag', 'privatefrag');
+  assert.equal(redact('See (owner/repo#12).', {}), 'See (owner/repo#12).');
+});
 test('short secret environment values are redacted even inside longer words', () => {
   assert.equal(redact('prefixabcSuffix', { MY_TOKEN: 'abc' }), 'prefix[REDACTED]Suffix');
   const env = { MY_TOKEN: 'abc', A_KEY: 'ACT', B_SECRET: 'x.' };

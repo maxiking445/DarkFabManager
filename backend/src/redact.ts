@@ -24,16 +24,16 @@ function maskValues(text: string, values: string[]): string {
 }
 
 /** Drops fragments and query values from absolute or relative URLs; parameter names stay. */
-function cleanTarget(token: string): string {
+function cleanTarget(token: string, isUrl = false): string {
   const trailing = /[),.;:'?#]*$/.exec(token)![0];
   const target = token.slice(0, token.length - trailing.length);
   const start = target.search(/[?#]/);
   if (start < 0) return token;
   const head = target.slice(0, start), tail = target.slice(start);
   const isPath = head.includes('/');
-  if (!isPath && !/^\?[^=&#]+=/.test(tail)) return token;
+  if (!isUrl && !isPath && !/^\?[^=&#]+=/.test(tail)) return token;
   // "owner/repo#12" is an issue reference, not a URL fragment.
-  if (tail.startsWith('#') && !head.startsWith('/') && !head.includes('://')) return token;
+  if (!isUrl && /^#\d+$/.test(tail) && /^[\w.-]+\/[\w.-]+$/.test(head.replace(/^\W+/, ''))) return token;
   const query = tail.startsWith('?') ? tail.slice(1).split('#')[0] : '';
   const params = query.split('&').filter(Boolean).map(part => part.includes('=') ? `${part.split('=')[0]}=${MASK}` : MASK);
   return `${head}${params.length ? '?' + params.join('&') : ''}${trailing}`;
@@ -43,7 +43,9 @@ export function redact(text: unknown, env: NodeJS.ProcessEnv = process.env): str
   let out = String(text ?? '');
   out = maskValues(out, envSecrets(env));
   out = out.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#"'<>]*@/gi, '$1');
-  out = out.replace(/[^\s"<>`]*[?#][^\s"<>`]*/g, cleanTarget);
+  // What follows a request method is a URL, even without a slash.
+  out = out.replace(/\b((?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+)([^\s"<>`]*[?#][^\s"<>`]*)/g, (_, method, target) => method + cleanTarget(target, true));
+  out = out.replace(/[^\s"<>`]*[?#][^\s"<>`]*/g, token => cleanTarget(token));
   // Headers: a quoted value ends at its quote, a bare one at the end of the line.
   out = out.replace(/\b(authorization|set-cookie|cookie)(["']?\s*[:=]\s*)(?:(["'])(?:(?!\3)[^\r\n])*|[^\r\n]+)/gi, `$1$2$3${MASK}`);
   out = out.replace(/\bBearer\s+[A-Za-z0-9._~+\/=-]+/gi, `Bearer ${MASK}`);
