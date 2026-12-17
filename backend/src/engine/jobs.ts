@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { row, run, json, parse, transaction } from '../db.ts';
 import { executeAgent } from '../agents.ts';
+import { blockedServers, mcpUrl, toolActive } from '../tool-catalog.ts';
 import { active, dispatchWorkers } from './dispatch.ts';
 import { event, publish, setting } from './events.ts';
 import { controllers } from './run-control.ts';
@@ -15,7 +16,8 @@ async function performGlobalJob(job:any,id:number) {
   controllers.set(id,controller);
   const request=redact(`global job "${job.title}" via ${agent?.provider||'codex'}${agent?.model?` (${agent.model})`:''}`);
   try {
-    const result=await executeAgent({role:'implement',provider:agent?.provider||'codex',model:agent?.model||'',cwd:resolve(process.env.PROJECT_ROOT||process.cwd()),signal:controller.signal,timeout:60*60*1000,permissions,prompt:`You are running the scheduled global runner job "${job.title}". ${job.instructions}\n\nYou have no single project context. Use the DarkFab Manager MCP endpoint at http://127.0.0.1:${process.env.PORT||3000}/mcp (JSON-RPC over POST) to list projects and tickets, then inspect the relevant GitHub repositories with the available tools. Follow the requested policy for comments, drafts, merges and approvals. Do not merge unless the job explicitly allows it. Return a structured report with every repository and action.`,log:message=>{event(id,'log',message);publish('runner',{jobId:job.id,message})}});
+    const provider=agent?.provider||'codex';
+    const result=await executeAgent({role:'implement',blockedTools:blockedServers(provider),provider,model:agent?.model||'',cwd:resolve(process.env.PROJECT_ROOT||process.cwd()),signal:controller.signal,timeout:60*60*1000,permissions,prompt:`You are running the scheduled global runner job "${job.title}". ${job.instructions}\n\nYou have no single project context. ${toolActive('darkfab',provider)?`Use the DarkFab Manager MCP endpoint at ${mcpUrl()} (JSON-RPC over POST) to list projects and tickets`:'The DarkFab MCP tool is not enabled for your provider; do not call it'}, then inspect the relevant GitHub repositories with the available tools. Follow the requested policy for comments, drafts, merges and approvals. Do not merge unless the job explicitly allows it. Return a structured report with every repository and action.`,log:message=>{event(id,'log',message);publish('runner',{jobId:job.id,message})}});
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',controller.signal.aborted?'cancelled':result.outcome,json(result.outcome==='pass'?result:{...result,request}),id);
     event(id,'result',result.summary);
     if(result.outcome!=='pass') event(id,'error',failureReport(request,result));

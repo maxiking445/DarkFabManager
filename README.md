@@ -93,15 +93,26 @@ A verified ticket is merged by the manager. The tester merges the target branch 
 
 ## Current limits
 
-The app is intended for a trusted local machine and trusted repositories. A worktree is not a security boundary. The Ollama adapter has a bounded tool loop, but its command tool executes in the worktree without a container-level per-run sandbox. Codex runs non-interactively. In Docker, its inner Linux sandbox cannot create a namespace, so the worker uses Codex full access inside the container when Never prompt is selected. The container has access to its data volume and the Codex configuration mount; use this mode only with repositories and agent instructions you trust. Manual approval is unavailable to background runs, and automatic review requires a host environment where the Codex sandbox works. Claude uses its CLI permission mechanism. Capability matching checks declared profile labels; it does not verify that a Blender or other MCP server is connected. GitHub branch protection and required manual approvals are left to GitHub. The manager does not create GitHub repositories, deploy apps or manage multiple users. Repository analysis produces provisional tickets from filenames and README content; it does not claim to fully reconstruct behavior. Codex models come from its app-server catalog, Ollama models from `/api/tags`; Claude's CLI does not expose a comparable catalog here, so its model ID remains editable.
+The app is intended for a trusted local machine and trusted repositories. A worktree is not a security boundary. The Ollama adapter has a bounded tool loop, but its command tool executes in the worktree without a container-level per-run sandbox. Codex runs non-interactively. In Docker, its inner Linux sandbox cannot create a namespace, so the worker uses Codex full access inside the container when Never prompt is selected. The container has access to its data volume; use this mode only with repositories and agent instructions you trust. Manual approval is unavailable to background runs, and automatic review requires a host environment where the Codex sandbox works. Claude uses its CLI permission mechanism. Capability matching checks declared profile labels; it does not verify that a Blender or other MCP server is connected. GitHub branch protection and required manual approvals are left to GitHub. The manager does not create GitHub repositories, deploy apps or manage multiple users. Repository analysis produces provisional tickets from filenames and README content; it does not claim to fully reconstruct behavior. Codex models come from its app-server catalog, Ollama models from `/api/tags`; Claude's CLI does not expose a comparable catalog here, so its model ID remains editable.
 
 The end-to-end GitHub flow needs a valid authenticated `gh` session, reachable GitHub, a pushable `origin` remote and provider authentication. These external integrations are not exercised by the local build.
 
-## Register the application MCP
+## MCP tools
 
-In Settings → Providers, use **Set up application MCP**. Codex registration is read back and verified; restart Codex afterwards so existing sessions load `darkfab-manager`. Docker Compose mounts `${CODEX_HOME:-$HOME/.codex}` at `/host-codex` so the button updates the host user’s Codex configuration. This mount grants the trusted local manager access to that Codex directory; the container user needs write permission. Worker credentials continue to use `/data/home`. Recreate older containers with `docker compose up -d --build` to apply the mount. For a custom deployment, mount the host Codex directory and set `MCP_CODEX_HOME` to its container path.
+**Settings → Tools** is the catalog of MCP tools for the agents DarkFab runs. It contains the built-in **DarkFab** tool (server name `darkfab-manager`); installing other tools is not supported. DarkFab is enabled for Codex and Claude by default. Ollama and GitHub are not supported.
 
-Claude registration uses user scope for the account running the manager. In Docker that is the container account; the UI displays the command to run on the host for desktop Claude. Setup errors are displayed instead of reporting successful registration.
+The global switch and each provider link are saved in the database and applied immediately and at every start to the CLI configuration of the DarkFab process (in Docker: `./data/home`; when run directly on Linux: your own user's CLI configuration). Disabling removes only DarkFab's own `darkfab-manager` registration (a local `/mcp` address) and also blocks the tool for new runs; other registrations are left alone. A link shows **configured** only after the provider CLI reports the registration and tool discovery succeeds; otherwise it shows **unverified** or **failed**. The switches control the MCP registration, they are not a security boundary: an agent with a shell can still reach the local HTTP API.
+
+### Access from your own computer
+
+**Set up host access** on the same tab shows the commands to copy into your own terminal, for example:
+
+```sh
+claude mcp add --scope user --transport http darkfab-manager http://127.0.0.1:3000/mcp
+codex mcp add darkfab-manager --url http://127.0.0.1:3000/mcp
+```
+
+DarkFab does not change your computer's configuration and Docker Compose mounts no host CLI directory. Recreate containers from earlier versions with `docker compose up -d --build` to drop the old mount.
 
 Use MCP's `list_agents`, `get_agent`, `create_agent`, `update_agent` and `delete_agent` to manage worker profiles. Agent IDs are numeric and the `roles` array uses role catalog keys. Use `list_roles`, `get_role`, `create_role`, `update_role` and `delete_role` to manage the catalog. A role's key is fixed at creation. Use `project_id` on `update_role` to save a project's instructions for that role. Omit it to edit global instructions.
 

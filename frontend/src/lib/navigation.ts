@@ -1,5 +1,5 @@
 export type View = 'board' | 'runs' | 'decisions' | 'projects' | 'settings' | 'ticket';
-export const settingsTabs = ['providers', 'agents', 'roles', 'scheduler'] as const;
+export const settingsTabs = ['providers', 'tools', 'agents', 'roles', 'scheduler'] as const;
 
 export function routeHash(view: View, projectId: number, id: number | string = 0) {
   return '#/' + view + (id ? '/' + id : '') + (projectId ? '?project=' + projectId : '');
