@@ -5,7 +5,7 @@ import { resolve, relative, isAbsolute, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
 
 export type Role = 'clarify'|'implement'|'test'|'review';
-export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string };
+export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string; executionError?: boolean };
 export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string;thinkingLevel?:string}; env?:NodeJS.ProcessEnv };
 export function codexExecArgs(input:Pick<AgentInput,'role'|'cwd'|'model'|'permissions'>,externalSandbox:boolean) {
   const approval=input.permissions?.codexApproval||'never';
@@ -76,19 +76,19 @@ async function ollama(input:AgentInput): Promise<AgentOutput> {
       input.log(`${name}: ${output.slice(0,500)}`); messages.push({role:'tool',content:output});
     }
   }
-  return {outcome:'blocked',summary:'Tool cycle limit reached',evidence:[],questions:[],conflicts:[]};
+  return {outcome:'blocked',summary:'Tool cycle limit reached',evidence:[],questions:[],conflicts:[],executionError:true};
 }
 export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
   if(input.provider==='ollama') return ollama(input);
   const prompt=`${input.prompt}\n\nReturn ONLY a JSON object with keys outcome (pass, fail or blocked), summary (string), evidence (string array), questions (string array), conflicts (string array).`;
-  let result;
+  let result,parsed:AgentOutput|undefined;
   if(input.provider==='codex') {
     let args:string[];
     try { args=codexExecArgs(input,process.env.CODEX_EXEC_EXTERNAL_SANDBOX==='1'&&existsSync('/.dockerenv')); }
     catch(error) { return {outcome:'blocked',summary:String(error),evidence:[],questions:[],conflicts:[],errorType:'approval_needed'}; }
     result=await command('codex',args,input.cwd,input.timeout,prompt,line=>{ try { const event=JSON.parse(line); if(event.type==='item.completed' && event.item?.text) input.log(event.item.text); else if(event.type==='error') input.log(JSON.stringify(event)); } catch { input.log(line); } },input.signal,input.env);
     const lines=result.stdout.trim().split('\n'); const messages=lines.map(line=>{try{return JSON.parse(line)}catch{return null}}).filter(Boolean).filter(e=>e.type==='item.completed'&&e.item?.type==='agent_message').map(e=>e.item.text);
-    const parsed=parseOutput(messages.at(-1)||''); if(parsed) return parsed;
+    parsed=parseOutput(messages.at(-1)||'');
   } else if(input.provider==='claude') {
     // Agents must run builds and tests, so every role gets a shell. The container is the sandbox.
     // The first release stored a tool list without Bash as the default; it counts as "not customised".
@@ -97,8 +97,12 @@ export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
     const mode=['manual','acceptEdits','auto'].includes(input.permissions?.claudeMode||'')?input.permissions!.claudeMode!:'acceptEdits';
     const args=['--print','--output-format','json','--json-schema',JSON.stringify(schema),'--permission-mode',mode,'--tools',allowed,'--allowedTools',allowed,'--permission-prompts','none']; if(input.model) args.push('--model',input.model);
     result=await command('claude',args,input.cwd,input.timeout,prompt,undefined,input.signal,input.env);
-    try { const response=JSON.parse(result.stdout); const parsed=response.structured_output&&valid(response.structured_output)?response.structured_output:parseOutput(response.result||''); if(parsed) return parsed; } catch { /* classified below */ }
+    try { const response=JSON.parse(result.stdout); parsed=response.structured_output&&valid(response.structured_output)?response.structured_output:parseOutput(response.result||''); } catch { /* classified below */ }
   } else throw Error(`Unknown provider: ${input.provider}`);
-  const message=(result.stderr||result.stdout).slice(-2000);
-  return {outcome:'blocked',summary:result.code===0?'Agent returned an invalid result':message||'Agent failed',evidence:[],questions:[],conflicts:[],errorType:classify(message)};
+  // A verdict is only reliable from a process that also ended successfully.
+  if(parsed&&result.code===0) return parsed;
+  // The verdict text of a crashed agent is not an error message, so it is neither shown nor classified as one.
+  const message=(result.stderr||(parsed?'':result.stdout)).slice(-2000);
+  const summary=result.code===0?'Agent returned an invalid result':`Agent process exited with code ${result.code}${message?`: ${message}`:''}`;
+  return {outcome:'blocked',summary,evidence:[],questions:[],conflicts:[],errorType:classify(message),...(result.code===0?{executionError:true}:{})};
 }

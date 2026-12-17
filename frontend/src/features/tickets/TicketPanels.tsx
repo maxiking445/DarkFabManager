@@ -1,4 +1,5 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { Fragment, useEffect, useState, type MouseEvent } from 'react';
+import { RunBadge, RunFindings } from '../runs/RunResult.tsx';
 import { api } from '../../services/client.ts';
 import type { InstructionSnapshot, Project, Ticket, TicketDetail, TicketLink } from '../../services/types.ts';
 import { Badge, Button, IconSelect, Panel } from '../../components/ui/index.ts';
@@ -136,9 +137,12 @@ export function WorkHistoryPanel({ ticket, projectId, onFollow }: WorkHistoryPro
         {entry.description}<small>{entry.created_at}</small>
       </li>)}
     </ul>}
-    {ticket.runs?.map(r => <a className="run-link" key={r.id} href={routeHash('runs', projectId, r.id)} onClick={onFollow}>
-      <span>#{r.id} · {r.snapshot?.agent?.name || 'Default agent'} · <RoleMark role={r.role} />{r.role} · {r.provider} {r.model} · {r.started_at}</span>
-      <Badge status={r.status} />
-    </a>)}
+    {ticket.runs?.map(r => <Fragment key={r.id}>
+      <a className="run-link" href={routeHash('runs', projectId, r.id)} onClick={onFollow}>
+        <span>#{r.id} · {r.snapshot?.agent?.name || 'Default agent'} · <RoleMark role={r.role} />{r.role} · {r.provider} {r.model} · {r.started_at}</span>
+        <RunBadge run={r} />
+      </a>
+      <RunFindings run={r} />
+    </Fragment>)}
   </Panel>;
 }

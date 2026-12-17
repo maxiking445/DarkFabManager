@@ -67,7 +67,7 @@ test('Run now preserves schedules, respects limits and shares automatic dispatch
   await new Promise(resolve=>setImmediate(resolve));
   assert.match(prompt,/Inspect all/);
   const globalRun=row('SELECT * FROM runs WHERE id=?',result.json().runId)!;
-  assert.equal(globalRun.status,'pass');
+  assert.equal(globalRun.status,'complete');
   assert.deepEqual(jobs()[2],disabledGlobal);
   assert.equal(globalRun.model,'test-model');
   assert.equal(globalRun.trigger_source,'manual');
@@ -79,7 +79,7 @@ test('Run now preserves schedules, respects limits and shares automatic dispatch
   await tick();
   await new Promise(resolve=>setImmediate(resolve));
   const promoted=row('SELECT * FROM runs WHERE id=?',queued.id)!;
-  assert.equal(promoted.status,'pass');
+  assert.equal(promoted.status,'complete');
   assert.equal(promoted.role,'clarify');
   assert.equal(promoted.trigger_source,'manual');
   assert.equal(promoted.ticket_id,queued.ticket_id);

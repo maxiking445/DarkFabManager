@@ -7,6 +7,7 @@ import { executeAgent, type Role, type AgentOutput } from '../agents.ts';
 import { project, prompt } from './context.ts';
 import { comment, event, publish, setting, update } from './events.ts';
 import { finishAgentAssignment } from './assignees.ts';
+import type { RunStatus } from '@darkfab/contract/run-state';
 import { git, keepUnfinishedWork, merging, pushBranch, setAsideLeftovers, workspace } from './git.ts';
 import { failTicket, needHuman } from './retry.ts';
 import { createPr, merge, routeConflict, routeFailedChecks } from './pull-requests.ts';
@@ -15,6 +16,7 @@ import { controllers } from './run-control.ts';
 import { captureAccess, revokeCaptureGrants } from '../services/capture-grants.ts';
 import { tick } from './scheduler.ts';
 import { checks, structuredChecks } from './verification.ts';
+import { errorStatus, executionStatus, finishRun, verdict } from './run-state.ts';
 
 /** How often a tester or reviewer may send a ticket back before a human is asked. */
 const PING_PONG_LIMIT=3;
@@ -61,8 +63,8 @@ export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,
   const abort=()=>command('git',['merge','--abort'],cwd);
   if(output.outcome==='blocked') {
     await abort();
-    if(output.errorType!=='quota'&&classify(output.summary)!=='quota') throw Error(output.summary);
-    run("UPDATE runs SET status='blocked',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json(output),id);
+    if(output.errorType!=='quota'&&classify(output.summary)!=='quota') throw Object.assign(Error(output.summary),{runStatus:executionStatus(output)});
+    finishRun(id,'blocked',output);
     requeueAfterQuota(id,ticket,record.role,output.summary);
     return false;
   }
@@ -73,7 +75,7 @@ export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,
   }
   await abort();
   const message=`The tester could not resolve the merge conflict in ${files.join(', ')}.`;
-  run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:message,files}),id);
+  finishRun(id,'blocked',{error:message,files});
   event(id,'error',message);
   routeConflict(ticket.id,message);
   return false;
@@ -82,6 +84,8 @@ export async function perform(id:number) {
   const controller=new AbortController(); controllers.set(id,controller);
   const record=row('SELECT * FROM runs WHERE id=?',id)!; const ticket=row('SELECT * FROM tickets WHERE id=?',record.ticket_id)!; const p=project(ticket); const role=record.role as Role;
   let cwd=resolve(p.repo_path);
+  // Set once the agent's result, including structured checks, is final.
+  let completed:AgentOutput|undefined;
   // A cancelled run loses its screenshot access at once, every other run when it ends (see finally).
   controller.signal.addEventListener('abort',()=>revokeCaptureGrants(id),{once:true});
   try {
@@ -131,11 +135,16 @@ export async function perform(id:number) {
     }
     event(id,'result',output.summary);
     if(output.errorType!=='quota'&&classify(output.summary)!=='quota') clearCooldown(record.provider,record.model);
-    await applyResult(ticket,p,role,output,id,cwd);
-    run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output),id);
+    completed=output;
+    const override=await applyResult(ticket,p,role,output,id,cwd);
+    if(override) finishRun(id,override.status,{...output,error:override.error});
+    else finishRun(id,executionStatus(output),output,verdict(role,output));
   } catch(e) {
     const message=String(e); const category=controller.signal.aborted?'cancelled':classify(message);
-    run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',category==='cancelled'?'cancelled':'blocked',json({error:message}),id);
+    // A tester's or reviewer's verdict stands even if a later step, such as reading GitHub checks, fails.
+    const concluded=category!=='cancelled'&&(role==='test'||role==='review')&&completed&&executionStatus(completed)==='complete'?completed:undefined;
+    if(concluded) finishRun(id,'complete',{...concluded,error:message},verdict(role,concluded));
+    else finishRun(id,(category!=='cancelled'&&(e as {runStatus?:RunStatus}).runStatus)||errorStatus(category),{...completed,error:message});
     event(id,'error',message);
     if(category==='quota') { requeueAfterQuota(id,ticket,role,message); return; }
     failTicket(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
@@ -143,7 +152,8 @@ export async function perform(id:number) {
 }
 /** Free text from an agent is only trusted for unmistakable categories; anything else is worth a retry. */
 function reportedCategory(summary:string) { const kind=classify(summary); return kind==='quota'||kind==='prerequisite'?kind:'blocked'; }
-export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,cwd:string) {
+/** Routes the ticket. Returns a value only when the run must not be recorded with the agent's own result. */
+export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,cwd:string):Promise<{status:RunStatus;error:string}|void> {
   const latest=row('SELECT * FROM tickets WHERE id=?',ticket.id)!;
   const { agent }=parse<any>(row('SELECT snapshot FROM runs WHERE id=?',id)?.snapshot||'{}',{});
   const labels: Record<string,string> = { clarify: 'Clarification', implement: 'Implementation', test: 'Test', review: 'Review' };
@@ -181,7 +191,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
       update(ticket.id,'draft','needs_human','No implementation changes to commit');return;
     }
     const unresolved=await unresolvedConflicts(cwd);
-    if(unresolved.length) { routeConflict(ticket.id,`The agent left unresolved conflict markers in: ${unresolved.join(', ')}.`); return; }
+    if(unresolved.length) { const error=`The agent left unresolved conflict markers in: ${unresolved.join(', ')}.`; routeConflict(ticket.id,error); return {status:'blocked',error}; }
     await git(['add','-A'],cwd);
     await git(['add','-f',ticketPath],cwd);
     const staged=await command('git',['diff','--cached','--quiet'],cwd);
@@ -221,7 +231,7 @@ export function recover() {
   // Work that a restart cut off goes straight back into the queue; no manual resume needed.
   const orphaned=rows("SELECT * FROM runs WHERE status='running'");
   for(const item of orphaned) {
-    run("UPDATE runs SET status='interrupted',ended_at=CURRENT_TIMESTAMP WHERE id=?",item.id);
+    finishRun(item.id,'failed',{error:'The run was interrupted by a restart of DarkFab.'});
     const ticket=row('SELECT * FROM tickets WHERE id=?',item.ticket_id);
     if(ticket?.status==='progress' && !ticket.flag && item.role==='implement') {
       update(ticket.id,'todo');

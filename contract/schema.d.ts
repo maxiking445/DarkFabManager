@@ -1359,7 +1359,20 @@ export interface components {
             role: string;
             provider: string;
             model: string;
-            status: string;
+            /**
+             * @description Technical execution state
+             * @enum {string}
+             */
+            status: "queued" | "running" | "complete" | "failed" | "cancelled" | "blocked";
+            /**
+             * @description What the agent concluded. Null without a reliable result.
+             * @enum {string|null}
+             */
+            verdict?: "pass" | "test_failed" | "review_rejected" | "repair_requested" | null;
+            /** @description Agent findings (summary, evidence, questions, conflicts) or error details */
+            result?: {
+                [key: string]: unknown;
+            };
         };
         Run: components["schemas"]["RunSummary"] & {
             job_id?: number | null;
@@ -1372,10 +1385,9 @@ export interface components {
             worktree?: string;
             head_sha?: string;
             base_sha?: string;
+            /** @description Status stored before execution state and verdict were separated */
+            legacy_status?: string | null;
             snapshot?: components["schemas"]["InstructionSnapshot"];
-            result?: {
-                [key: string]: unknown;
-            };
         };
         RunEvent: {
             id: number;
@@ -1499,6 +1511,7 @@ export interface components {
         JobLastRun: {
             id: number;
             status: string;
+            verdict?: string | null;
             /** @description result.outcome of the run */
             outcome?: string | null;
             /** @description UTC, YYYY-MM-DD HH:MM:SS */

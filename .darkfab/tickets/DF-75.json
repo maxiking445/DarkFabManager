@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 75,
+  "project_id": 1,
+  "title": "Distinguish test findings from failed Run execution",
+  "description": "The Runs view currently makes a completed test run with a negative verdict look like a technical Run failure. This obscures the normal repair loop and overstates system errors. Related to DF-47 error display and DF-25 test/review flow.",
+  "acceptance": "A completed test with failing assertions is shown as 'Test failed' and the ticket returns to implementation with the findings. An agent/process failure is shown as 'Failed' with the error details. Run filters, status badges and persisted history display the distinction consistently.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Separate execution failure from a completed agent verdict in run state and presentation. A test agent that completes its work and finds failing tests or unmet acceptance criteria gets a clear label such as 'Test failed' or 'Repair requested', with its findings visible; the ticket follows the existing return-to-implementation repair flow. Reserve the generic red 'Failed' Run status for a real execution or application problem that prevents a reliable verdict, such as a crashed process or internal error. Apply equivalent role-specific labels to completed review rejections without masking their findings.",
+  "unacceptable_behavior": "Labeling a normal negative test verdict as a crashed Run, marking an execution crash as an ordinary test finding, or changing the existing ticket repair/escalation rules.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

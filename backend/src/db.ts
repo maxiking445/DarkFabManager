@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { negativeVerdict } from '@darkfab/contract/run-state';
 
 const file = join(process.env.DATA_DIR || './data', 'manager.sqlite');
 mkdirSync(dirname(file), { recursive: true });
@@ -251,6 +252,23 @@ if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='job
     ALTER TABLE runs ADD COLUMN requested_at TEXT;
     CREATE INDEX runs_job ON runs(job_id,id);
     COMMIT;`);
+}
+
+// Runs record execution state and agent verdict separately. legacy_status keeps what was stored before.
+if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='verdict')) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec('ALTER TABLE runs ADD COLUMN verdict TEXT; ALTER TABLE runs ADD COLUMN legacy_status TEXT');
+    const migrate=db.prepare('UPDATE runs SET status=?,verdict=?,legacy_status=? WHERE id=?');
+    const checked=db.prepare("SELECT 1 FROM checks WHERE run_id=? AND status='fail'");
+    for(const old of db.prepare("SELECT id,role,status,result FROM runs WHERE status IN ('pass','fail','interrupted')").all() as any[]) {
+      // A stored 'fail' only counts as a verdict when the result or a check proves it.
+      const negative=old.status==='fail'&&(parse<any>(old.result,null)?.outcome==='fail'||!!checked.get(old.id));
+      const status=old.status==='pass'||negative?'complete':'failed';
+      migrate.run(status,old.status==='pass'?'pass':negative?negativeVerdict(old.role):null,old.status,old.id);
+    }
+    db.exec('COMMIT');
+  } catch(error) { db.exec('ROLLBACK'); throw error; }
 }
 
 let inTransaction=false,pendingFlush=false,pendingQueueSync=false;

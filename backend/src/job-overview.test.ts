@@ -26,7 +26,7 @@ test('GET /state reports the latest actual run of each job from the whole histor
 
   const jobs = async () => (await app.inject({ method: 'GET', url: '/api/state' })).json().jobs;
   const [ran, never] = await jobs();
-  assert.deepEqual(ran.last_run, { id: latest, status: 'pass', outcome: 'pass', started_at: '2026-01-02 10:00:00' });
+  assert.deepEqual(ran.last_run, { id: latest, status: 'pass', verdict: null, outcome: 'pass', started_at: '2026-01-02 10:00:00' });
   assert.equal(ran.queued, true);
   assert.equal(never.last_run, null);
   assert.equal(never.queued, false);

@@ -5,6 +5,7 @@ import { Fa } from './Fa.tsx';
 const icons: Record<string, IconDefinition> = {
   done: faCircleCheck, pass: faCircleCheck, available: faCircleCheck, configured: faCircleCheck, 'signed-in': faCircleCheck,
   progress: faCircleNotch, running: faCircleNotch, test: faCircleNotch,
+  complete: faCircleCheck, failed: faCircleXmark, 'test-failed': faTriangleExclamation, 'review-rejected': faTriangleExclamation, 'repair-requested': faTriangleExclamation,
   conflict: faCircleXmark, fail: faCircleXmark, 'checks-failed': faCircleXmark, unavailable: faCircleXmark,
   question: faTriangleExclamation, blocked: faTriangleExclamation, environment: faTriangleExclamation,
   'needs-human': faTriangleExclamation, auth: faTriangleExclamation, quota: faTriangleExclamation, interrupted: faTriangleExclamation,

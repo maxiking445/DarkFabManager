@@ -6,7 +6,7 @@ import { RunActivity } from './RunActivity.tsx';
 
 const catalog = [{ key: 'implement', name: 'Developer' }];
 const render = (runs: [number, string, string][]) => renderToStaticMarkup(createElement(RunActivity, {
-  ticketId: 7, catalog, runs: runs.map(([ticket_id, role, status]) => ({ ticket_id, role, status }))
+  ticketId: 7, catalog, runs: runs.map(([ticket_id, role, status]) => ({ ticket_id, role, status: status as 'running' }))
 }));
 
 test('a running run shows an indeterminate progress bar with the role name', () => {

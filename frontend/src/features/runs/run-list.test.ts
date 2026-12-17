@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { RunList } from './RunList.tsx';
+import { RunBadge } from './RunResult.tsx';
 import { mergeEvents } from '../../lib/events.ts';
 
 const runs = [3,2,1].map(id => ({
-  id, ticket_id: 17, role: 'test', provider: 'local', model: 'test', status: 'running'
+  id, ticket_id: 17, role: 'test', provider: 'local', model: 'test', status: 'running' as const
 }));
 const event = (id: number) => ({id, created_at: 'now', kind: 'log', message: 'output ' + id});
 
@@ -58,12 +59,35 @@ test('history and live output overlap without losing or repeating events', () =>
 test('job history distinguishes manual and scheduled runs, including global jobs',()=>{
   const html=renderToStaticMarkup(createElement(RunList,{
     runs:[
-      {...runs[0],ticket_id:0,job_title:'Report',trigger_source:'manual'},
-      {...runs[1],job_title:'Inspect',trigger_source:'scheduled'}
+      {...runs[0],ticket_id:0,job_title:'Report',trigger_source:'manual' as const},
+      {...runs[1],job_title:'Inspect',trigger_source:'scheduled' as const}
     ],
     selected:null,events:[],placeholder:'',projectId:8,cancel:()=>{}
   }));
   assert.match(html,/Global · Manual · Report/);
   assert.match(html,/DF-17 · Scheduled · Inspect/);
   assert.doesNotMatch(html,/DF-0/);
+});
+
+const finished=[
+  {...runs[0],id:6,status:'complete' as const,verdict:'test_failed' as const,result:{summary:'2 assertions failed',evidence:['expected 1, got 2']}},
+  {...runs[0],id:5,role:'review',status:'complete' as const,verdict:'review_rejected' as const,result:{summary:'Unsafe query'}},
+  {...runs[0],id:4,status:'failed' as const,verdict:null,result:{error:'process crashed'}}
+];
+const list=(extra: object)=>renderToStaticMarkup(createElement(RunList,{runs:finished,selected:null,events:[],placeholder:'',projectId:8,cancel:()=>{},...extra}));
+
+test('badges separate negative verdicts from execution failures and show their findings',()=>{
+  const html=list({});
+  assert.match(html,/badge test-failed.*Test failed.*badge review-rejected.*Review rejected.*badge failed.*Failed/);
+  assert.match(list({selected:finished[0]}),/2 assertions failed.*expected 1, got 2/);
+  assert.match(list({selected:finished[2]}),/process crashed/);
+  assert.match(renderToStaticMarkup(createElement(RunBadge,{run:{status:'complete',verdict:'pass'}})),/badge complete.*Complete/);
+});
+
+test('execution state and verdict filters combine',()=>{
+  const ids=(status: string,verdict: string)=>[...list({filter:{status,verdict}}).matchAll(/#(\d) · DF/g)].map(match=>Number(match[1]));
+  assert.deepEqual(ids('complete',''),[6,5]);
+  assert.deepEqual(ids('','review_rejected'),[5]);
+  assert.deepEqual(ids('failed',''),[4]);
+  assert.deepEqual(ids('failed','test_failed'),[]);
 });

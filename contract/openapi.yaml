@@ -1038,7 +1038,12 @@ components:
         role: { type: string }
         provider: { type: string }
         model: { type: string }
-        status: { type: string }
+        status: { type: string, enum: [queued, running, complete, failed, cancelled, blocked], description: Technical execution state }
+        verdict:
+          type: [string, 'null']
+          enum: [pass, test_failed, review_rejected, repair_requested, null]
+          description: What the agent concluded. Null without a reliable result.
+        result: { type: object, additionalProperties: true, description: 'Agent findings (summary, evidence, questions, conflicts) or error details' }
     Run:
       allOf:
         - $ref: '#/components/schemas/RunSummary'
@@ -1053,8 +1058,8 @@ components:
             worktree: { type: string }
             head_sha: { type: string }
             base_sha: { type: string }
+            legacy_status: { type: [string, 'null'], description: Status stored before execution state and verdict were separated }
             snapshot: { $ref: '#/components/schemas/InstructionSnapshot' }
-            result: { type: object, additionalProperties: true }
     RunEvent:
       type: object
       required: [id, kind, message]
@@ -1171,6 +1176,7 @@ components:
       properties:
         id: { type: integer }
         status: { type: string }
+        verdict: { type: [string, 'null'] }
         outcome: { type: [string, 'null'], description: 'result.outcome of the run' }
         started_at: { type: string, description: 'UTC, YYYY-MM-DD HH:MM:SS' }
     JobInput:
