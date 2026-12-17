@@ -9,6 +9,7 @@ import { jobView, projectView, runView, settings, ticketListView } from '../seri
 import { saveUserProfile, userProfile, userProfileSchema } from '../user-profile.ts';
 import { notificationSummary } from '../engine/notifications.ts';
 import { publish } from '../engine/events.ts';
+import { isUsageProvider, providerUsage } from '../services/provider-usage.ts';
 import { onboarding, onboardingSchema, saveOnboarding } from '../onboarding.ts';
 
 export async function systemRoutes(app: FastifyInstance) {
@@ -58,6 +59,13 @@ export async function systemRoutes(app: FastifyInstance) {
       if (result[provider]) (result[provider].paused ??= []).push(pause);
     }
     return result;
+  });
+
+  app.get('/api/providers/:provider/usage', async (req: any, reply) => {
+    const provider = String(req.params.provider);
+    if (!isUsageProvider(provider)) return bad(reply, 'Unknown provider', 404);
+    reply.header('Cache-Control', 'no-store');
+    return providerUsage(provider, req.query.refresh === 'true');
   });
 
   app.post('/api/providers/:provider/resume', async (req: any) => {

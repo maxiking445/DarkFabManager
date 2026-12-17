@@ -30,6 +30,8 @@ export const api = {
   resolveRunNotification: (id: number) => unwrap(client.POST('/api/notifications/runs/{id}/resolve', { params: { path: { id } } })),
   saveOnboarding: (body: Body<'OnboardingPatch'>) => unwrap(client.PUT('/api/onboarding', { body })),
   providers: () => unwrap(client.GET('/api/providers')),
+  providerUsage: (provider: string, refresh = false) =>
+    unwrap(client.GET('/api/providers/{provider}/usage', { params: { path: { provider }, query: refresh ? { refresh } : {} } })),
 
   // projects
   createProject: (body: Body<'ProjectInput'>) => unwrap(client.POST('/api/projects', { body })),
