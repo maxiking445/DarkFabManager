@@ -11,6 +11,8 @@ RUN npm ci
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN npx playwright install --with-deps chromium && chmod -R a+rX /ms-playwright && rm -rf /var/lib/apt/lists/*
 COPY . .
+RUN chmod 755 scripts/darkfab-browser.mjs && ln -s /app/scripts/darkfab-browser.mjs /usr/local/bin/darkfab-browser
+ENV DARKFAB_BROWSER=/usr/local/bin/darkfab-browser
 RUN npm run build
 # Security boundary for screenshot uploads: agents run as "node" and must not reach the upload token.
 # - /app stays owned by root, so they cannot replace the capture helper or the manager's code.

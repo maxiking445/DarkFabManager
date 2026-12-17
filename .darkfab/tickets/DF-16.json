@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 16,
+  "project_id": 1,
+  "title": "Provide headless Chromium to agents inside the container",
+  "description": "Agents may need to open and inspect the app, but the current manager image has no browser and an agent can attempt to start one on the host.",
+  "acceptance": "1. The built image contains a working headless browser and required libraries. 2. An agent can launch it from its normal container worktree and load the DarkFab UI through the container-appropriate URL. 3. A smoke check captures a screenshot or DOM output without host display access. 4. Agent instructions document the browser path, example command and URL addressing. 5. Container image build and browser smoke check pass in CI or an equivalent repeatable check.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "feature",
+  "desired_behavior": "Install and configure a headless Chromium-compatible browser in the agent/container environment, usable by the non-root agent process without a host display. Document its executable path and invocation in agent instructions or tool discovery so agents know it is available. Provide a practical way to inspect pages and capture screenshots or DOM evidence from inside Docker.",
+  "unacceptable_behavior": "Dependence on a host browser or GUI session, a browser installed but unavailable to agents, or browser startup requiring unsafe broad privileges.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

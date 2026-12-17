@@ -117,3 +117,36 @@ DarkFab does not change your computer's configuration and Docker Compose mounts 
 Use MCP's `list_agents`, `get_agent`, `create_agent`, `update_agent` and `delete_agent` to manage worker profiles. Agent IDs are numeric and the `roles` array uses role catalog keys. Use `list_roles`, `get_role`, `create_role`, `update_role` and `delete_role` to manage the catalog. A role's key is fixed at creation. Use `project_id` on `update_role` to save a project's instructions for that role. Omit it to edit global instructions.
 
 DarkFab blocks agent deletion while any ticket assignment, reviewer chain or schedule refers to the agent. Built-in roles and roles assigned to any agent are protected. Deleting an unassigned custom role also removes its global and project instructions.
+
+### Inspect DarkFab inside Docker
+
+Run these commands from any agent worktree in the manager container. The default URL is
+`http://127.0.0.1:3000/`, which serves the running manager. To inspect unbuilt changes,
+start the worktree's Vite server inside the same container and select its port.
+
+```sh
+/usr/local/bin/darkfab-browser > /tmp/manager.html
+/usr/local/bin/darkfab-browser /tmp/manager.png
+PORT=5173 /usr/local/bin/darkfab-browser /tmp/preview.png
+```
+
+The helper launches Playwright's bundled headless Chromium (`PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`) with a fresh Playwright context
+and filters page requests to the selected origin. Use only trusted local apps.
+The helper first starts Chromium with its process sandbox. It falls back to `--no-sandbox` only if
+user namespaces are unavailable (the case under Docker's default restrictions) and it is not running as root.
+The browser runs with the agent's filesystem permissions. No display, additional
+capabilities or host browser is needed.
+
+`/usr/local/bin/darkfab-browser` (also in `$DARKFAB_BROWSER`) is the command to use. The browser binary it starts
+is below `/ms-playwright`; its directory name changes with the Playwright version, so look it up with
+`find /ms-playwright -type f -name chrome-headless-shell`. Starting that binary yourself skips the sandbox
+handling and origin filter of the helper.
+
+Inside the container, `npm run smoke:browser` checks DOM and screenshot capture. It uses the manager already
+listening on `PORT`; if there is none, it starts one with a temporary data directory and stops it afterwards.
+Repeat the check on a new image from the repository root with Docker installed.
+
+```sh
+docker build -t darkfab-smoke .
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges darkfab-smoke sh scripts/browser-smoke.sh
+```
