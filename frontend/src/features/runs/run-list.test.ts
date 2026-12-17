@@ -64,7 +64,7 @@ test('job history distinguishes manual and scheduled runs, including global jobs
     selected:null,events:[],placeholder:'',projectId:8,cancel:()=>{}
   }));
   assert.match(html,/Global · Manual · Report/);
-  assert.match(html,/DF-17 · Scheduled · Inspect/);
+  assert.match(html,/DF-17 · Scheduler · Inspect/);
   assert.doesNotMatch(html,/DF-0/);
 });
 
@@ -94,3 +94,17 @@ test('cancelled and interrupted runs keep their labels and show errors when pres
     assert.match(html, /Error summary<\/strong> <span>Error: stopped early/);
   }
 });
+
+test('run details link to the scheduled job; ticket workflow runs have no job link', () => {
+  const job = { ...runs[0], job_id: 4, job_title: 'Inspect', trigger_source: 'manual' as const, requested_at: '2026-01-02 10:00:00' };
+  const render = (run: typeof job | typeof runs[number]) => renderToStaticMarkup(createElement(RunList, { runs: [run], selected: run, events: [], placeholder: '', projectId: 8, cancel: () => {} }));
+  assert.match(render(job), /Scheduled job: <a href="#\/settings\/scheduler\?project=8&amp;job=4">Inspect<\/a>/);
+  assert.match(render(job), /Requested /);
+  assert.doesNotMatch(render(runs[0]), /Scheduled job/);
+  assert.equal(runSource(job), 'manual');
+  assert.equal(runSource(runs[0]), 'workflow');
+  assert.deepEqual(parseRoute('#/settings/scheduler?project=8&job=4'), { view: 'settings', projectId: 8, selected: 0, selectedRun: 0, tab: 'scheduler', job: 4, invalid: false });
+  assert.equal(parseRoute('#/runs?job=4').invalid, true);
+});
+
+import { runSource } from './RunList.tsx';

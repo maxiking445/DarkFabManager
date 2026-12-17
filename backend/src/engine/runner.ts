@@ -6,6 +6,7 @@ import { redact, describeError, failureReport } from '../redact.ts';
 import { refreshManagedBase } from '../repositories.ts';
 import { executeAgent, redactOutput, type Role, type AgentOutput } from '../agents.ts';
 import { project, prompt } from './context.ts';
+import { blockedServers } from '../tool-catalog.ts';
 import { comment, event, publish, setting, update } from './events.ts';
 import { finishAgentAssignment } from './assignees.ts';
 import { git, keepUnfinishedWork, merging, pushBranch, setAsideLeftovers, workspace } from './git.ts';
@@ -57,7 +58,7 @@ export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,
   const id=Number(record.id),snapshot=parse<any>(record.snapshot,{});
   comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}. The tester resolves them.`);
   const task=`\n\nMERGE CONFLICT TASK: ${p.target_branch} is being merged into this branch and left conflicts in: ${files.join(', ')}. Resolve them so that both the ticket's changes and the changes already on ${p.target_branch} keep working, remove all conflict markers, then run the build and tests. Do not run git commit, git push or git merge --abort; the manager commits.`;
-  const output=redactOutput(await executeAgent({role:'implement',provider:record.provider,model:record.model,prompt:prompt({...snapshot,role:'implement'})+task+(capture?.prompt||''),env:capture?.env,cwd,signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null))}}));
+  const output=redactOutput(await executeAgent({role:'implement',blockedTools:blockedServers(record.provider),provider:record.provider,model:record.model,prompt:prompt({...snapshot,role:'implement'})+task+(capture?.prompt||''),env:capture?.env,cwd,signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null))}}));
   const request=redact(`${record.role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`);
   if(signal.aborted) throw Error('Run cancelled by user');
   const abort=()=>command('git',['merge','--abort'],cwd);
@@ -122,7 +123,7 @@ export async function perform(id:number) {
     event(id,'start',`${role} via ${record.provider}${record.model?` (${record.model})`:''}`);
     const snapshot=parse<any>(record.snapshot,{});
     const overrides=Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null));
-    let output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt+capture.prompt,env:capture.env,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
+    let output=await executeAgent({role,blockedTools:blockedServers(record.provider),provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt+capture.prompt,env:capture.env,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
     if(controller.signal.aborted) throw Error('Run cancelled by user');
     // Judged before the manager's own checks below, which say nothing about the provider.
     const succeeded=providerSucceeded(output);

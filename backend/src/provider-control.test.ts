@@ -170,4 +170,21 @@ esac
     assert.equal(row('SELECT status FROM runs WHERE id=?', older)!.status, 'pass', `${label}: the older run succeeds`);
     assert.deepEqual(cooldowns(), [newer], `${label}: the newer pause survives`);
   }
+
+  // A global job of a disabled provider waits in the queue and starts when the provider is enabled.
+  run('DELETE FROM agent_cooldowns');
+  run("UPDATE tickets SET status='done',flag=''");
+  mode('ok');
+  await call('PUT', '/api/providers/codex/enabled', { enabled: false });
+  // Its own job: the same one cannot be requested again within two seconds.
+  const jobId = Number(run("INSERT INTO scheduled_jobs(title,instructions,utc_time,scope,enabled) VALUES ('Waiting','Report','00:00','global',0)").lastInsertRowid);
+  const waiting = (triggerJob(jobId) as { runId: number }).runId;
+  const status = () => row('SELECT status FROM runs WHERE id=?', waiting)!.status;
+  await call('POST', '/api/workers/resume');
+  assert.equal(status(), 'queued', 'a disabled provider gets no global work');
+  assert.equal(queue().find(entry => entry.run_id === waiting)!.reason, 'Provider codex is disabled');
+  await call('PUT', '/api/providers/codex/enabled', { enabled: true });
+  assert.equal(status(), 'running');
+  await settle();
+  assert.equal(status(), 'pass');
 });

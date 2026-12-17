@@ -31,6 +31,6 @@ export function Sidebar({ view, projectId, settingsTab }: Props) {
     {WORKSPACE.map(item)}
     <div className="side-label">CONFIGURATION</div>
     {CONFIGURATION.map(item)}
-    <div className="side-bottom"><div className="online-dot" /> Local workspace · MCP ready</div>
+    <div className="side-bottom"><div className="online-dot" /> Local workspace</div>
   </aside>;
 }

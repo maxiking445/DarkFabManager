@@ -22,3 +22,6 @@
 .screenshot-thumbnail img{display:block;max-width:100%}
 .screenshot-thumbnail:disabled{cursor:default;padding:12px;color:#777d91;font-size:12px}
 .screenshot-full{display:block;max-width:100%;height:auto;margin:0 auto}
+.run-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin-bottom:16px}
+.run-filters .field{margin:0;min-width:180px}
+.job-table tr.is-linked{outline:2px solid #8b7cf6;outline-offset:-2px}
