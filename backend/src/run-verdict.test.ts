@@ -38,5 +38,12 @@ test('a failing test verdict completes the run and returns the ticket; a crashed
     assert.deepEqual([crashed.run.status, crashed.run.verdict], ['failed', null]);
     assert.match(crashed.run.result, /segmentation fault/);
     assert.deepEqual([crashed.ticket.status, crashed.ticket.flag, crashed.ticket.repair_count], ['test', 'blocked', 0]);
+
+    // A valid verdict does not count when the process then crashes.
+    agent(`process.stdout.write(${JSON.stringify(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(result) } }) + '\n')},()=>process.stderr.write('segmentation fault',()=>process.exit(139)))`);
+    const late = await attempt();
+    assert.deepEqual([late.run.status, late.run.verdict], ['failed', null]);
+    assert.match(late.run.result, /exited with code 139: segmentation fault/);
+    assert.deepEqual([late.ticket.status, late.ticket.repair_count], ['test', 0]);
   } finally { db.close(); process.env.PATH = oldPath; rmSync(dir, { recursive: true, force: true }); }
 });
