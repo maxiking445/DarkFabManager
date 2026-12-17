@@ -65,6 +65,11 @@ export const api = {
   previewInstructions: (id: number, role: string) =>
     unwrap(client.GET('/api/tickets/{id}/instructions/{role}', { params: { path: { id, role } } })),
 
+  // attachments
+  uploadImage: (file: File) => unwrap(client.POST('/api/attachments', {
+    body: file as unknown as string, bodySerializer: () => file, headers: { 'Content-Type': file.type }
+  })),
+
   // runs and jobs
   run: (id: number) => unwrap(client.GET('/api/runs/{id}', { params: { path: { id } } })),
   runEvents: (id: number) => unwrap(client.GET('/api/runs/{id}/events', { params: { path: { id } } })),

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { plainPreview } from '../markdown/rules.ts';
 import { faArrowUpRightFromSquare, faClock } from '@fortawesome/free-solid-svg-icons';
 import { Fa } from '../../components/ui/Fa.tsx';
 import type { Ticket } from '../../services/types.ts';
@@ -12,7 +13,7 @@ export function TicketCardContent({ ticket, activity }: { ticket: Ticket; activi
       <span>DF-{ticket.id}</span>
     </div>
     <strong>{ticket.title}</strong>
-    <p>{ticket.description || 'No description yet'}</p>
+    <p>{plainPreview(ticket.description) || 'No description yet'}</p>
     {activity}
     <div className="card-foot">
       {ticket.flag ? <Badge status={ticket.flag} /> : <span className="muted">No blockers</span>}
