@@ -8,7 +8,7 @@ import { syncAssignee } from './assignees.ts';
 import { redact, describeError, failureReport } from '../redact.ts';
 import { nextRun } from './cron-jobs.ts';
 import { classify } from '../process.ts';
-import { clearCooldown, deferTrial, pauseAgent, pauseReason, providerSucceeded } from './cooldown.ts';
+import { clearCooldown, deferTrial, pauseAgent, pauseMark, pauseReason, providerSucceeded } from './cooldown.ts';
 import { providerDisabled } from './providers.ts';
 
 async function performGlobalJob(job:any,id:number) {
@@ -18,14 +18,15 @@ async function performGlobalJob(job:any,id:number) {
   controllers.set(id,controller);
   const request=redact(`global job "${job.title}" via ${agent?.provider||'codex'}${agent?.model?` (${agent.model})`:''}`);
   const provider=agent?.provider||'codex', model=agent?.model||'';
+  const mark=pauseMark();
   try {
     const result=await executeAgent({role:'implement',provider:agent?.provider||'codex',model:agent?.model||'',cwd:resolve(process.env.PROJECT_ROOT||process.cwd()),signal:controller.signal,timeout:60*60*1000,permissions,prompt:`You are running the scheduled global runner job "${job.title}". ${job.instructions}\n\nYou have no single project context. Use the DarkFab Manager MCP endpoint at http://127.0.0.1:${process.env.PORT||3000}/mcp (JSON-RPC over POST) to list projects and tickets, then inspect the relevant GitHub repositories with the available tools. Follow the requested policy for comments, drafts, merges and approvals. Do not merge unless the job explicitly allows it. Return a structured report with every repository and action.`,log:message=>{event(id,'log',message);publish('runner',{jobId:job.id,message})}});
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',controller.signal.aborted?'cancelled':result.outcome,json(result.outcome==='pass'?result:{...result,request}),id);
     event(id,'result',result.summary);
     if(!controller.signal.aborted) {
-      if(providerSucceeded(result)) clearCooldown(provider,model);
+      if(providerSucceeded(result)) clearCooldown(provider,model,mark);
       else if(result.errorType==='quota'||classify(result.summary)==='quota') pauseAgent(provider,model,result.summary);
-      else deferTrial(provider,model);
+      else deferTrial(provider,model,mark);
     }
     if(result.outcome!=='pass') event(id,'error',failureReport(request,result));
     publish('runner',{jobId:job.id,result});
@@ -33,7 +34,7 @@ async function performGlobalJob(job:any,id:number) {
     const message=redact(describeError(error));
     if(!controller.signal.aborted) {
       if(classify(message)==='quota') pauseAgent(provider,model,message);
-      else deferTrial(provider,model);
+      else deferTrial(provider,model,mark);
     }
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',controller.signal.aborted?'cancelled':'blocked',json({error:message,request}),id);
     event(id,'error',failureReport(request,{summary:message}));

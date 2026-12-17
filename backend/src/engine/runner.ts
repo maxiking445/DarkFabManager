@@ -11,7 +11,7 @@ import { finishAgentAssignment } from './assignees.ts';
 import { git, keepUnfinishedWork, merging, pushBranch, setAsideLeftovers, workspace } from './git.ts';
 import { failTicket, needHuman } from './retry.ts';
 import { createPr, merge, routeConflict, routeFailedChecks } from './pull-requests.ts';
-import { clearCooldown, deferTrial, providerSucceeded, requeueAfterQuota } from './cooldown.ts';
+import { clearCooldown, deferTrial, pauseMark, providerSucceeded, requeueAfterQuota } from './cooldown.ts';
 import { controllers } from './run-control.ts';
 import { captureAccess, revokeCaptureGrants } from '../services/capture-grants.ts';
 import { tick } from './scheduler.ts';
@@ -47,7 +47,7 @@ export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
  * Merges the target branch before testing. The tester resolves conflicts itself, with write access;
  * only if that fails the ticket goes back to the implementer. Returns false when testing cannot continue.
  */
-export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,signal:AbortSignal,capture?:ReturnType<typeof captureAccess>) {
+export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,signal:AbortSignal,capture?:ReturnType<typeof captureAccess>,mark=pauseMark()) {
   const identity=['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local'];
   const base=await git(['rev-parse','FETCH_HEAD'],cwd);
   const merged=await command('git',[...identity,'merge','--no-edit',base],cwd);
@@ -70,8 +70,8 @@ export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,
     requeueAfterQuota(id,ticket,record.role,output.summary);
     return false;
   }
-  if(providerSucceeded(output)) clearCooldown(record.provider,record.model);
-  else deferTrial(record.provider,record.model);
+  if(providerSucceeded(output)) clearCooldown(record.provider,record.model,mark);
+  else deferTrial(record.provider,record.model,mark);
   if(output.outcome==='pass'&&!(await unresolvedConflicts(cwd)).length) {
     await git(['add','-A'],cwd);
     if(await merging(cwd)) await git([...identity,'commit','--no-edit'],cwd);
@@ -86,6 +86,7 @@ export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,
 }
 export async function perform(id:number) {
   const controller=new AbortController(); controllers.set(id,controller);
+  const mark=pauseMark();
   const record=row('SELECT * FROM runs WHERE id=?',id)!; const ticket=row('SELECT * FROM tickets WHERE id=?',record.ticket_id)!; const p=project(ticket); const role=record.role as Role;
   let cwd=resolve(p.repo_path);
   const request=redact(`${role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`);
@@ -103,7 +104,7 @@ export async function perform(id:number) {
       const currentBase=await git(['rev-parse','FETCH_HEAD'],cwd);
       const mergeBase=await git(['merge-base','HEAD','FETCH_HEAD'],cwd);
       if(currentBase!==mergeBase) {
-        if(!await mergeTargetForTest(ticket,p,cwd,record,controller.signal,capture)) return;
+        if(!await mergeTargetForTest(ticket,p,cwd,record,controller.signal,capture,mark)) return;
         await pushBranch(cwd,ticket.branch||`darkfab/ticket-${ticket.id}`);
       }
     }
@@ -141,8 +142,8 @@ export async function perform(id:number) {
     output=redactOutput(output);
     event(id,'result',output.summary);
     if(output.outcome!=='pass') event(id,'error',failureReport(request,output));
-    if(succeeded) clearCooldown(record.provider,record.model);
-    else if(output.errorType!=='quota'&&classify(output.summary)!=='quota') deferTrial(record.provider,record.model);
+    if(succeeded) clearCooldown(record.provider,record.model,mark);
+    else if(output.errorType!=='quota'&&classify(output.summary)!=='quota') deferTrial(record.provider,record.model,mark);
     await applyResult(ticket,p,role,output,id,cwd);
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output.outcome==='pass'?output:{...output,request}),id);
   } catch(e) {
@@ -150,7 +151,7 @@ export async function perform(id:number) {
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',category==='cancelled'?'cancelled':'blocked',json({error:message,request}),id);
     event(id,'error',failureReport(request,{summary:message}));
     if(category==='quota') { requeueAfterQuota(id,ticket,role,message); return; }
-    if(category!=='cancelled') deferTrial(record.provider,record.model);
+    if(category!=='cancelled') deferTrial(record.provider,record.model,mark);
     failTicket(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
   } finally { revokeCaptureGrants(id); controllers.delete(id); publish('ticket',{ticketId:ticket.id}); void tick(); }
 }

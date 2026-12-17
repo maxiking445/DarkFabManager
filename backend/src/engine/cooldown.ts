@@ -34,6 +34,17 @@ export function parseResetTime(message: string, now = new Date()): Date | undefi
   }
 }
 
+/**
+ * Orders quota pauses against run starts, so an older overlapping run cannot undo a newer pause.
+ * In memory is enough: a restart interrupts every run, and stored pauses then predate all new ones.
+ */
+let pauseSequence = 0;
+const pausedAt = new Map<string, number>();
+const agentKey = (provider: string, model: string) => JSON.stringify([provider, model]);
+/** Taken when a run starts, and handed back when its result is recorded. */
+export const pauseMark = () => pauseSequence;
+const pausedSince = (provider: string, model: string, mark: number) => (pausedAt.get(agentKey(provider, model)) || 0) > mark;
+
 /** Takes an agent (provider + model) out of dispatching until the provider should accept work again. */
 export function pauseAgent(provider: string, model: string, message: string, now = new Date()): Cooldown {
   const attempts = Number(row('SELECT attempts FROM agent_cooldowns WHERE provider=? AND model=?', provider, model)?.attempts || 0) + 1;
@@ -42,6 +53,7 @@ export function pauseAgent(provider: string, model: string, message: string, now
   const wait = reported ? Math.min(MAX_REPORTED_WAIT, Math.max(MIN, reported.getTime() - now.getTime())) : backoffMs(attempts);
   const cooldown = { provider, model, until: new Date(now.getTime() + wait).toISOString(), reason: message.replace(/\s+/g, ' ').trim().slice(0, 240), attempts, unverified: false };
   run('INSERT OR REPLACE INTO agent_cooldowns(provider,model,until,reason,attempts,unverified) VALUES (?,?,?,?,?,0)', cooldown.provider, cooldown.model, cooldown.until, cooldown.reason, cooldown.attempts);
+  pausedAt.set(agentKey(provider, model), ++pauseSequence);
   return cooldown;
 }
 
@@ -51,7 +63,8 @@ export function retryCooldown(provider: string, model: string, now = new Date())
 }
 
 /** A trial that neither succeeded nor hit the limit proves nothing: wait longer before the next one. */
-export function deferTrial(provider: string, model: string, now = new Date()) {
+export function deferTrial(provider: string, model: string, mark: number, now = new Date()) {
+  if (pausedSince(provider, model, mark)) return;
   const cooldown = row('SELECT until,attempts FROM agent_cooldowns WHERE provider=? AND model=?', provider, model);
   if (!cooldown || new Date(cooldown.until) > now) return;
   const attempts = Number(cooldown.attempts) + 1;
@@ -66,8 +79,9 @@ export function providerSucceeded(output: { outcome: string; errorType?: string 
   return output.outcome === 'pass' && !output.errorType;
 }
 
-/** Only call after a confirmed success. */
-export function clearCooldown(provider: string, model: string) {
+/** Only call after a confirmed success. A pause recorded after the run started stays. */
+export function clearCooldown(provider: string, model: string, mark: number) {
+  if (pausedSince(provider, model, mark)) return;
   run('DELETE FROM agent_cooldowns WHERE provider=? AND model=?', provider, model);
 }
 

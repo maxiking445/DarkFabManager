@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,8 +11,11 @@ test('provider switches block new work, and only a successful trial ends a quota
   writeFileSync(join(dir, 'answer'), answer + '\n');
   writeFileSync(join(dir, 'codex'), `#!/bin/sh
 cat >/dev/null
+mode="$(cat '${dir}/mode')"
+: > '${dir}/started'
 sleep 0.3
-case "$(cat '${dir}/mode')" in
+case "$mode" in
+  slow) sleep 2; cat '${dir}/answer' ;;
   quota) echo 'Usage limit reached. Try again in 2 hours.' >&2; exit 1 ;;
   broken) echo 'segmentation fault' >&2; exit 1 ;;
   *) cat '${dir}/answer' ;;
@@ -113,4 +116,34 @@ esac
   assert.equal(cooldowns().length, 1, 'not recovered before the trial has succeeded');
   await settle();
   assert.equal(cooldowns().length, 0);
+
+  // Overlapping runs: a success that started before a quota error must not erase the newer pause.
+  const { triggerJob } = await import('./engine/jobs.ts');
+  run("UPDATE tickets SET status='done',flag=''");
+  run("UPDATE settings SET value=? WHERE key='limits'", JSON.stringify({ clarify: 3, implement: 1, test: 0 }));
+  run("INSERT INTO scheduled_jobs(title,instructions,utc_time,scope,enabled) VALUES ('Global','Report','00:00','global',0)");
+  const startOlder = async (start: () => unknown) => {
+    rmSync(join(dir, 'started'), { force: true });
+    mode('slow');
+    await start();
+    while (!existsSync(join(dir, 'started'))) await new Promise(resolve => setTimeout(resolve, 20));
+  };
+  for (const [label, start] of [
+    ['ticket run', async () => { add(); await tick(); }],
+    ['global job', () => triggerJob(1)],
+  ] as const) {
+    run('DELETE FROM agent_cooldowns');
+    run("UPDATE tickets SET status='done',flag=''");
+    await startOlder(start);
+    const older = running()[0].id;
+    mode('quota');
+    add();
+    await tick();
+    assert.equal(running().length, 2, `${label}: runs overlap`);
+    while (running().length > 1) await new Promise(resolve => setTimeout(resolve, 20));
+    const [newer] = cooldowns();
+    await settle();
+    assert.equal(row('SELECT status FROM runs WHERE id=?', older)!.status, 'pass', `${label}: the older run succeeds`);
+    assert.deepEqual(cooldowns(), [newer], `${label}: the newer pause survives`);
+  }
 });
