@@ -18,3 +18,7 @@
 .run-row{display:flex;align-items:center;padding:8px 16px;border-bottom:1px solid #303342}
 .run-row a:first-child{flex:1;background:none;border:0;color:#d8dbe6;text-align:left;padding:10px;display:flex;align-items:center;gap:15px;font-size:12px}
 .run-row span{color:#8990a2}
+.screenshot-thumbnail{display:block;padding:0;border:1px solid #303342;background:none;max-width:320px;cursor:zoom-in}
+.screenshot-thumbnail img{display:block;max-width:100%}
+.screenshot-thumbnail:disabled{cursor:default;padding:12px;color:#777d91;font-size:12px}
+.screenshot-full{display:block;max-width:100%;height:auto;margin:0 auto}
