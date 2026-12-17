@@ -30,7 +30,7 @@ export function isExcluded(path: string) {
   return path.split('/').some(part => EXCLUDED_NAMES.some(rule => rule.test(part.toLowerCase())));
 }
 
-// Best effort: well-known secret formats only.
+// Best effort: well-known secret formats and values assigned to secret-sounding names.
 const SECRET_CONTENT = [
   /-----BEGIN [A-Z0-9 ]*(PRIVATE KEY|CERTIFICATE)/,
   /\b(AKIA|ASIA)[0-9A-Z]{16}\b/,
@@ -38,13 +38,37 @@ const SECRET_CONTENT = [
   /\bsk-(ant-|proj-)?[A-Za-z0-9_-]{32,}/, /\b[sr]k_live_[A-Za-z0-9]{20,}/,
   /\bAIza[0-9A-Za-z_-]{35}/, /\bxox[baprs]-[A-Za-z0-9-]{20,}/, /\bnpm_[A-Za-z0-9]{36}\b/,
   /"type"\s*:\s*"service_account"/,
-  /(api[_-]?key|secret|token|passw(or)?d)["']?\s*[:=]\s*["'](?=[A-Za-z0-9+/_=-]*\d)(?=[A-Za-z0-9+/_=-]*[A-Za-z])[A-Za-z0-9+/_=-]{20,}["']/i
+  // A password in the user part of a URL, as in database connection strings.
+  /:\/\/[^\/\s:@"'$<{]{0,100}:(?![$<{*])[^\/\s@"'$<{]{1,200}@/
 ];
 
-export function containsSecret(content: Buffer) {
+const PASSWORD_NAME = '(?:passw(?:or)?d|passphrase|pwd)';
+const TOKEN_NAME = '(?:secret(?:[_-]?(?:access[_-]?)?key)?|token|api[_-]?key)';
+/** The name, an optional closing quote or bracket and type annotation, then the assignment sign. */
+const assigned = (name: string) => `${name}["'\`]?\\]?(?:\\s*:\\s*(?:string|str|String))?\\s*(?::=|=>|[:=])\\s*`;
+const quoted = (min: number) => `(["'\`])((?:(?!\\1)[^\\r\\n]){${min},10000})\\1`;
+// Any quoted password counts; tokens and keys need 8 characters, to leave short labels alone.
+const QUOTED_ASSIGNMENTS = [
+  new RegExp(assigned(PASSWORD_NAME) + quoted(1), 'gi'),
+  new RegExp(assigned(TOKEN_NAME) + quoted(8), 'gi'),
+  new RegExp(`<(?:${PASSWORD_NAME}|${TOKEN_NAME})>([^<\\r\\n]{1,10000})</`, 'gi')
+];
+// Without quotes: "name=value" to the end of the line, or "name: value" as a single word.
+const UNQUOTED_ASSIGNMENTS = [PASSWORD_NAME, TOKEN_NAME].map(name =>
+  new RegExp(`${name}(?:[ \\t]*=[ \\t]*|[ \\t]*:[ \\t]+(?=\\S+[ \\t]*$))([^\\s"'\`=>].{0,500})`, 'gim'));
+// In source code an unquoted value is a variable or a type, not a literal.
+const SOURCE_FILE = /\.([cm]?[jt]sx?|py|rb|go|java|kt|rs|c|h|cc|cpp|hpp|cs|php|swift|scala|vue|svelte|html?|s?css)$/i;
+// References and blanks that stand in for a value.
+const PLACEHOLDER = /^(\$\{[^}]*\}|\$[A-Za-z_]\w*|\{\{[^}]*\}\}|<[^>]*>|\*+|null|none|true|false|~)[,;]?$/i;
+
+export function containsSecret(content: Buffer, path: string) {
   // Dropping NUL bytes also reveals UTF-16 encoded text.
   const text = content.toString('latin1').replaceAll('\0', '');
-  return SECRET_CONTENT.some(rule => rule.test(text));
+  const assignments = SOURCE_FILE.test(path) ? QUOTED_ASSIGNMENTS : [...QUOTED_ASSIGNMENTS, ...UNQUOTED_ASSIGNMENTS];
+  return SECRET_CONTENT.some(rule => rule.test(text)) || assignments.some(rule => {
+    for (const match of text.matchAll(rule)) if (!PLACEHOLDER.test(match.at(-1)!.trim())) return true;
+    return false;
+  });
 }
 
 /** The real path of a project's checkout, if it is one of the manager's own checkouts under DATA_DIR/repos. */
@@ -137,7 +161,7 @@ export async function buildProjectArchive(repoPath: string, comment: string) {
     if (!file) continue;
     total += file.content.length;
     if (total > MAX_TOTAL) throw new ArchiveError('The project is too large to export', 422);
-    if (containsSecret(file.content)) throw new ArchiveError(`Export stopped: ${path} appears to contain a secret. Remove it or add the file to .gitignore.`, 422);
+    if (containsSecret(file.content, path)) throw new ArchiveError(`Export stopped: ${path} appears to contain a secret. Remove it or add the file to .gitignore.`, 422);
 
     const name = Buffer.from(path, 'utf8'), data = await deflate(file.content), { time, date } = dosDateTime(file.modified);
     // Shared by both headers: version, UTF-8 flag, deflate, timestamp, checksum, sizes, name and extra length.

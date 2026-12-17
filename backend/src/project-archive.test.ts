@@ -10,6 +10,7 @@ const dir = mkdtempSync(join(tmpdir(), 'darkfab-archive-'));
 Object.assign(process.env, { DATA_DIR: join(dir, 'data'), PROJECT_ROOT: dir, NODE_ENV: 'test' });
 mkdirSync(join(dir, 'data', 'repos'), { recursive: true });
 const { app } = await import('./app.ts');
+const { containsSecret } = await import('./services/project-archive.ts');
 after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
 
 function write(root: string, file: string, content = `${file}\n`) {
@@ -96,6 +97,36 @@ test('refuses the whole export for secret content and hard links', async () => {
   response = await download(id);
   assert.equal(response.statusCode, 422);
   assert.match(response.json().error, /Hard linked/);
+});
+
+test('detects password and token assignments, but not references or placeholders', () => {
+  const password = 'correcthorsebatterystaple';
+  for (const [file, content] of [
+    ['settings.txt', `password="${password}"\n`], ['settings.txt', `password=${password}\r\n`],
+    ['app.ini', 'DB_PASSWORD = correct horse\n'], ['app.yml', `db:\n  password: ${password}\n`],
+    ['config.json', `{"password": "${password}"}`], ['a.py', "PASSWORD = 'x1'\n"],
+    ['a.ts', `const password: string = "${password}";`], ['a.js', `config["password"] = '${password}';`],
+    ['a.xml', `<password>${password}</password>`], ['env.sample', `CLIENT_SECRET=${password}`],
+    ['a.js', `const apiKey = '${password}';`], ['app.env.txt', `token=${password.repeat(40)}`], ['a.ts', `token = '${password.repeat(40)}'`],
+    ['db.txt', `postgres://app:${password}@db/app`]
+  ]) assert.ok(containsSecret(Buffer.from(content), file), `${file}: ${content}`);
+  assert.ok(containsSecret(Buffer.from(`password="${password}"`, 'utf16le'), 'settings.txt'), 'UTF-16');
+  for (const [file, content] of [
+    ['a.ts', 'const password = req.body.password;\ninterface A { token: string }\nif (password === "") return;'],
+    ['a.tsx', '<input type="password" autoComplete="current-password" value={password} />'],
+    ['a.sh', 'PASSWORD=$DB_PASSWORD\nTOKEN="${TOKEN}"\n'], ['a.yml', 'password: ${DB_PASSWORD}\ntoken: <your token>\nsecret: null\n'],
+    ['README.md', 'Password: enter the one you chose.\n'], ['a.json', '{"password": ""}'], ['a.txt', 'https://example.com:8080/@user']
+  ]) assert.ok(!containsSecret(Buffer.from(content), file), `${file}: ${content}`);
+});
+
+test('refuses to export a plain password in a settings file', async () => {
+  const root = join(dir, 'data', 'repos', 'password');
+  const id = await createProject(root);
+  write(root, 'settings.txt', 'password="correcthorsebatterystaple"\n');
+  const response = await download(id);
+  assert.equal(response.statusCode, 422);
+  assert.match(response.json().error, /settings\.txt appears to contain a secret/);
+  assert.ok(!response.body.includes('correcthorse'));
 });
 
 test('reports an error without a managed checkout', async () => {

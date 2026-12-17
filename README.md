@@ -81,7 +81,7 @@ Create named agent profiles with animal avatars and assign them by role in the t
 
 ## Download a project
 
-**Projects → Download project** saves a ZIP of the current working files of a checkout under `DATA_DIR/repos` (`./data/repos` with Docker), with or without a GitHub repository. It includes modified and untracked files. It leaves out ignored paths, symlinks, special files, `.git`, `.darkfab`, `.env*`, tool and cloud configuration folders, credential stores, keys and certificates. If a remaining file looks like it contains a secret, is hard linked, cannot be read or changes while being read, or the project exceeds 64 MiB per file, 256 MiB or 20000 files, nothing is downloaded and the error names the reason. The secret check only recognizes common formats and does not look inside compressed files, so review an archive before sharing it.
+**Projects → Download project** saves a ZIP of the current working files of a checkout under `DATA_DIR/repos` (`./data/repos` with Docker), with or without a GitHub repository. It includes modified and untracked files. It leaves out ignored paths, symlinks, special files, `.git`, `.darkfab`, `.env*`, tool and cloud configuration folders, credential stores, keys and certificates. If a remaining file looks like it contains a secret, is hard linked, cannot be read or changes while being read, or the project exceeds 64 MiB per file, 256 MiB or 20000 files, nothing is downloaded and the error names the reason. A value assigned to a password, secret, token or API key name counts as a secret, even a made-up one in a test or example. The secret check only recognizes common formats and names and does not look inside compressed files, so review an archive before sharing it.
 
 ## Screenshot evidence
 
