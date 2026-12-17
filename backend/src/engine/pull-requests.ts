@@ -90,7 +90,8 @@ async function mergeUnlocked(ticket:any,p:any,cwd:string,head:string,base:string
   if(data.state!=='OPEN') { update(ticket.id,'review','pr_closed','Pull request was closed outside the manager'); return; }
   if(data.headRefOid!==head) { update(ticket.id,'test'); return; }
   const method=parse<any>(p.definition,{}).mergeMethod==='merge'?'--merge':'--squash';
-  try { await gh(['pr','merge',String(ticket.pr_number),'--repo',p.github_repo,method],cwd); }
+  // GitHub refuses the merge if the pull request head moved after it was read above.
+  try { await gh(['pr','merge',String(ticket.pr_number),'--repo',p.github_repo,method,'--match-head-commit',head],cwd); }
   catch(error) { failTicket(ticket.id,'review','merge_wait',String(error)); return; }
   const after=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state'],cwd));
   if(after.state==='MERGED') update(ticket.id,'done'); else failTicket(ticket.id,'review','merge_wait','Merge awaits GitHub requirements');
