@@ -142,3 +142,22 @@ test('settings tabs, ticket cards and run links open their selected views', asyn
     assert.equal(page.url(), workspace + '#/settings/providers?project=2');
   }
 });
+
+test('browser back with unsaved ticket work returns to the board after discard', async t => {
+  const { page } = await openWorkspace(t, '#/board?project=2');
+  await page.getByRole('link', { name: /Linked ticket/ }).click();
+  await page.waitForURL(workspace + '#/ticket/9?project=2');
+  const dialog = page.getByRole('dialog', { name: 'Ticket DF-9' });
+  await dialog.getByPlaceholder('Add a comment or answer a question…').fill('Unsaved comment');
+
+  await page.goBack();
+  const discardPrompt = page.getByRole('dialog', { name: 'Discard unsaved work?' });
+  await discardPrompt.getByRole('button', { name: 'Stay', exact: true }).click();
+  assert.equal(page.url(), workspace + '#/ticket/9?project=2');
+
+  await page.goBack();
+  await page.getByRole('dialog', { name: 'Discard unsaved work?' })
+    .getByRole('button', { name: 'Discard', exact: true }).click();
+  await page.waitForURL(workspace + '#/board?project=2');
+  await page.getByRole('heading', { name: project.name, exact: true }).waitFor();
+});

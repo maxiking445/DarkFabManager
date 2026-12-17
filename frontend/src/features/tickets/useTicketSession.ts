@@ -81,14 +81,30 @@ export function useTicketSession(options: Options) {
       const next = readLocation();
       const same = sameDestination(hash, next.hash, defaultProject);
       if (!same && selected && !navigating.current && (saving || hasUnsavedTicket)) {
-        // The hashchange has already moved to the destination. Replace that entry with the
-        // ticket so canceling does not destroy the browser's forward history.
-        history.replaceState({ ticketOrigin: origin }, '', hash || location.pathname + location.search);
         if (hasUnsavedTicket && !saving) {
-          setPendingNavigation(() => () => {
-            navigating.current = true;
-            history.forward();
-          });
+          // A hashchange has already moved the browser. Preserve the destination entry and
+          // put the ticket back on top of it. Back then returns to the real destination,
+          // without replacing it and destroying the browser's forward history.
+          const returningToOrigin = origin === null || sameDestination(origin, next.hash, defaultProject);
+          if (returningToOrigin) {
+            history.pushState({ ticketOrigin: origin }, '', hash || location.pathname + location.search);
+            setPendingNavigation(() => () => {
+              navigating.current = true;
+              history.back();
+            });
+          } else {
+            // Forward/new-entry navigation must remain available after the user chooses
+            // Discard. Return to the ticket first, then continue forward from the dialog.
+            setPendingNavigation(() => () => {
+              navigating.current = true;
+              history.forward();
+            });
+            history.back();
+          }
+        } else {
+          // While a save is in flight, keep the current ticket entry in place. The normal
+          // save completion path will decide when navigation can continue.
+          history.replaceState({ ticketOrigin: origin }, '', hash || location.pathname + location.search);
         }
         return;
       }
