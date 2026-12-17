@@ -14,7 +14,7 @@ import { clearCooldown, requeueAfterQuota } from './cooldown.ts';
 import { controllers } from './run-control.ts';
 import { tick } from './scheduler.ts';
 import { checks, structuredChecks } from './verification.ts';
-import { syncSummary } from './pr-summary.ts';
+import { reportSummaryError, SummaryError, syncSummary } from './pr-summary.ts';
 
 /** How often a tester or reviewer may send a ticket back before a human is asked. */
 const PING_PONG_LIMIT=3;
@@ -145,7 +145,10 @@ export async function perform(id:number) {
 async function refreshSummary(ticketId:number,role:Role,runId:number,cwd:string) {
   if(role==='clarify'||row('SELECT status FROM tickets WHERE id=?',ticketId)?.status==='done') return;
   try { await syncSummary(ticketId,cwd); }
-  catch(error) { event(runId,'error',`Pull request description not updated: ${String(error)}`); }
+  catch(error) {
+    event(runId,'error',`Pull request description not updated: ${String(error)}`);
+    if(error instanceof SummaryError) reportSummaryError(ticketId,error);
+  }
 }
 /** Free text from an agent is only trusted for unmistakable categories; anything else is worth a retry. */
 function reportedCategory(summary:string) { const kind=classify(summary); return kind==='quota'||kind==='prerequisite'?kind:'blocked'; }

@@ -16,12 +16,14 @@ test('pull request summary keeps reviewer text and reports only real results', a
   git('checkout', '-b', 'darkfab/ticket-1'); mkdirSync(join(work, 'src')); writeFileSync(join(work, 'src', 'new.ts'), 'x\n'); git('add', '.'); git('commit', '-m', 'add feature');
   writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node
 const fs=require('fs'),path=process.env.FAKE_GH_STATE,args=process.argv.slice(2),state=JSON.parse(fs.readFileSync(path,'utf8'));
-if(args[0]==='pr'&&args[1]==='view')console.log(JSON.stringify(state));
+if(args[0]==='pr'&&args[1]==='view'){console.log(JSON.stringify(state));
+  // A reviewer edits while DarkFab is still collecting check results.
+  if(state.edit&&String(args.at(-1)).includes('statusCheckRollup')){state.body+=state.edit;delete state.edit;fs.writeFileSync(path,JSON.stringify(state));}}
 else if(args[0]==='api'&&args[1]==='--method'){state.body=JSON.parse(fs.readFileSync(0,'utf8')).body;state.writes=(state.writes||0)+1;fs.writeFileSync(path,JSON.stringify(state));}
 else process.exit(1);
 `);
   chmodSync(join(bin, 'gh'), 0o755);
-  const { db, run, json } = await import('./db.ts');
+  const { db, run, row, rows, json } = await import('./db.ts');
   const { mergeSummary, syncSummary, SUMMARY_START: start, SUMMARY_END: end } = await import('./engine/pr-summary.ts');
   t.after(() => { db.close(); process.env.PATH = oldPath; rmSync(dir, { recursive: true, force: true }); });
 
@@ -75,5 +77,35 @@ else process.exit(1);
 
   view(`${start}\nbroken`);
   await assert.rejects(syncSummary(1, work), /Invalid DarkFab summary markers/);
+  assert.equal(read().body, `${start}\nbroken`);
+
+  // An edit made while the summary is being built survives.
+  view('Note');
+  writeFileSync(state, JSON.stringify({ ...read(), edit: '\n\nLate reviewer edit' }));
+  await syncSummary(1, work);
+  assert.ok(read().body.startsWith('Note\n\nLate reviewer edit\n\n'));
+
+  // Many results shorten the evidence but never drop an entry.
+  for (let i = 0; i < 250; i++) run("INSERT INTO runs(ticket_id,role,provider,snapshot,status,result) VALUES (1,'test','codex',?,'pass',?)", snapshot, json({ summary: 'x'.repeat(400) }));
+  view('Note');
+  await syncSummary(1, work);
+  body = read().body;
+  assert.ok(body.length <= 65_536 && body.endsWith(end));
+  assert.equal(body.match(/^- Test agent, run /gm)!.length, 252);
+  assert.match(body, /#### GitHub checks/);
+  view('y'.repeat(60_000));
+  await assert.rejects(syncSummary(1, work), /too long for the DarkFab summary/);
+  assert.equal(read().body.length, 60_000);
+
+  // Background reconciliation reports broken markers once instead of swallowing them.
+  mkdirSync(join(dir, 'data', 'worktrees'), { recursive: true });
+  git('worktree', 'add', '--detach', join(dir, 'data', 'worktrees', 'ticket-1'));
+  run("UPDATE tickets SET status='test' WHERE id=1");
+  view(`${start}\nbroken`);
+  const { reconcilePullRequests } = await import('./engine/pull-requests.ts');
+  await reconcilePullRequests();
+  await reconcilePullRequests();
+  assert.equal(row('SELECT flag FROM tickets WHERE id=1')!.flag, 'needs_human');
+  assert.equal(rows("SELECT * FROM comments WHERE body LIKE '%Invalid DarkFab summary markers%'").length, 1);
   assert.equal(read().body, `${start}\nbroken`);
 });

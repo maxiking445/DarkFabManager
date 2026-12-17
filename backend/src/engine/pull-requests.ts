@@ -6,7 +6,7 @@ import { comment, update } from './events.ts';
 import { git, gh, pushBranch, shellSafeBranch, workspace } from './git.ts';
 import { failTicket, needHuman } from './retry.ts';
 import { activeTicketRun } from './assignees.ts';
-import { buildSummary, syncSummary, type CurrentRun } from './pr-summary.ts';
+import { prepareSummary, reportSummaryError, SummaryError, syncSummary, type CurrentRun } from './pr-summary.ts';
 
 export const CONFLICT_LIMIT = 3;
 /** Sends a conflicted ticket back to the implementer (counts as a repair round) or, once the shared limit is used up, to a human. Returns true when escalated. */
@@ -52,7 +52,7 @@ export async function createPr(ticket:any,p:any,cwd:string,current?:CurrentRun) 
     return;
   }
   const type=ticket.ticket_type==='bugfix'?'fix':'feat';
-  const response=await gh(['pr','create','--repo',p.github_repo,'--base',p.target_branch,'--head',ticket.branch||shellSafeBranch(ticket.id),'--title',`${type}: DF-${ticket.id} ${ticket.title}`,'--body',await buildSummary(ticket,p,cwd,undefined,current)],cwd);
+  const response=await gh(['pr','create','--repo',p.github_repo,'--base',p.target_branch,'--head',ticket.branch||shellSafeBranch(ticket.id),'--title',`${type}: DF-${ticket.id} ${ticket.title}`,'--body',(await prepareSummary(ticket,p,cwd,undefined,current))()],cwd);
   const url=response.split('\n').at(-1)||'';
   const view=JSON.parse(await gh(['pr','view',url,'--repo',p.github_repo,'--json','number,url'],cwd));
   run('UPDATE tickets SET pr_number=?,pr_url=? WHERE id=?',view.number,view.url,ticket.id);
@@ -68,7 +68,10 @@ export async function reconcilePullRequests() {
         // GitHub checks finish on their own time; an active run updates the description itself.
         if(!activeTicketRun(ticket.id)&&existsSync(cwd)) await syncSummary(ticket.id,cwd);
       }
-    } catch { /* Network and authentication problems are surfaced by active work. */ }
+    } catch(error) {
+      // Network and authentication problems are surfaced by active work; a broken description would go unnoticed.
+      if(error instanceof SummaryError) reportSummaryError(ticket.id,error);
+    }
   }
 }
 export async function merge(ticket:any,p:any,cwd:string,head:string,base:string,live?:CurrentRun) {

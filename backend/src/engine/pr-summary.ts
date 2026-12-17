@@ -4,11 +4,17 @@ import { command } from '../process.ts';
 import type { AgentOutput } from '../agents.ts';
 import { project } from './context.ts';
 import { gh } from './git.ts';
+import { comment } from './events.ts';
+import { needHuman } from './retry.ts';
 
 export const SUMMARY_START = '<!-- darkfab:summary:start -->';
 export const SUMMARY_END = '<!-- darkfab:summary:end -->';
-/** GitHub rejects longer descriptions; the section stays well below to leave room for reviewers. */
-const SECTION_LIMIT = 40_000;
+/** GitHub rejects longer descriptions. */
+const BODY_LIMIT = 65_536;
+/** Evidence length per verification entry, shortened step by step so that every entry stays listed. */
+const EVIDENCE_LIMITS = [300, 120, 40];
+/** A problem with the description that only a human can fix. */
+export class SummaryError extends Error {}
 
 /** The run that is being applied right now; the database still lists it as running. */
 export type CurrentRun = { id: number; output: AgentOutput };
@@ -35,7 +41,7 @@ export function mergeSummary(body: string, section: string) {
   return body.slice(0, starts[0]) + section + body.slice(ends[0].to);
 }
 function markerError(detail: string) {
-  return Error(`Invalid DarkFab summary markers in the pull request description: ${detail}. The description was left unchanged; fix the markers, then resume the ticket.`);
+  return new SummaryError(`Invalid DarkFab summary markers in the pull request description: ${detail}. The description was left unchanged; fix the markers, then resume the ticket.`);
 }
 
 /** Text from tickets, agents and checks must not forge markers, notify people or publish credentials. */
@@ -70,7 +76,7 @@ function githubResult(check: any): Result {
   return ['PENDING', 'EXPECTED'].includes(state) ? 'pending' : 'not run';
 }
 
-function verification(ticket: any, p: any, head: string, github: any[] | undefined, current?: CurrentRun) {
+function verification(ticket: any, p: any, head: string, github: any[] | undefined, current: CurrentRun | undefined, limit: number) {
   const revisionRuns = rows('SELECT * FROM runs WHERE ticket_id=? ORDER BY id', ticket.id)
     .filter(run => parse<any>(run.snapshot, {}).ticket?.revision === ticket.revision);
   const commit = (sha: string) => sha === head ? `commit ${sha.slice(0, 7)}`
@@ -80,7 +86,7 @@ function verification(ticket: any, p: any, head: string, github: any[] | undefin
     const live = current?.id === run.id;
     const output = live ? current!.output : parse<any>(run.result, {});
     const sha = run.head_sha || (live ? head : '');
-    return `- ${run.role === 'test' ? 'Test agent' : 'Review agent'}, run ${run.id} (${commit(sha)}): **${runResult(live ? current!.output.outcome : run.status)}** — ${short(output.summary ?? output.error)}`;
+    return `- ${run.role === 'test' ? 'Test agent' : 'Review agent'}, run ${run.id} (${commit(sha)}): **${runResult(live ? current!.output.outcome : run.status)}** — ${short(output.summary ?? output.error, limit)}`;
   });
 
   const ids = new Set(revisionRuns.map(run => run.id));
@@ -88,7 +94,7 @@ function verification(ticket: any, p: any, head: string, github: any[] | undefin
     .filter(check => ids.has(check.run_id)).map(check => {
       // Command output can contain anything, so only the command and its exit code are published.
       const evidence = check.kind === 'command' ? String(check.evidence).split('\n').slice(0, 2).join('; ') : check.evidence;
-      return `- Structured ${check.kind} check, run ${check.run_id} (${commit(check.head_sha)}): **${runResult(check.status)}** — ${short(evidence, 200)}`;
+      return `- Structured ${check.kind} check, run ${check.run_id} (${commit(check.head_sha)}): **${runResult(check.status)}** — ${short(evidence, Math.min(limit, 200))}`;
     });
 
   const reported = (github || []).map(check => {
@@ -155,22 +161,28 @@ async function issueUrls(ticket: any, p: any, cwd: string) {
   return [...new Set(found)];
 }
 
-export async function buildSummary(ticket: any, p: any, cwd: string, github?: any[], current?: CurrentRun) {
+/** Collects the facts once and returns a renderer for a section of at most `room` characters. */
+export async function prepareSummary(ticket: any, p: any, cwd: string, github?: any[], current?: CurrentRun) {
   const head = await gitOutput(['rev-parse', 'HEAD'], cwd);
   const { components, commits } = await changes(p, cwd);
   const issues = await issueUrls(ticket, p, cwd);
   const goal = [ticket.description, ticket.desired_behavior].map(text => String(text || '').trim()).filter(Boolean).join('\n\n');
-  const section = [
+  const overview = [
     `## DF-${ticket.id}: ${short(ticket.title, 200)}`,
     `Ticket: \`.darkfab/tickets/DF-${ticket.id}.json\``, ...issues.map(url => `Issue: ${url}`),
     '', '### Goal', quote(goal, 4000, 'No goal recorded.'),
     '', '### Acceptance criteria', quote(ticket.acceptance, 6000, 'No acceptance criteria recorded.'),
     '', '### Implementation summary', 'Reported by the implementation agent; the commits and files below are read from Git.',
     quote(implementation(ticket, current), 3000, 'No implementation summary was reported.'),
-    '', '#### Commits', commits, '', '#### Changed components', components,
-    '', verification(ticket, p, head, github, current)
+    '', '#### Commits', commits, '', '#### Changed components', components
   ].join('\n');
-  return `${SUMMARY_START}\n${clip(section, SECTION_LIMIT)}\n${SUMMARY_END}`;
+  return (room = BODY_LIMIT) => {
+    for (const limit of EVIDENCE_LIMITS) {
+      const section = `${SUMMARY_START}\n${overview}\n\n${verification(ticket, p, head, github, current, limit)}\n${SUMMARY_END}`;
+      if (section.length <= room) return section;
+    }
+    throw new SummaryError('The pull request description is too long for the DarkFab summary with all verification results. The description was left unchanged; shorten the text outside the summary markers, then resume the ticket.');
+  };
 }
 
 /** Brings the pull request description up to date. Does nothing for tickets without a pull request. */
@@ -180,12 +192,23 @@ export async function syncSummary(ticketId: number, cwd: string, current?: Curre
   const p = project(ticket), number = String(ticket.pr_number);
   const view = async (fields: string) => JSON.parse(await gh(['pr', 'view', number, '--repo', p.github_repo, '--json', fields], cwd));
   // Some tokens may not read check results; the description is still updated and says so.
-  const data = await view('body,headRefOid,statusCheckRollup').catch(() => view('body,headRefOid'));
+  const data = await view('headRefOid,statusCheckRollup').catch(() => view('headRefOid'));
   const github = data.headRefOid === await gitOutput(['rev-parse', 'HEAD'], cwd) ? data.statusCheckRollup : undefined;
-  const body = String(data.body || '');
-  const next = mergeSummary(body, await buildSummary(ticket, p, cwd, github, current));
+  const render = await prepareSummary(ticket, p, cwd, github, current);
+  // GitHub has no conditional write, so the body is read only now, directly before it is written back.
+  const body = String((await view('body')).body || '');
+  const next = mergeSummary(body, render(BODY_LIMIT - mergeSummary(body, '').length));
   if (next === body) return;
   // The REST API is used because `gh pr edit` fails with older GitHub CLI releases.
   const result = await command('gh', ['api', '--method', 'PATCH', `repos/${p.github_repo}/pulls/${number}`, '--input', '-'], cwd, 120000, JSON.stringify({ body: next }));
   if (result.code) throw Error(`gh api: ${result.stderr || result.stdout}`);
+}
+
+/** Stops the ticket with the reason, once, when only a human can repair the description. */
+export function reportSummaryError(ticketId: number, error: SummaryError) {
+  const ticket = row('SELECT status,flag,wait_reason FROM tickets WHERE id=?', ticketId);
+  if (!ticket || ticket.wait_reason.includes(error.message)) return;
+  // A ticket that already waits for a human keeps that question; the problem is only added as a comment.
+  if (ticket.flag !== 'needs_human') return needHuman(ticketId, ticket.status, error.message);
+  if (!row('SELECT 1 FROM comments WHERE ticket_id=? AND body=?', ticketId, error.message)) comment(ticketId, 'Manager', error.message);
 }
