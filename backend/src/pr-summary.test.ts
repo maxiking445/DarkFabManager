@@ -20,11 +20,13 @@ const stamp=()=>String(1000+state.history.length);
 if(args[0]==='pr'&&args[1]==='view'){console.log(JSON.stringify(state));
   // A reviewer edits while DarkFab is still collecting check results.
   if(state.edit&&String(args.at(-1)).includes('statusCheckRollup')){state.body+=state.edit;delete state.edit;fs.writeFileSync(path,JSON.stringify(state));}}
-else if(args[0]==='api'&&args[1]==='graphql'&&args.at(-1).includes('userContentEdits')&&state.history)console.log(JSON.stringify({data:{repository:{pullRequest:{userContentEdits:{nodes:state.history}}}}}));
+else if(args[0]==='api'&&args[1]==='graphql'&&args.at(-1).includes('userContentEdits')&&!state.noHistory)console.log(JSON.stringify({data:{repository:{pullRequest:{userContentEdits:{nodes:state.history||[]}}}}}));
 else if(args[0]==='api'&&args[1]==='--method'){
   // A reviewer saves between DarkFab's last read and its write.
+  // GitHub records the original text with the first edit.
+  state.history=state.history||[];if(!state.history.length)state.history.push({createdAt:stamp(),diff:state.body});
   if(state.race){state.history.unshift({createdAt:stamp(),diff:state.race});delete state.race;}
-  state.body=JSON.parse(fs.readFileSync(0,'utf8')).body;if(state.history)state.history.unshift({createdAt:stamp(),diff:state.body});state.writes=(state.writes||0)+1;fs.writeFileSync(path,JSON.stringify(state));}
+  state.body=JSON.parse(fs.readFileSync(0,'utf8')).body;if(!state.lost)state.history.unshift({createdAt:stamp(),diff:state.body});state.writes=(state.writes||0)+1;fs.writeFileSync(path,JSON.stringify(state));}
 else process.exit(1);
 `);
   chmodSync(join(bin, 'gh'), 0o755);
@@ -100,6 +102,22 @@ else process.exit(1);
   await assert.rejects(syncSummary(1, work), /Invalid DarkFab summary markers/);
   assert.equal(read().body, `${start}\nhalf finished edit`);
 
+  // Without a readable history nothing is written; an unverifiable write is reported.
+  view('Note');
+  writeFileSync(state, JSON.stringify({ ...read(), noHistory: true }));
+  await assert.rejects(syncSummary(1, work));
+  assert.equal(read().body, 'Note');
+  assert.equal(read().writes, undefined);
+  view('Note');
+  writeFileSync(state, JSON.stringify({ ...read(), lost: true }));
+  await assert.rejects(syncSummary(1, work), /could not verify/);
+
+  // A run stored as complete reports its outcome, not "not run".
+  run("UPDATE runs SET status='complete',result=? WHERE id=3", json({ outcome: 'fail', summary: 'Completed with findings' }));
+  view('Note');
+  await syncSummary(1, work);
+  assert.match(read().body, /\*\*failed\*\* — Completed with findings/);
+
   // Many results shorten the evidence but never drop an entry.
   for (let i = 0; i < 250; i++) run("INSERT INTO runs(ticket_id,role,provider,snapshot,status,result) VALUES (1,'test','codex',?,'pass',?)", snapshot, json({ summary: 'x'.repeat(400) }));
   view('Note');
@@ -123,4 +141,10 @@ else process.exit(1);
   assert.equal(row('SELECT flag FROM tickets WHERE id=1')!.flag, 'needs_human');
   assert.equal(rows("SELECT * FROM comments WHERE body LIKE '%Invalid DarkFab summary markers%'").length, 1);
   assert.equal(read().body, `${start}\nbroken`);
+
+  // Other failures during reconciliation are reported once as well.
+  writeFileSync(state, JSON.stringify({ body: 'Note', headRefOid: head, noHistory: true }));
+  await reconcilePullRequests();
+  await reconcilePullRequests();
+  assert.equal(rows("SELECT * FROM comments WHERE body LIKE 'Pull request description not updated%'").length, 1);
 });

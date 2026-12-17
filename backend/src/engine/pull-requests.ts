@@ -66,12 +66,14 @@ export async function reconcilePullRequests() {
         const cwd=join(process.env.DATA_DIR||'./data','worktrees',`ticket-${ticket.id}`);
         if(ticket.status==='test'&&ticket.flag==='checks_pending'&&data.headRefOid!==await git(['rev-parse','HEAD'],cwd)) update(ticket.id,'test');
         // GitHub checks finish on their own time; an active run updates the description itself.
-        if(!activeTicketRun(ticket.id)&&existsSync(cwd)) await syncSummary(ticket.id,cwd);
+        if(!activeTicketRun(ticket.id)&&existsSync(cwd)) await syncSummary(ticket.id,cwd).catch(error=>{
+          if(error instanceof SummaryError) return reportSummaryError(ticket.id,error);
+          // Reported once per distinct problem; the next reconciliation tries again.
+          const message=`Pull request description not updated: ${String(error)}`.slice(0,500);
+          if(!row('SELECT 1 FROM comments WHERE ticket_id=? AND body=?',ticket.id,message)) comment(ticket.id,'Manager',message);
+        });
       }
-    } catch(error) {
-      // Network and authentication problems are surfaced by active work; a broken description would go unnoticed.
-      if(error instanceof SummaryError) reportSummaryError(ticket.id,error);
-    }
+    } catch { /* Network and authentication problems are surfaced by active work. */ }
   }
 }
 export async function merge(ticket:any,p:any,cwd:string,head:string,base:string,live?:CurrentRun) {

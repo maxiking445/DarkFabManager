@@ -22,8 +22,8 @@ if(args[0]==='pr'&&args[1]==='list')console.log(JSON.stringify(state?[state]:[])
 else if(args[0]==='pr'&&args[1]==='create'){state={number:1,body:args[args.indexOf('--body')+1],url:'https://github.invalid/owner/repo/pull/1',state:'OPEN'};save();console.log(state.url)}
 else if(args[0]==='pr'&&args[1]==='view')console.log(JSON.stringify({...state,headRefOid:head()}));
 else if(args[0]==='pr'&&args[1]==='merge'){Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500);state.state='MERGED';save();console.log('merged')}
-else if(args[0]==='api'&&args[1]==='--method'){state.body=JSON.parse(fs.readFileSync(0,'utf8')).body;save()}
-else if(args[0]==='api')process.exit(1);
+else if(args[0]==='api'&&args[1]==='--method'){state.history=state.history||[{createdAt:'1000',diff:state.body}];state.body=JSON.parse(fs.readFileSync(0,'utf8')).body;state.history.unshift({createdAt:String(1000+state.history.length),diff:state.body});save()}
+else if(args[0]==='api'&&args[1]==='graphql')console.log(JSON.stringify({data:{repository:{pullRequest:{userContentEdits:{nodes:state.history||[]},closingIssuesReferences:{nodes:[]}}}}}));
 else {console.error('Unsupported fake gh command',args.join(' '));process.exit(1)}
 `);
   chmodSync(join(bin,'codex'),0o755); chmodSync(join(bin,'gh'),0o755);

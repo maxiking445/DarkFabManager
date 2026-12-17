@@ -7,7 +7,7 @@ export const RETRY_LIMIT = 5;
 const BACKOFF_MINUTES = [1, 5, 15, 30, 60];
 const RETRYABLE = ['environment', 'failure', 'blocked', 'interrupted', 'merge_wait', 'checks_failed'];
 /** Refusals that will be the same on every attempt. */
-const PERMANENT = /refusing to allow an? [\w ]+ to create or update workflow|protected branch|GH006|repository rule violations|review is required|Invalid DarkFab summary markers|too long for the DarkFab summary/i;
+const PERMANENT = /refusing to allow an? [\w ]+ to create or update workflow|protected branch|GH006|repository rule violations|review is required|Invalid DarkFab summary markers|too long for the DarkFab summary|DarkFab updated the pull request description but could not verify|description kept changing while DarkFab/i;
 
 /** A real blockade: nothing runs for this ticket until a human has answered. */
 export function needHuman(ticketId: number, status: string, message: string, flag = 'needs_human') {

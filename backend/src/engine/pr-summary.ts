@@ -86,7 +86,7 @@ function verification(ticket: any, p: any, head: string, github: any[] | undefin
     const live = current?.id === run.id;
     const output = live ? current!.output : parse<any>(run.result, {});
     const sha = run.head_sha || (live ? head : '');
-    return `- ${run.role === 'test' ? 'Test agent' : 'Review agent'}, run ${run.id} (${commit(sha)}): **${runResult(live ? current!.output.outcome : run.status)}** — ${short(output.summary ?? output.error, limit)}`;
+    return `- ${run.role === 'test' ? 'Test agent' : 'Review agent'}, run ${run.id} (${commit(sha)}): **${runResult(live ? current!.output.outcome : run.status === 'complete' ? output.outcome : run.status)}** — ${short(output.summary ?? output.error, limit)}`;
   });
 
   const ids = new Set(revisionRuns.map(run => run.id));
@@ -195,7 +195,10 @@ export async function syncSummary(ticketId: number, cwd: string, current?: Curre
   const data = await view('headRefOid,statusCheckRollup').catch(() => view('headRefOid'));
   const github = data.headRefOid === await gitOutput(['rev-parse', 'HEAD'], cwd) ? data.statusCheckRollup : undefined;
   const render = await prepareSummary(ticket, p, cwd, github, current);
-  // GitHub has no conditional write, so the body is read only now, directly before it is written back.
+  // GitHub has no conditional write. The edit history shows afterwards what a write replaced, so without it nothing is written.
+  // The body is read last, directly before it is written back.
+  const history = () => editHistory(ticket, p, cwd);
+  await history();
   let written = String((await view('body')).body || ''), source = written;
   const merged = (body: string) => mergeSummary(body, render(BODY_LIMIT - mergeSummary(body, '').length));
   const write = async (body: string) => {
@@ -213,8 +216,8 @@ export async function syncSummary(ticketId: number, cwd: string, current?: Curre
     }
     if (next === written) return;
     await write(next);
-    const replaced = await replacedBody(ticket, p, cwd, next);
-    if (replaced === undefined || replaced === written) return;
+    const replaced = await replacedBody(history, next);
+    if (replaced === written) return;
     // Someone saved an edit after the read above: apply the summary to that version instead.
     written = next;
     source = replaced;
@@ -222,20 +225,25 @@ export async function syncSummary(ticketId: number, cwd: string, current?: Curre
   throw new SummaryError('The pull request description kept changing while DarkFab updated it. Check its edit history for overwritten text, then resume the ticket.');
 }
 
-/**
- * The description that our write replaced, taken from GitHub's edit history (`diff` holds the full text of a version).
- * Undefined when the history is unavailable or does not contain exactly what was written, so nothing is guessed.
- */
-async function replacedBody(ticket: any, p: any, cwd: string, written: string): Promise<string | undefined> {
+/** Saved versions of the description, newest first (`diff` holds the full text). Empty while it was never edited. */
+async function editHistory(ticket: any, p: any, cwd: string): Promise<{ createdAt: string; diff: string | null }[]> {
   const [owner, name] = String(p.github_repo).split('/');
-  try {
-    const data = JSON.parse(await gh(['api', 'graphql', '-F', `owner=${owner}`, '-F', `name=${name}`, '-F', `number=${ticket.pr_number}`, '-f',
-      'query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){userContentEdits(first:10){nodes{createdAt diff}}}}}'], cwd));
-    const edits: { createdAt: string; diff: string | null }[] = [...data.data.repository.pullRequest.userContentEdits.nodes]
-      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const data = JSON.parse(await gh(['api', 'graphql', '-F', `owner=${owner}`, '-F', `name=${name}`, '-F', `number=${ticket.pr_number}`, '-f',
+    'query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){userContentEdits(first:10){nodes{createdAt diff}}}}}'], cwd));
+  return [...data.data.repository.pullRequest.userContentEdits.nodes].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+/** The description that our write replaced. A write that cannot be verified is reported, never assumed to be safe. */
+async function replacedBody(history: () => ReturnType<typeof editHistory>, written: string): Promise<string> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // The history can lag behind the write for a moment.
+    if (attempt) await new Promise(resolve => setTimeout(resolve, attempt * 1000));
+    const edits = await history().catch(() => []);
     const own = edits.findIndex(edit => edit.diff === written);
-    return own < 0 ? undefined : edits[own + 1]?.diff ?? undefined;
-  } catch { return undefined; }
+    const replaced = own < 0 ? undefined : edits[own + 1]?.diff;
+    if (typeof replaced === 'string') return replaced;
+  }
+  throw new SummaryError('DarkFab updated the pull request description but could not verify from its edit history that no reviewer edit was overwritten. Check the edit history of the description, then resume the ticket.');
 }
 
 /** Stops the ticket with the reason, once, when only a human can repair the description. */
