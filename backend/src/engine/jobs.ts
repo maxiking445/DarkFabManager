@@ -8,7 +8,7 @@ import { syncAssignee } from './assignees.ts';
 import { redact, describeError, failureReport } from '../redact.ts';
 import { nextRun } from './cron-jobs.ts';
 import { classify } from '../process.ts';
-import { clearCooldown, deferTrial, pauseAgent, pauseReason, providerAnswered } from './cooldown.ts';
+import { clearCooldown, deferTrial, pauseAgent, pauseReason, providerSucceeded } from './cooldown.ts';
 import { providerDisabled } from './providers.ts';
 
 async function performGlobalJob(job:any,id:number) {
@@ -23,7 +23,7 @@ async function performGlobalJob(job:any,id:number) {
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',controller.signal.aborted?'cancelled':result.outcome,json(result.outcome==='pass'?result:{...result,request}),id);
     event(id,'result',result.summary);
     if(!controller.signal.aborted) {
-      if(providerAnswered(result)) clearCooldown(provider,model);
+      if(providerSucceeded(result)) clearCooldown(provider,model);
       else if(result.errorType==='quota'||classify(result.summary)==='quota') pauseAgent(provider,model,result.summary);
       else deferTrial(provider,model);
     }

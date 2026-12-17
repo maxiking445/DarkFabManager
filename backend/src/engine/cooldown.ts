@@ -59,11 +59,11 @@ export function deferTrial(provider: string, model: string, now = new Date()) {
 }
 
 /**
- * Whether the provider demonstrably accepted the work. A provider that cannot be probed is only
- * known to be available again after such a result; failed CLI calls and limit errors do not count.
+ * Only a successful result confirms that the provider works again. Failed and blocked results
+ * (authentication, network, limits, unclear answers) leave the pause in place.
  */
-export function providerAnswered(output: { outcome: string; summary: string; errorType?: string; diagnostics?: string }) {
-  return output.outcome !== 'blocked' || (!output.errorType && !output.diagnostics && classify(output.summary) !== 'quota');
+export function providerSucceeded(output: { outcome: string; errorType?: string }) {
+  return output.outcome === 'pass' && !output.errorType;
 }
 
 /** Only call after a confirmed success. */

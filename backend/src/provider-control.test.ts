@@ -85,7 +85,29 @@ esac
   assert.equal(cooldowns()[0].unverified, false);
   assert.ok(row('SELECT 1 FROM tickets WHERE id=?', first));
 
+  // Answers that are not a success never count as recovery, even when the CLI call itself worked.
+  const reply = (outcome: string, summary: string, extra: object = {}) => writeFileSync(join(dir, 'answer'), JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify({ outcome, summary, evidence: [], questions: [], conflicts: [], ...extra }) } }) + '\n');
   mode('ok');
+  for (const [outcome, summary, extra] of [
+    ['blocked', 'Authentication required', {}],
+    ['blocked', 'Network timeout', {}],
+    ['blocked', 'Something went wrong', {}],
+    ['fail', 'The work could not be done', {}],
+    ['fail', 'Limit hit, try again in 3 hours', { errorType: 'quota' }],
+  ] as const) {
+    reply(outcome, summary, extra);
+    add();
+    const before = runs();
+    await call('POST', '/api/workers/resume');
+    await settle();
+    assert.equal(runs(), before + 1, `${summary}: one trial, no retry loop`);
+    assert.equal(cooldowns().length, 1, `${summary}: still paused`);
+    assert.ok(new Date(cooldowns()[0].until) > new Date(), `${summary}: waits before the next trial`);
+  }
+  assert.ok(new Date(cooldowns()[0].until).getTime() - Date.now() > 175 * 60_000, 'a quota result pauses until its reported reset');
+
+  reply('pass', 'Clear');
+  add();
   await call('POST', '/api/workers/resume');
   assert.equal(running().length, 1, 'still a single trial');
   assert.equal(cooldowns().length, 1, 'not recovered before the trial has succeeded');

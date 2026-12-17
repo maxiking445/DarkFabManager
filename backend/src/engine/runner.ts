@@ -11,7 +11,7 @@ import { finishAgentAssignment } from './assignees.ts';
 import { git, keepUnfinishedWork, merging, pushBranch, setAsideLeftovers, workspace } from './git.ts';
 import { failTicket, needHuman } from './retry.ts';
 import { createPr, merge, routeConflict, routeFailedChecks } from './pull-requests.ts';
-import { clearCooldown, deferTrial, providerAnswered, requeueAfterQuota } from './cooldown.ts';
+import { clearCooldown, deferTrial, providerSucceeded, requeueAfterQuota } from './cooldown.ts';
 import { controllers } from './run-control.ts';
 import { captureAccess, revokeCaptureGrants } from '../services/capture-grants.ts';
 import { tick } from './scheduler.ts';
@@ -61,15 +61,17 @@ export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,
   const request=redact(`${record.role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`);
   if(signal.aborted) throw Error('Run cancelled by user');
   const abort=()=>command('git',['merge','--abort'],cwd);
-  if(output.outcome==='blocked') {
+  const limited=output.outcome!=='pass'&&output.errorType==='quota';
+  if(output.outcome==='blocked'||limited) {
     await abort();
-    if(output.errorType!=='quota'&&classify(output.summary)!=='quota') throw Error(output.summary);
+    if(!limited&&classify(output.summary)!=='quota') throw Error(output.summary);
     run("UPDATE runs SET status='blocked',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({...output,request}),id);
     event(id,'error',failureReport(request,output));
     requeueAfterQuota(id,ticket,record.role,output.summary);
     return false;
   }
-  if(providerAnswered(output)) clearCooldown(record.provider,record.model);
+  if(providerSucceeded(output)) clearCooldown(record.provider,record.model);
+  else deferTrial(record.provider,record.model);
   if(output.outcome==='pass'&&!(await unresolvedConflicts(cwd)).length) {
     await git(['add','-A'],cwd);
     if(await merging(cwd)) await git([...identity,'commit','--no-edit'],cwd);
@@ -122,7 +124,7 @@ export async function perform(id:number) {
     let output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt+capture.prompt,env:capture.env,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
     if(controller.signal.aborted) throw Error('Run cancelled by user');
     // Judged before the manager's own checks below, which say nothing about the provider.
-    const answered=providerAnswered(output);
+    const succeeded=providerSucceeded(output);
     if(role==='test'&&output.outcome==='pass') {
       const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
       const checks=await structuredChecks(ticket,p,cwd,id,head,base);
@@ -139,7 +141,7 @@ export async function perform(id:number) {
     output=redactOutput(output);
     event(id,'result',output.summary);
     if(output.outcome!=='pass') event(id,'error',failureReport(request,output));
-    if(answered) clearCooldown(record.provider,record.model);
+    if(succeeded) clearCooldown(record.provider,record.model);
     else if(output.errorType!=='quota'&&classify(output.summary)!=='quota') deferTrial(record.provider,record.model);
     await applyResult(ticket,p,role,output,id,cwd);
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output.outcome==='pass'?output:{...output,request}),id);
@@ -155,6 +157,8 @@ export async function perform(id:number) {
 /** Free text from an agent is only trusted for unmistakable categories; anything else is worth a retry. */
 function reportedCategory(summary:string) { const kind=classify(summary); return kind==='quota'||kind==='prerequisite'?kind:'blocked'; }
 export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,cwd:string) {
+  // A limit error re-pauses the agent however the result is labelled; it says nothing about the ticket.
+  if(out.outcome!=='pass'&&out.errorType==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; }
   const latest=row('SELECT * FROM tickets WHERE id=?',ticket.id)!;
   const { agent }=parse<any>(row('SELECT snapshot FROM runs WHERE id=?',id)?.snapshot||'{}',{});
   const labels: Record<string,string> = { clarify: 'Clarification', implement: 'Implementation', test: 'Test', review: 'Review' };
