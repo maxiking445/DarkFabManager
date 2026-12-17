@@ -230,6 +230,29 @@ paths:
         '200': { description: 'Import result', content: { application/json: { schema: { type: object, required: [created, found, role], properties: { created: { type: array, items: { type: integer } }, found: { type: integer }, role: { type: string, enum: [writer, default] } } } } } }
         '400': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
+  /api/projects/{id}/publish:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [projects]
+      operationId: previewPublish
+      summary: What publishing the internal checkout to a new GitHub repository would push
+      responses:
+        '200': { description: 'Preview', content: { application/json: { schema: { $ref: '#/components/schemas/PublishPreview' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [projects]
+      operationId: publishProject
+      summary: Create a new GitHub repository, push the current branch and link it
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PublishInput' } } } }
+      responses:
+        '200': { description: 'Published', content: { application/json: { schema: { type: object, required: [repo, url], properties: { repo: { type: string }, url: { type: string } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
   /api/attachments:
     post:
       tags: [tickets]
@@ -851,6 +874,7 @@ components:
         repo_path: { type: string }
         github_repo: { type: string }
         target_branch: { type: string }
+        published_checkout: { type: integer, description: 1 when DarkFab published this checkout to GitHub }
         definition: { $ref: '#/components/schemas/ProjectDefinition' }
         created_at: { type: string }
         updated_at: { type: string }
@@ -863,6 +887,26 @@ components:
         github_repo: { type: string }
         target_branch: { type: string }
         definition: { $ref: '#/components/schemas/ProjectDefinition' }
+    PublishPreview:
+      type: object
+      required: [owner, suggestedName, branch, commit, commitCount, files, fileCount, uncommitted, blockers]
+      properties:
+        owner: { type: string }
+        suggestedName: { type: string }
+        branch: { type: string }
+        commit: { type: string }
+        commitCount: { type: integer }
+        files: { type: array, items: { type: string }, description: Files of the branch head (at most 1000) }
+        fileCount: { type: integer }
+        uncommitted: { type: array, items: { type: string }, description: Local changes that are not pushed }
+        blockers: { type: array, items: { type: string }, description: Reasons publishing is refused }
+    PublishInput:
+      type: object
+      required: [name, visibility, commit]
+      properties:
+        name: { type: string }
+        visibility: { type: string, enum: [private, public] }
+        commit: { type: string, description: Commit shown in the preview }
     HttpCheck:
       type: object
       properties:

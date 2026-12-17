@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 69,
+  "project_id": 1,
+  "title": "Publish a local Docker project to a new GitHub repository",
+  "description": "Request 17 from the user's feature list. Allow a project started without GitHub to be connected later.",
+  "acceptance": "A Docker-only project can create and link a GitHub repository and push its files. The app shows the resulting repository URL. A failed publish leaves the local project usable and reports the failure.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "In project management, offer Publish to GitHub for a project with an internal checkout. Let the user choose repository name and visibility, preview what will be pushed, create/link the repository using the configured GitHub account, and push the current project branch. Preserve local project state if any step fails.",
+  "unacceptable_behavior": "Uploading credentials or DarkFab internal state, silently overwriting an existing repository, or requiring a host checkout.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

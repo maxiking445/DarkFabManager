@@ -92,7 +92,7 @@ export async function perform(id:number) {
     const capture=captureAccess(ticket.id,id);
     // Local copies of open tickets stay authoritative; merged tickets follow the repository.
     const keepLocal=(file:string)=>{const match=/^\.darkfab\/tickets\/DF-(\d+)\.json$/.exec(file);return match?row('SELECT status FROM tickets WHERE id=?',Number(match[1]))?.status!=='done':file==='.darkfab/project.json';};
-    if(p.github_repo)await refreshManagedBase(p.github_repo,p.target_branch,p.repo_path,keepLocal);
+    if(p.github_repo)await refreshManagedBase(p.github_repo,p.target_branch,p.repo_path,keepLocal,!!p.published_checkout);
     if(role!=='clarify') cwd=await workspace(ticket,p);
     if(role==='test'||role==='review') await setAsideLeftovers(ticket.id,cwd);
     if(role==='test'||role==='review') {
@@ -112,7 +112,8 @@ export async function perform(id:number) {
       const source=join(p.repo_path,'.darkfab','tickets',`DF-${ticket.id}.json`),target=join(cwd,'.darkfab','tickets',`DF-${ticket.id}.json`);
       mkdirSync(resolve(target,'..'),{recursive:true}); copyFileSync(source,target);
       const definition=join(p.repo_path,'.darkfab','project.json');
-      if(existsSync(definition))copyFileSync(definition,join(cwd,'.darkfab','project.json'));
+      // A published checkout may hold an untracked definition from before; it stays local.
+      if(!p.published_checkout&&existsSync(definition))copyFileSync(definition,join(cwd,'.darkfab','project.json'));
     }
     run('UPDATE runs SET worktree=? WHERE id=?',cwd,id);
     event(id,'start',`${role} via ${record.provider}${record.model?` (${record.model})`:''}`);

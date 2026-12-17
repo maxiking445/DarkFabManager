@@ -50,7 +50,7 @@ export function initializeRepository(p: any) {
   const root = join(p.repo_path, '.darkfab');
   mkdirSync(join(root, 'tickets'), { recursive: true });
   const definition = join(root, 'project.json');
-  if (!isManagedProject(p.repo_path, p.github_repo) && !existsSync(definition)) {
+  if (!isManagedProject(p.repo_path, p.github_repo, p.published_checkout) && !existsSync(definition)) {
     writeFileSync(definition, JSON.stringify({ schemaVersion: 1, name: p.name, definition: parse(p.definition, {}) }, null, 2) + '\n');
   }
   excludeTicketFiles(p.repo_path);
@@ -72,7 +72,7 @@ export function analyzeRepository(p: any) {
   run('UPDATE projects SET definition=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', json(updated), p.id);
   const root = join(p.repo_path, '.darkfab');
   mkdirSync(join(root, 'tickets'), { recursive: true });
-  if (!isManagedProject(p.repo_path, p.github_repo)) writeFileSync(join(root, 'project.json'), JSON.stringify({ schemaVersion: 1, name: p.name, definition: updated }, null, 2) + '\n');
+  if (!isManagedProject(p.repo_path, p.github_repo, p.published_checkout)) writeFileSync(join(root, 'project.json'), JSON.stringify({ schemaVersion: 1, name: p.name, definition: updated }, null, 2) + '\n');
   excludeTicketFiles(p.repo_path);
   const created: number[] = [];
   for (const name of modules) {

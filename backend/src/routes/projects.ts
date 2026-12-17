@@ -3,9 +3,11 @@ import { existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { row, run, json, parse, importProjectTickets } from '../db.ts';
 import { command } from '../process.ts';
+import { redact } from '../redact.ts';
 import { ensureManagedClone } from '../repositories.ts';
 import { allowedPath, bad, body, isManagedProject, params } from '../http.ts';
-import { projectSchema } from '../schemas.ts';
+import { projectSchema, publishSchema } from '../schemas.ts';
+import { PublishError, publishPreview, publishProject } from '../services/publish.ts';
 import { initializeAssignees } from '../engine/assignees.ts';
 import {
   analyzeRepository, initializeRepository, inspectRepository, projectBuildFiles, savedDefinition, writeProjectDefinition
@@ -86,6 +88,19 @@ export async function projectRoutes(app: FastifyInstance) {
     } catch (e) { return bad(reply, String(e), 502); }
   });
 
+  const publishFailed = (reply: any, error: unknown) =>
+    bad(reply, error instanceof PublishError ? error.message : redact(String(error)), error instanceof PublishError ? error.status : 502);
+
+  app.get('/api/projects/:id/publish', async (req: any, reply) => {
+    try { return await publishPreview(params(req)); } catch (e) { return publishFailed(reply, e); }
+  });
+
+  app.post('/api/projects/:id/publish', async (req: any, reply) => {
+    const parsed = publishSchema.safeParse(body(req));
+    if (!parsed.success) return bad(reply, 'Enter a valid repository name and choose private or public');
+    try { return await publishProject(params(req), parsed.data); } catch (e) { return publishFailed(reply, e); }
+  });
+
   app.post('/api/projects', async (req: any, reply) => {
     const parsed = projectSchema.safeParse(body(req));
     if (!parsed.success) return bad(reply, 'Invalid project fields');
@@ -103,13 +118,16 @@ export async function projectRoutes(app: FastifyInstance) {
     const parsed = projectSchema.safeParse(body(req)), id = params(req);
     if (!parsed.success) return bad(reply, 'Invalid project fields');
     const b = parsed.data;
-    if (!row('SELECT 1 FROM projects WHERE id=?', id)) return bad(reply, 'Project not found', 404);
-    const path = await resolveRepositoryPath(b, reply);
+    const previous = row('SELECT repo_path,github_repo,published_checkout FROM projects WHERE id=?', id);
+    if (!previous) return bad(reply, 'Project not found', 404);
+    // A published project keeps its checkout; re-resolving would clone the repository into another folder.
+    const published = previous.published_checkout && b.github_repo === previous.github_repo
+      && (!b.repo_path || resolve(b.repo_path) === previous.repo_path) ? 1 : 0;
+    const path = published ? String(previous.repo_path) : await resolveRepositoryPath(b, reply);
     if (!path) return;
-    const previous = row('SELECT repo_path FROM projects WHERE id=?', id)!;
     if (path !== previous.repo_path && row('SELECT 1 FROM tickets WHERE project_id=?', id)) return bad(reply, 'Move ticket files before changing the repository path');
-    run('UPDATE projects SET name=?,definition=?,repo_path=?,github_repo=?,target_branch=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', b.name.trim(), json(b.definition || {}), path, b.github_repo || '', b.target_branch || 'main', id);
-    if (!isManagedProject(path, b.github_repo || '') && existsSync(join(path, '.darkfab', 'project.json'))) writeProjectDefinition(path, b.name, b.definition || {});
+    run('UPDATE projects SET name=?,definition=?,repo_path=?,github_repo=?,target_branch=?,published_checkout=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', b.name.trim(), json(b.definition || {}), path, b.github_repo || '', b.target_branch || 'main', published, id);
+    if (!isManagedProject(path, b.github_repo || '', published) && existsSync(join(path, '.darkfab', 'project.json'))) writeProjectDefinition(path, b.name, b.definition || {});
     return { ok: true };
   });
 }

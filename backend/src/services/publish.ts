@@ -1,0 +1,127 @@
+// "Publish to GitHub": creates a new repository for a project that only has its internal checkout and links it.
+// Nothing in the checkout changes until the push has succeeded.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { row, run } from '../db.ts';
+import { command } from '../process.ts';
+import { redact } from '../redact.ts';
+import { allowedPath } from '../http.ts';
+
+export class PublishError extends Error {
+  status: number;
+  constructor(message: string, status = 400) { super(message); this.status = status; }
+}
+
+const LISTED = 1000;
+
+/** DarkFab's own files, which must never be part of a publish. */
+const INTERNAL = /(^|\/)\.darkfab(\/|$)|(^|\/)manager\.sqlite(-wal|-shm)?$/i;
+/** File names that normally hold credentials. */
+const CREDENTIAL = /(^|\/)(\.env(\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519)|credentials\.json|\.credentials\.json|auth\.json|hosts\.yml|[^/]*\.(pem|key|p12|pfx))$/i;
+const TEMPLATE = /\.(example|sample|template|dist)$/i;
+/** High-confidence token shapes (POSIX extended regular expression for `git log -G`). */
+const SECRET_CONTENT = '-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{60}|sk-ant-[A-Za-z0-9_-]{40}|AKIA[0-9A-Z]{16}';
+
+async function exec(bin: string, args: string[], cwd: string, timeout = 120000) {
+  const result = await command(bin, args, cwd, timeout);
+  if (result.code !== 0) throw new PublishError(redact(`${args.slice(0, bin === 'gh' ? 2 : 1).join(' ').replace(/^/, bin + ' ')} failed: ${(result.stderr || result.stdout).trim()}`), 502);
+  return result.stdout;
+}
+const git = (cwd: string, ...args: string[]) => exec('git', args, cwd);
+const paths = (output: string) => [...new Set(output.split('\0').map(x => x.replace(/^\n+/, '')).filter(Boolean))];
+
+function publishableProject(id: number) {
+  const p = row('SELECT * FROM projects WHERE id=?', id);
+  if (!p) throw new PublishError('Project not found', 404);
+  if (p.github_repo) throw new PublishError(`Project is already linked to ${p.github_repo}`, 409);
+  if (!allowedPath(p.repo_path) || !existsSync(join(p.repo_path, '.git'))) throw new PublishError('A local Git repository under PROJECT_ROOT is required');
+  return p;
+}
+
+async function inspect(p: any) {
+  const cwd = p.repo_path, blockers: string[] = [];
+  const head = await command('git', ['rev-parse', '--verify', '-q', 'HEAD'], cwd);
+  const commit = head.code === 0 ? head.stdout.trim() : '';
+  const branch = (await command('git', ['symbolic-ref', '--short', '-q', 'HEAD'], cwd)).stdout.trim();
+  const uncommitted = paths(await git(cwd, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all'))
+    .map(x => x.slice(3)).filter(file => !INTERNAL.test(file));
+  if (!branch) blockers.push('The checkout is not on a branch (detached HEAD). Check out a branch first.');
+  if (!commit) blockers.push('The repository has no commits yet. Commit the files you want to publish first.');
+  if (branch && branch !== p.target_branch && (await command('git', ['show-ref', '--verify', '-q', `refs/heads/${p.target_branch}`], cwd)).code === 0)
+    blockers.push(`The checkout is on "${branch}" but the project's target branch is "${p.target_branch}". Check out the target branch or change it in the project settings.`);
+  if ((await command('git', ['remote', 'get-url', 'origin'], cwd)).code === 0)
+    blockers.push('The checkout already has an "origin" remote. It is not overwritten; remove it first if it is no longer needed.');
+
+  let files: string[] = [], commitCount = 0;
+  if (commit) {
+    files = paths(await git(cwd, 'ls-tree', '-r', '-z', '--name-only', commit));
+    commitCount = Number(await git(cwd, 'rev-list', '--count', commit));
+    // A push uploads the whole history, so files that were deleted later count too.
+    const log = ['log', '-m', '--root', '--no-renames', '--no-textconv', '--format=', '--name-only', '-z'];
+    const history = paths(await git(cwd, ...log, commit));
+    const list = (found: string[]) => found.slice(0, 10).join(', ') + (found.length > 10 ? ` and ${found.length - 10} more` : '');
+    const internal = history.filter(file => INTERNAL.test(file));
+    if (internal.length) blockers.push(`DarkFab internal files are committed in this branch's history: ${list(internal)}. Remove them from the history before publishing.`);
+    const credentials = history.filter(file => CREDENTIAL.test(file) && !TEMPLATE.test(file));
+    if (credentials.length) blockers.push(`Files that usually hold credentials are committed in this branch's history: ${list(credentials)}. Remove them from the history before publishing.`);
+    const secrets = paths(await git(cwd, ...log, '--text', `-G${SECRET_CONTENT}`, commit));
+    if (secrets.length) blockers.push(`Possible access tokens or private keys were found in the history of: ${list(secrets)}. Remove them from the history before publishing.`);
+  }
+  return { branch, commit, commitCount, files, uncommitted, blockers };
+}
+
+async function account(cwd: string) {
+  const login = (await exec('gh', ['api', 'user', '--jq', '.login'], cwd, 30000)).trim();
+  if (!/^[A-Za-z0-9-]+$/.test(login)) throw new PublishError('Could not determine the signed-in GitHub account', 502);
+  return login;
+}
+
+export async function publishPreview(id: number) {
+  const p = publishableProject(id);
+  const state = await inspect(p);
+  return {
+    ...state,
+    owner: await account(p.repo_path),
+    suggestedName: String(p.name).replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 100) || 'project',
+    files: state.files.slice(0, LISTED), fileCount: state.files.length,
+    uncommitted: state.uncommitted.slice(0, LISTED)
+  };
+}
+
+const active = new Set<number>();
+
+export async function publishProject(id: number, input: { name: string; visibility: 'private' | 'public'; commit: string }) {
+  if (active.has(id)) throw new PublishError('This project is already being published', 409);
+  active.add(id);
+  try { return await publishLocked(id, input); }
+  finally { active.delete(id); }
+}
+
+async function publishLocked(id: number, { name, visibility, commit }: { name: string; visibility: 'private' | 'public'; commit: string }) {
+  const p = publishableProject(id), cwd = p.repo_path;
+  const state = await inspect(p);
+  if (state.blockers.length) throw new PublishError(state.blockers.join(' '), 409);
+  if (state.commit !== commit) throw new PublishError('The branch changed since the preview. Review the preview again.', 409);
+  const repo = `${await account(cwd)}/${name}`, url = `https://github.com/${repo}`, remote = `${url}.git`;
+  if ((await command('gh', ['repo', 'view', repo, '--json', 'name'], cwd, 30000)).code === 0)
+    throw new PublishError(`${repo} already exists on GitHub. Nothing was changed; choose another name.`, 409);
+  // `gh repo create` fails for an existing name, so a repository is never reused or overwritten.
+  await exec('gh', ['repo', 'create', repo, `--${visibility}`], cwd);
+  let remoteAdded = false;
+  try {
+    await exec('git', ['push', '--no-follow-tags', remote, `${commit}:refs/heads/${state.branch}`], cwd, 600000);
+    await git(cwd, 'remote', 'add', 'origin', remote);
+    remoteAdded = true;
+    await git(cwd, 'update-ref', `refs/remotes/origin/${state.branch}`, commit);
+    await git(cwd, 'config', `branch.${state.branch}.remote`, 'origin');
+    await git(cwd, 'config', `branch.${state.branch}.merge`, `refs/heads/${state.branch}`);
+    const linked = run("UPDATE projects SET github_repo=?,target_branch=?,published_checkout=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND github_repo='' AND repo_path=?",
+      repo, state.branch, id, p.repo_path);
+    if (!linked.changes) throw new PublishError('The project was changed while publishing', 409);
+  } catch (error) {
+    if (remoteAdded) await command('git', ['remote', 'remove', 'origin'], cwd);
+    const reason = redact(error instanceof Error ? error.message : String(error));
+    throw new PublishError(`${reason}\nThe project was not linked and is still usable. The repository ${url} was already created and is left on GitHub; delete it there or choose another name before retrying.`, 502);
+  }
+  return { repo, url };
+}

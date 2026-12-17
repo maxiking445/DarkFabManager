@@ -384,6 +384,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** What publishing the internal checkout to a new GitHub repository would push */
+        get: operations["previewPublish"];
+        put?: never;
+        /** Create a new GitHub repository, push the current branch and link it */
+        post: operations["publishProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/attachments": {
         parameters: {
             query?: never;
@@ -1208,6 +1228,8 @@ export interface components {
             repo_path: string;
             github_repo: string;
             target_branch: string;
+            /** @description 1 when DarkFab published this checkout to GitHub */
+            published_checkout?: number;
             definition: components["schemas"]["ProjectDefinition"];
             created_at?: string;
             updated_at?: string;
@@ -1218,6 +1240,27 @@ export interface components {
             github_repo?: string;
             target_branch?: string;
             definition?: components["schemas"]["ProjectDefinition"];
+        };
+        PublishPreview: {
+            owner: string;
+            suggestedName: string;
+            branch: string;
+            commit: string;
+            commitCount: number;
+            /** @description Files of the branch head (at most 1000) */
+            files: string[];
+            fileCount: number;
+            /** @description Local changes that are not pushed */
+            uncommitted: string[];
+            /** @description Reasons publishing is refused */
+            blockers: string[];
+        };
+        PublishInput: {
+            name: string;
+            /** @enum {string} */
+            visibility: "private" | "public";
+            /** @description Commit shown in the preview */
+            commit: string;
         };
         HttpCheck: {
             url?: string;
@@ -2276,6 +2319,65 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+        };
+    };
+    previewPublish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishPreview"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+        };
+    };
+    publishProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishInput"];
+            };
+        };
+        responses: {
+            /** @description Published */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        repo: string;
+                        url: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             502: components["responses"]["Error"];
         };
     };

@@ -35,6 +35,8 @@ export type LoginStatus = Schemas['LoginStatus'];
 export type McpSetupResult = Schemas['McpSetupResult'];
 export type GithubRepo = Schemas['GithubRepo'];
 export type Inspection = Schemas['Inspection'];
+export type PublishPreview = Schemas['PublishPreview'];
+export type PublishInput = Schemas['PublishInput'];
 
 /** A ticket being created or edited. Existing tickets are copied from `TicketDetail`; new ones have `id: 0`. */
 export type TicketDraft = Omit<Schemas['TicketBase'], 'id' | 'assignee' | 'needs_attention' | 'assignment_locked'> & { id: number; check_config?: CheckConfig };

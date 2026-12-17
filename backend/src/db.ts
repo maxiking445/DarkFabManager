@@ -79,6 +79,8 @@ for (let i = 0; i < migrations.length; i++) {
   }
 }
 
+// Set when DarkFab published its own checkout to GitHub: it is then updated like a managed clone, but stays where it is.
+if(!(db.prepare('PRAGMA table_info(projects)').all() as any[]).some(x=>x.name==='published_checkout'))db.exec('ALTER TABLE projects ADD COLUMN published_checkout INTEGER NOT NULL DEFAULT 0');
 const dataDir=process.env.DATA_DIR||'./data';
 const ticketColumns=['id','project_id','title','description','acceptance','instructions','test_instructions','role_models','check_config','ticket_type','desired_behavior','unacceptable_behavior','agent_assignments','review_agents','required_capabilities'];
 const runtimeColumns=['status','flag','wait_reason','revision','approved_revision','branch','pr_number','pr_url','repair_count','approved_at','created_at','updated_at','retry_at','retry_count'];

@@ -10,6 +10,12 @@ export const projectSchema = z.object({
   definition: z.record(z.string(), z.unknown()).optional()
 });
 
+export const publishSchema = z.object({
+  name: z.string().trim().regex(/^[A-Za-z0-9_.-]{1,100}$/).refine(value => value !== '.' && value !== '..' && !value.toLowerCase().endsWith('.git')),
+  visibility: z.enum(['private', 'public']),
+  commit: z.string().regex(/^[0-9a-f]{40,64}$/)
+});
+
 export const ticketSchema = z.object({
   project_id: z.number().int().positive().optional(),
   title: z.string().trim().min(1),

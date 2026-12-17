@@ -36,6 +36,8 @@ export const api = {
   initializeProject: (id: number) => unwrap(client.POST('/api/projects/{id}/initialize', { params: { path: { id } } })),
   analyzeProject: (id: number) => unwrap(client.POST('/api/projects/{id}/analyze', { params: { path: { id } } })),
   importIssues: (id: number) => unwrap(client.POST('/api/projects/{id}/import-issues', { params: { path: { id } } })),
+  previewPublish: (id: number) => unwrap(client.GET('/api/projects/{id}/publish', { params: { path: { id } } })),
+  publishProject: (id: number, body: Body<'PublishInput'>) => unwrap(client.POST('/api/projects/{id}/publish', { params: { path: { id } }, body })),
   inspectPath: (path: string) => unwrap(client.GET('/api/inspect', { params: { query: { path } } })),
   githubRepos: () => unwrap(client.GET('/api/github/repos')),
 
