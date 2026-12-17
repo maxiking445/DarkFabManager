@@ -1,4 +1,4 @@
-import { row, rows, parse } from '../db.ts';
+import { row, rows, run as execute, parse } from '../db.ts';
 import { cooldowns } from './cooldown.ts';
 import { needsAttention } from './assignees.ts';
 
@@ -41,34 +41,61 @@ function agentName(run: any) {
   return String(parse<any>(run?.snapshot, {}).agent?.name || run?.provider || '');
 }
 
+type OpenFailure = { run_id: number; reasons: string[] };
+
+/** The single notification of a ticket: its live flag plus any failure that is still unresolved. */
+function ticketItem(ticket: any, projectName: string): NotificationItem | undefined {
+  const open = parse<OpenFailure | null>(ticket.failure, null);
+  const live = !!ticket.flag && !silentFlags.has(ticket.flag) && needsAttention(ticket);
+  if (ticket.status === 'done' || (!live && !open)) return;
+  const latest = row('SELECT * FROM runs WHERE ticket_id=? ORDER BY id DESC LIMIT 1', ticket.id);
+  let red = !!open;
+  let runId = open?.run_id ?? 0;
+  let reasons: string[] = [];
+  if (live) {
+    // An unresolved failure stays active while a retry is queued or running, so judge by the last finished run.
+    const finished = row("SELECT * FROM runs WHERE ticket_id=? AND status NOT IN ('queued','running','pending') AND resolved_at IS NULL ORDER BY id DESC LIMIT 1", ticket.id);
+    const failed = !!finished && isFailure(finished) && stoppedByFailure.has(ticket.flag);
+    const redFlag = failureFlags.has(ticket.flag) || failed;
+    reasons = [flagLabels[ticket.flag] || ticket.flag, oneLine(ticket.wait_reason), finished && redFlag ? runError(finished) : ''];
+    if (redFlag) { red = true; runId = (finished || latest)?.id ?? runId; }
+  }
+  return {
+    id: `ticket:${ticket.id}`, severity: red ? 'red' : 'yellow', kind: 'ticket', type: live ? ticket.flag : 'failure', title: ticket.title,
+    reasons: [...new Set([...reasons, ...(open?.reasons ?? [])].filter(Boolean))],
+    project_id: ticket.project_id, project_name: projectName, ticket_id: ticket.id, run_id: runId,
+    agent: agentName(latest), created_at: ticket.updated_at, link: `#/ticket/${ticket.id}?project=${ticket.project_id}`
+  };
+}
+
+/**
+ * Call before a ticket leaves its current state without resolving it (another flag, or a retry), so a failure
+ * that needed a human stays red until a run succeeds or someone resolves it.
+ */
+export function rememberFailure(ticketId: number) {
+  const ticket = row('SELECT * FROM tickets WHERE id=?', ticketId);
+  const item = ticket && ticketItem(ticket, '');
+  if (item?.severity !== 'red') return;
+  execute('UPDATE tickets SET failure=? WHERE id=?', JSON.stringify({ run_id: item.run_id, reasons: item.reasons }), ticketId);
+}
+
 /**
  * Everything that currently needs a human, derived from live state so a resolved issue disappears
- * on its own and nothing is stored that could go stale. One item per ticket, per ticketless run
- * and per provider pause.
+ * on its own. One item per ticket, per ticketless run and per provider pause.
  */
 export function notifications(): NotificationItem[] {
   const items: NotificationItem[] = [];
   const projects = new Map(rows('SELECT id,name FROM projects').map(p => [p.id, p.name as string]));
   const quotaAgents: { provider: string; model: string }[] = [];
 
-  for (const ticket of rows("SELECT * FROM tickets WHERE flag!='' AND status!='done' ORDER BY updated_at DESC,id DESC")) {
-    if (silentFlags.has(ticket.flag) || !needsAttention(ticket)) continue;
-    const latest = row('SELECT * FROM runs WHERE ticket_id=? ORDER BY id DESC LIMIT 1', ticket.id);
-    if (ticket.flag === 'quota' && latest) quotaAgents.push({ provider: String(latest.provider || ''), model: String(latest.model || '') });
-    // An unresolved failure stays active while a retry is queued or running, so judge by the last finished run.
-    const finished = row("SELECT * FROM runs WHERE ticket_id=? AND status NOT IN ('queued','running','pending') AND resolved_at IS NULL ORDER BY id DESC LIMIT 1", ticket.id);
-    const failed = !!finished && isFailure(finished) && stoppedByFailure.has(ticket.flag);
-    const red = failureFlags.has(ticket.flag) || failed;
-    const reasons = [flagLabels[ticket.flag] || ticket.flag];
-    for (const extra of [oneLine(ticket.wait_reason), finished && (failed || red) ? runError(finished) : '']) {
-      if (extra && !reasons.includes(extra)) reasons.push(extra);
+  for (const ticket of rows("SELECT * FROM tickets WHERE (flag!='' OR failure!='') AND status!='done' ORDER BY updated_at DESC,id DESC")) {
+    const item = ticketItem(ticket, projects.get(ticket.project_id) ?? '');
+    if (!item) continue;
+    if (ticket.flag === 'quota') {
+      const latest = row('SELECT provider,model FROM runs WHERE ticket_id=? ORDER BY id DESC LIMIT 1', ticket.id);
+      if (latest) quotaAgents.push({ provider: String(latest.provider || ''), model: String(latest.model || '') });
     }
-    items.push({
-      id: `ticket:${ticket.id}`, severity: red ? 'red' : 'yellow', kind: 'ticket', type: ticket.flag, title: ticket.title,
-      reasons, project_id: ticket.project_id, project_name: projects.get(ticket.project_id) ?? '', ticket_id: ticket.id,
-      run_id: red && (finished || latest) ? (finished || latest)!.id : 0, agent: agentName(latest), created_at: ticket.updated_at,
-      link: `#/ticket/${ticket.id}?project=${ticket.project_id}`
-    });
+    items.push(item);
   }
 
   // Ticketless (global) runs: failed until a later run of the same job succeeds or someone resolves it.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -105,5 +105,44 @@ test('old failures do not revive, retries keep failures, unrelated providers sti
   }
   // A blocker the agent reports without a technical error stays yellow.
   assert.equal(blockedOutcome(44, { outcome: 'blocked', summary: 'Waiting for access' }, 'blocked').severity, 'yellow');
+
+  // A failure stays red, with its error, when the flag changes to a question and while a retry runs.
+  const item50 = () => notifications().find(i => i.ticket_id === 50);
+  const fail50 = () => {
+    run("INSERT INTO runs(ticket_id,role,provider,status,snapshot,result) VALUES (50,'implement','codex','failed','{}',?)", JSON.stringify({ error: 'boom' }));
+    update(50, 'progress', 'failure', 'Run failed');
+  };
+  run("INSERT INTO tickets(id,project_id,title) VALUES (50,1,'Persistent')");
+  fail50();
+  update(50, 'progress', 'question', 'Which one?');
+  assert.equal(item50()!.severity, 'red');
+  for (const reason of ['Open question', 'Which one?', 'boom']) assert.ok(item50()!.reasons.includes(reason), reason);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/tickets/50/resume' })).statusCode, 200);
+  assert.equal(item50()!.severity, 'red');
+  assert.ok(item50()!.reasons.includes('boom'));
+  // Automatic bookkeeping is not a resolution.
+  update(50, 'todo', 'dependency', 'Waiting for dependencies');
+  update(50, 'todo', '');
+  assert.equal(item50()!.severity, 'red');
+  // Successful recovery resolves it for good.
+  const retry = run("INSERT INTO runs(ticket_id,role,provider,status,snapshot,result) VALUES (50,'implement','codex','running','{}','{}')").lastInsertRowid;
+  assert.equal(item50()!.severity, 'red');
+  // The open failure is written to the ticket state file, which a restart reloads; recovery removes it there too.
+  const stored = () => JSON.parse(readFileSync(join(dir, 'data', 'ticket-state', 'DF-50.json'), 'utf8')).failure;
+  assert.match(stored(), /boom/);
+  run("UPDATE runs SET status='pass' WHERE id=?", Number(retry));
+  assert.equal(stored(), '');
+  assert.equal(item50(), undefined);
+  update(50, 'progress', 'blocked', 'other');
+  assert.equal(item50()!.severity, 'yellow');
+  // So do an explicit resolution and finishing the ticket.
+  fail50();
+  update(50, 'progress', 'question', 'Again?');
+  update(50, 'progress', '');
+  assert.equal(item50(), undefined);
+  fail50();
+  update(50, 'progress', 'question', 'Again?');
+  update(50, 'done');
+  assert.equal(item50(), undefined);
   await app.close(); db.close(); rmSync(dir, { recursive: true, force: true });
 });
