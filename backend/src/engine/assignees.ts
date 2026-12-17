@@ -14,7 +14,8 @@ const humanFlags = new Set([
 ]);
 
 export function needsAttention(ticket: Record<string, any>) {
-  return ticket.status !== 'done' &&
+  // A scheduled retry means the manager still handles the problem itself.
+  return ticket.status !== 'done' && !ticket.retry_at &&
     (humanFlags.has(ticket.flag) || (ticket.flag === 'quota' && setting('autoRetryQuota') !== 'true'));
 }
 

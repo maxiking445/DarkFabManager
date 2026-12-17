@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 44,
+  "project_id": 1,
+  "title": "Clarify DF-33 — Priority field and scheduling",
+  "description": "DF-33\nDF-33 both requires and forbids removing Priority. The runner orders work by priority before approval time and ID.",
+  "acceptance": "The decision is recorded, the affected specifications reference this decision, and their acceptance and rejection criteria agree.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Record the owner’s decision and reconcile the affected requirements in DF-33.",
+  "unacceptable_behavior": "Inferring precedence or changing behavior before the owner answers.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

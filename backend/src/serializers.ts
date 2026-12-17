@@ -1,6 +1,6 @@
 // Maps database rows to the JSON shapes described in contract/openapi.yaml.
 import type { components } from '@darkfab/contract/schema';
-import { rows, parse } from './db.ts';
+import { row, rows, parse } from './db.ts';
 import { assigneeView } from './engine/assignees.ts';
 
 type Schemas = components['schemas'];
@@ -23,6 +23,20 @@ export function ticketListView(t: any): Schemas['Ticket'] {
     review_agents: parse(t.review_agents, '[]'),
     required_capabilities: parse(t.required_capabilities, {})
   };
+}
+
+/** Scheduled job with its latest actual run, read from the whole run history. */
+export function jobView(j: any): Schemas['ScheduledJob'] {
+  const last = row('SELECT id,status,result,started_at FROM runs WHERE job_id=? AND started_at IS NOT NULL ORDER BY started_at DESC,id DESC LIMIT 1', j.id);
+  return {
+    ...j,
+    last_run: last ? { id: last.id, status: last.status, outcome: parse<any>(last.result, {}).outcome ?? null, started_at: last.started_at } : null,
+    queued: !!row("SELECT 1 FROM runs WHERE job_id=? AND status='queued'", j.id)
+  };
+}
+
+export function runSummaryView(r: any): Schemas['RunSummary'] {
+  return { ...r, result: parse(r.result, {}) };
 }
 
 export function runView(r: any): Schemas['Run'] {

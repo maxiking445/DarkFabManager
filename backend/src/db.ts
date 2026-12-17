@@ -182,14 +182,22 @@ if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=4').get()) {
     throw error;
   }
 }
+db.exec('CREATE TABLE IF NOT EXISTS queue_order (ticket_id INTEGER PRIMARY KEY, status TEXT NOT NULL, position INTEGER NOT NULL)');
 db.exec(`CREATE TABLE IF NOT EXISTS agent_cooldowns (provider TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', until TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(provider, model))`);
-db.exec(`CREATE TABLE IF NOT EXISTS role_catalog (key TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '✦')`);
-for(const role of [['clarify','Clarify','⌕'],['implement','Implement','⚒'],['test','Tester','✓'],['review','Code review','◉'],['ux','UX designer','✦']] as const) db.prepare('INSERT OR IGNORE INTO role_catalog(key,name,icon) VALUES (?,?,?)').run(...role);
+db.exec(`CREATE TABLE IF NOT EXISTS role_catalog (key TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT 'gears')`);
+for(const role of [['clarify','Clarify','magnifying-glass'],['implement','Implement','code'],['test','Tester','flask'],['review','Code review','clipboard-check'],['ux','UX designer','palette']] as const) db.prepare('INSERT OR IGNORE INTO role_catalog(key,name,icon) VALUES (?,?,?)').run(...role);
 
 // Comment authorship: explicit kind plus agent identity (id, execution role, name/role snapshots).
 // Legacy rows keep author_kind='' and display their stored label unchanged.
 for (const [col, ddl] of [['author_kind',"TEXT NOT NULL DEFAULT ''"],['agent_id','INTEGER'],['role_key',"TEXT NOT NULL DEFAULT ''"],['agent_name',"TEXT NOT NULL DEFAULT ''"],['role_name',"TEXT NOT NULL DEFAULT ''"]] as const)
   if(!(db.prepare('PRAGMA table_info(comments)').all() as any[]).some(x=>x.name===col)) db.exec(`ALTER TABLE comments ADD COLUMN ${col} ${ddl}`);
+// Screenshot attachments of comments; the files live under DATA_DIR/attachments.
+db.exec(`CREATE TABLE IF NOT EXISTS attachments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, comment_id INTEGER NOT NULL, run_id INTEGER NOT NULL,
+  name TEXT NOT NULL, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, size INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS attachments_ticket ON attachments(ticket_id);`);
 /** Backfill legacy agent comments only when the run snapshots of the ticket prove one unambiguous identity for the stored label. */
 for (const c of db.prepare("SELECT id,ticket_id,author FROM comments WHERE author_kind='' AND author LIKE '% (%)'").all() as any[]) {
   const matches = new Map<string, any>();
@@ -231,6 +239,9 @@ if(scheduledInfo.some(x=>x.name==='project_id'&&x.notnull===1)) {
 }
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='timezone'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'");
 if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name==='scope'))db.exec("ALTER TABLE scheduled_jobs ADD COLUMN scope TEXT NOT NULL DEFAULT 'project'");
+// Cron jobs leave the daily time unused and persist the next occurrence that has not started yet.
+for(const column of ['cron','next_run'])
+  if(!(db.prepare('PRAGMA table_info(scheduled_jobs)').all() as any[]).some(x=>x.name===column))db.exec(`ALTER TABLE scheduled_jobs ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
 
 if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='job_id')) {
   db.exec(`BEGIN IMMEDIATE;
@@ -241,8 +252,19 @@ if(!(db.prepare('PRAGMA table_info(runs)').all() as any[]).some(x=>x.name==='job
     CREATE INDEX runs_job ON runs(job_id,id);
     COMMIT;`);
 }
+// Later ticket stages used to copy the trigger of their job. Only the first run of such a ticket was triggered by it.
+if(!db.prepare('SELECT 1 FROM schema_migrations WHERE version=5').get()) {
+  db.exec(`BEGIN IMMEDIATE;
+    UPDATE runs SET trigger_source=NULL WHERE ticket_id!=0 AND job_id IS NOT NULL
+      AND id NOT IN (SELECT MIN(id) FROM runs WHERE job_id IS NOT NULL GROUP BY ticket_id);
+    INSERT INTO schema_migrations(version) VALUES (5);
+    COMMIT;`);
+}
 
-let inTransaction=false,pendingFlush=false;
+let inTransaction=false,pendingFlush=false,pendingQueueSync=false;
+let syncQueue=()=>{};
+/** Registers the engine's queue bookkeeping; it runs after committed ticket, dependency or run changes. */
+export function onQueueChange(listener:()=>void) { syncQueue=listener; }
 function flushTickets() {
   for(const ticket of db.prepare('SELECT * FROM temp.tickets').all() as any[]) {
     const dependencies=(db.prepare('SELECT depends_on FROM dependencies WHERE ticket_id=? ORDER BY depends_on').all(ticket.id) as any[]).map(x=>x.depends_on);
@@ -251,7 +273,7 @@ function flushTickets() {
 }
 
 export const defaults: Record<string, string> = {
-  clarify: 'Check the goal, scope, acceptance criteria, prerequisites, dependencies and contradictions. Return clear questions if anything important is unresolved.',
+  clarify: 'Check the goal, scope, acceptance criteria, prerequisites, dependencies and contradictions. Resolve open points yourself where possible and record the decisions; ask only what a human has to decide.',
   implement: 'Implement the approved ticket in the assigned worktree. Add appropriate tests and run relevant checks. Explain changes and any limitations.',
   test: 'Verify the acceptance criteria, project checks, regressions and relevant tickets. Report evidence for each finding. Do not approve unverified behavior.',
   review: 'You are the code reviewer; do not change code. Review the pull request diff for security vulnerabilities, architecture, correctness, maintainability and compliance with every ticket requirement and human comment. Fail with actionable remarks for any problem; pass only when the current commit is acceptable.',
@@ -263,34 +285,40 @@ for (const [role, instructions] of Object.entries(defaults)) db.prepare('INSERT 
 const pilotNames=['Lee "Apollo" Adama','Kara "Starbuck" Thrace','Karl "Helo" Agathon','Sharon "Boomer" Valerii','Brendan "Hot Dog" Costanza'];
 const legacyNames=['Number Six','Number Eight','Number Three','Number One','Number Five'];
 for(let i=0;i<pilotNames.length;i++) db.prepare('UPDATE agent_profiles SET name=? WHERE id=? AND name=?').run(pilotNames[i],i+1,legacyNames[i]);
+// The setup guide opens by itself only on a fresh installation, recognised by the settings not being seeded yet.
+// Existing installations keep it closed; it can be resumed from Settings.
+db.exec("CREATE TABLE IF NOT EXISTS onboarding (id INTEGER PRIMARY KEY CHECK(id=1), status TEXT NOT NULL, step TEXT NOT NULL DEFAULT 'provider', skipped TEXT NOT NULL DEFAULT '[]', project_id INTEGER NOT NULL DEFAULT 0)");
+db.prepare('INSERT OR IGNORE INTO onboarding(id,status) VALUES (1,?)').run(db.prepare('SELECT 1 FROM settings LIMIT 1').get() ? 'dismissed' : 'pending');
 for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringify({clarify:1, implement:2, test:1, review:1}),autoRetryQuota:'false',retryMinutes:'30',agentPermissions:JSON.stringify({codexApproval:'never',claudeMode:'acceptEdits',claudeAllowedTools:'Read,Glob,Grep,Edit,Write,Bash'})})) db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)').run(key,value);
 
 export function rows(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).all(...args) as Record<string, any>[]; }
 export function row(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).get(...args) as Record<string, any>|undefined; }
 export function setting(key:string) { return row('SELECT value FROM settings WHERE key=?',key)?.value||''; }
-export function run(sql: string, ...args: (string|number|null)[]) { const result=db.prepare(sql).run(...args); if(/\b(tickets|dependencies)\b/i.test(sql)) { if(inTransaction)pendingFlush=true; else flushTickets(); } return result; }
+export function run(sql: string, ...args: (string|number|null)[]) { const result=db.prepare(sql).run(...args); if(/\b(tickets|dependencies)\b/i.test(sql)) { if(inTransaction)pendingFlush=true; else flushTickets(); } if(/\b(tickets|dependencies|runs)\b/i.test(sql)) { if(inTransaction)pendingQueueSync=true; else syncQueue(); } return result; }
 export function json(value: unknown) { return JSON.stringify(value); }
 export function parse<T>(value: string, fallback: T): T { try { return JSON.parse(value) as T; } catch { return fallback; } }
 export function transaction<T>(callback: () => T): T {
   db.exec('BEGIN IMMEDIATE'); inTransaction=true;
   let result:T;
   try { result=callback(); db.exec('COMMIT'); }
-  catch(error) { db.exec('ROLLBACK'); inTransaction=false;pendingFlush=false;throw error; }
+  catch(error) { db.exec('ROLLBACK'); inTransaction=false;pendingFlush=false;pendingQueueSync=false;throw error; }
   inTransaction=false;
   if(pendingFlush){pendingFlush=false;flushTickets()}
+  if(pendingQueueSync){pendingQueueSync=false;syncQueue()}
   return result;
 }
 
 export function moveTicket(ticket: { id: number; status: string }, status: string, comment: string, synchronize: () => void) {
   transaction(() => {
     if (status === 'ready_check') {
-      db.prepare("UPDATE tickets SET status='ready_check',flag='',wait_reason='',approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(ticket.id);
+      db.prepare("UPDATE tickets SET status='ready_check',flag='',wait_reason='',retry_at='',retry_count=0,repair_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(ticket.id);
     } else {
       const waitReason = status === 'todo' && ticket.status === 'done' ? 'Returned to Todo' : '';
-      db.prepare("UPDATE tickets SET status=?,flag='',wait_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status, waitReason, ticket.id);
+      db.prepare("UPDATE tickets SET status=?,flag='',wait_reason=?,retry_at='',retry_count=0,repair_count=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(status, waitReason, ticket.id);
     }
     if (comment) run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", ticket.id, 'User', comment);
     synchronize();
+    pendingQueueSync = true;
     // Persist only this ticket's runtime state. An I/O failure rolls back the database update.
     const updated = row('SELECT * FROM tickets WHERE id=?', ticket.id)!;
     persistTicketState(updated, join(dataDir, 'ticket-state', `DF-${ticket.id}.json`));
