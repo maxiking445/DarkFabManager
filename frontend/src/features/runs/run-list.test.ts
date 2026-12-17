@@ -64,6 +64,47 @@ test('job history distinguishes manual and scheduled runs, including global jobs
     selected:null,events:[],placeholder:'',projectId:8,cancel:()=>{}
   }));
   assert.match(html,/Global · Manual · Report/);
-  assert.match(html,/DF-17 · Scheduled · Inspect/);
+  assert.match(html,/DF-17 · Scheduler · Inspect/);
   assert.doesNotMatch(html,/DF-0/);
 });
+
+import { runError, runStatusLabel } from './RunList.tsx';
+
+test('failed runs show a red Failed badge, error summary and details', () => {
+  const failed = { ...runs[0], status: 'fail', result: { outcome: 'fail', summary: 'Tests broke', evidence: ['HTTP 500 POST /api/x'], diagnostics: 'exit code: 1' } };
+  const html = renderToStaticMarkup(createElement(RunList, { runs: [failed], selected: failed, events: [], placeholder: '', projectId: 8, cancel: () => {} }));
+  assert.equal(runStatusLabel('fail'), 'failed');
+  assert.match(html, /class="badge failed">.*?\sfailed<\/span>/);
+  assert.match(html, /Error summary<\/strong> <span>Tests broke/);
+  assert.match(html, /HTTP 500 POST \/api\/x\nexit code: 1/);
+});
+test('failed run without detail says so; blocked keeps its label and shows its error', () => {
+  assert.match(runError({ ...runs[0], status: 'failed', result: {} })!.summary, /No detailed error/);
+  const blocked = { ...runs[0], status: 'blocked', result: { error: 'Error: boom' } };
+  assert.equal(runStatusLabel('blocked'), 'blocked');
+  assert.equal(runError(blocked)!.summary, 'Error: boom');
+  assert.equal(runError({ ...runs[0], status: 'blocked', result: {} }), null);
+  assert.equal(runError({ ...runs[0], status: 'pass', result: {} }), null);
+});
+test('cancelled and interrupted runs keep their labels and show errors when present', () => {
+  for (const status of ['cancelled', 'interrupted']) {
+    const run = { ...runs[0], status, result: { error: 'Error: stopped early' } };
+    const html = renderToStaticMarkup(createElement(RunList, { runs: [run], selected: run, events: [], placeholder: '', projectId: 8, cancel: () => {} }));
+    assert.match(html, new RegExp(`class="badge ${status}">.*?\\s${status}</span>`));
+    assert.match(html, /Error summary<\/strong> <span>Error: stopped early/);
+  }
+});
+
+test('run details link to the scheduled job; ticket workflow runs have no job link', () => {
+  const job = { ...runs[0], job_id: 4, job_title: 'Inspect', trigger_source: 'manual' as const, requested_at: '2026-01-02 10:00:00' };
+  const render = (run: typeof job | typeof runs[number]) => renderToStaticMarkup(createElement(RunList, { runs: [run], selected: run, events: [], placeholder: '', projectId: 8, cancel: () => {} }));
+  assert.match(render(job), /Scheduled job: <a href="#\/settings\/scheduler\?project=8&amp;job=4">Inspect<\/a>/);
+  assert.match(render(job), /Requested /);
+  assert.doesNotMatch(render(runs[0]), /Scheduled job/);
+  assert.equal(runSource(job), 'manual');
+  assert.equal(runSource(runs[0]), 'workflow');
+  assert.deepEqual(parseRoute('#/settings/scheduler?project=8&job=4'), { view: 'settings', projectId: 8, selected: 0, selectedRun: 0, tab: 'scheduler', job: 4, invalid: false });
+  assert.equal(parseRoute('#/runs?job=4').invalid, true);
+});
+
+import { runSource } from './RunList.tsx';

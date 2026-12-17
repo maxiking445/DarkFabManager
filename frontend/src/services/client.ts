@@ -27,6 +27,7 @@ export const api = {
   // system
   state: () => unwrap(client.GET('/api/state')),
   saveProfile: (body: Body<'UserProfileInput'>) => unwrap(client.PUT('/api/profile', { body })),
+  saveOnboarding: (body: Body<'OnboardingPatch'>) => unwrap(client.PUT('/api/onboarding', { body })),
   providers: () => unwrap(client.GET('/api/providers')),
   providerUsage: (provider: string, refresh = false) =>
     unwrap(client.GET('/api/providers/{provider}/usage', { params: { path: { provider }, query: refresh ? { refresh } : {} } })),
@@ -66,7 +67,14 @@ export const api = {
   previewInstructions: (id: number, role: string) =>
     unwrap(client.GET('/api/tickets/{id}/instructions/{role}', { params: { path: { id, role } } })),
 
+  // attachments
+  uploadImage: (file: File) => unwrap(client.POST('/api/attachments', {
+    body: file as unknown as string, bodySerializer: () => file, headers: { 'Content-Type': file.type }
+  })),
+
   // runs and jobs
+  runs: (query: { source?: 'scheduler' | 'manual' | 'workflow'; role?: string; limit?: number }) =>
+    unwrap(client.GET('/api/runs', { params: { query } })),
   run: (id: number) => unwrap(client.GET('/api/runs/{id}', { params: { path: { id } } })),
   runEvents: (id: number) => unwrap(client.GET('/api/runs/{id}/events', { params: { path: { id } } })),
   cancelRun: (id: number) => unwrap(client.POST('/api/runs/{id}/cancel', { params: { path: { id } } })),
@@ -95,9 +103,12 @@ export const api = {
 
   // integrations
   startLogin: (provider: string) => unwrap(client.POST('/api/login/{session}', { params: { path: { session: provider } } })),
-  mcpStatus: () => unwrap(client.GET('/api/mcp/status')),
+  tools: () => unwrap(client.GET('/api/tools')),
+  setToolEnabled: (tool: string, enabled: boolean) => unwrap(client.PUT('/api/tools/{tool}', { params: { path: { tool } }, body: { enabled } })),
+  setToolLink: (tool: string, provider: 'codex' | 'claude', enabled: boolean) =>
+    unwrap(client.PUT('/api/tools/{tool}/providers/{provider}', { params: { path: { tool, provider } }, body: { enabled } })),
+  applyTool: (tool: string) => unwrap(client.POST('/api/tools/{tool}/apply', { params: { path: { tool } } })),
   submitLoginCode: (id: string, code: string) => unwrap(client.POST('/api/login/{session}/code', { params: { path: { session: id } }, body: { code } })),
   cancelLogin: (id: string) => unwrap(client.POST('/api/login/{session}/cancel', { params: { path: { session: id } } })),
-  loginStatus: (id: string) => unwrap(client.GET('/api/login/{session}', { params: { path: { session: id } } })),
-  setupMcp: (provider: 'codex' | 'claude') => unwrap(client.POST('/api/mcp/setup', { body: { provider } }))
+  loginStatus: (id: string) => unwrap(client.GET('/api/login/{session}', { params: { path: { session: id } } }))
 };

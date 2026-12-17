@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 74,
+  "project_id": 1,
+  "title": "Queue scheduled jobs as Runs and filter run history",
+  "description": "Today project-scoped scheduled jobs create queued runs, but global jobs start immediately or fail when workers are busy. The Runs view lists source and role but has no filters. Complements DF-53 and DF-73.",
+  "acceptance": "A due global job appears as Queued in Runs when workers are busy and later runs when capacity is available. Scheduled and manual runs show their source and job title. Source and role filters work together, can be cleared, and include persisted history beyond the latest 100 runs.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Every scheduled or manually triggered job creates a persisted Run with its job title, source (Scheduler or Manual), status and requested time before execution. Global and project jobs enter the same capacity-aware worker queue, wait visibly when no worker is free, and start in queue order. In the Runs view, filter the history by source (Scheduler, Manual, ticket workflow) and by role (for example Implement or Test); filters can be combined and cleared. The queue and run details link back to the scheduled job when applicable.",
+  "unacceptable_behavior": "A global scheduler job starting outside the queue, disappearing when workers are busy, duplicate runs for one scheduled occurrence, or filters that hide matching older runs merely because only the latest 100 were loaded.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { api } from '../../services/client.ts';
 import { Badge, Button } from '../../components/ui/index.ts';
-import { failedUsage, isStale, type ProviderUsage } from './usage.ts';
+import { failedUsage, isStale, staleAt, type ProviderUsage } from './usage.ts';
 
 /** Expandable account usage of one provider. Each card keeps its own state. */
 export function ProviderUsageSection({ provider }: { provider: string }) {
@@ -19,12 +19,13 @@ export function ProviderUsageSection({ provider }: { provider: string }) {
     setLoading(false);
   };
 
-  // Only re-renders so an old reading gets its Stale mark; the provider is not polled.
+  // Re-renders once when the reading expires so it gets its Stale mark; the provider is not polled.
   useEffect(() => {
-    if (!open) return;
-    const timer = setInterval(() => setNow(Date.now()), 15000);
-    return () => clearInterval(timer);
-  }, [open]);
+    const expiry = usage && staleAt(usage);
+    if (!open || expiry === null || expiry <= Date.now()) return;
+    const timer = setTimeout(() => setNow(Math.max(Date.now(), expiry)), expiry - Date.now());
+    return () => clearTimeout(timer);
+  }, [open, usage]);
 
   const toggle = () => {
     setOpen(!open);

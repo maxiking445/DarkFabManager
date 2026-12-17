@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 45,
+  "project_id": 1,
+  "title": "Clarify DF-34 — GitHub issues link",
+  "description": "DF-34\nDF-34 both requires and forbids adding a GitHub link and supplies the repository root for an issues action.",
+  "acceptance": "The decision is recorded, the affected specifications reference this decision, and their acceptance and rejection criteria agree.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Record the owner’s decision and reconcile the affected requirements in DF-34.",
+  "unacceptable_behavior": "Inferring precedence or changing behavior before the owner answers.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

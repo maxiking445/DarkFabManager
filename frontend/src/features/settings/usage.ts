@@ -4,11 +4,16 @@ export type ProviderUsage = components['schemas']['ProviderUsage'];
 
 export const USAGE_TTL = 5 * 60_000;
 
-/** A reading is stale after a failed query, after five minutes, or once a window in it has reset. */
+/** When a reading expires: after five minutes, or earlier once a window in it resets. */
+export function staleAt(usage: ProviderUsage) {
+  if (!usage.updatedAt) return null;
+  return Math.min(Date.parse(usage.updatedAt) + USAGE_TTL, ...usage.windows.flatMap(w => w.resetsAt === null ? [] : [Date.parse(w.resetsAt)]));
+}
+
+/** A reading is stale after a failed query or once it has expired. */
 export function isStale(usage: ProviderUsage, now: number) {
-  if (usage.stale) return true;
-  if (!usage.updatedAt) return false;
-  return now - Date.parse(usage.updatedAt) >= USAGE_TTL || usage.windows.some(w => w.resetsAt !== null && Date.parse(w.resetsAt) <= now);
+  const expiry = staleAt(usage);
+  return usage.stale || expiry !== null && now >= expiry;
 }
 
 /** What is left to show when DarkFab itself could not be asked: the previous reading, marked stale. */

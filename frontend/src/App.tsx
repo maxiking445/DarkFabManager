@@ -6,6 +6,7 @@ import { Sidebar } from './components/layout/Sidebar.tsx';
 import { WorkspaceProvider } from './context/WorkspaceContext.tsx';
 import { BoardView } from './features/board/BoardView.tsx';
 import { DecisionsView } from './features/decisions/DecisionsView.tsx';
+import { OnboardingWizard } from './features/onboarding/OnboardingWizard.tsx';
 import { ProjectsView } from './features/projects/ProjectsView.tsx';
 import { ProfileDialog } from './features/profile/ProfileDialog.tsx';
 import { RunsView } from './features/runs/RunsView.tsx';
@@ -25,7 +26,7 @@ import type { ProjectDraft } from './services/types.ts';
 /** Composition root: URL, workspace data and the ticket dialog, handed to the views. */
 export function App() {
   const [location, setLocation] = useState(readLocation);
-  const { hash, selected, selectedRun, invalid, view, requested, tab, queue } = deriveLocation(location);
+  const { hash, selected, selectedRun, invalid, view, requested, tab, queue, job } = deriveLocation(location);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [projectDraft, setProjectDraft] = useState<ProjectDraft | null>(null);
@@ -38,7 +39,8 @@ export function App() {
   });
   const { expandedRun, reset: resetExpandedRun } = useExpandedRun(selectedRun, state.runs, loaded, setError);
   const settingsSession = useSettingsSession(setError);
-  const { providers, setProviders } = useProviders(view === 'settings' || view === 'projects', settingsSession.login?.status === 'complete', setError);
+  const setupOpen = loaded && state.onboarding?.status === 'pending';
+  const { providers, setProviders } = useProviders(setupOpen || view === 'settings' || view === 'projects', settingsSession.login?.status === 'complete', setError);
 
   const ticket = state.tickets.find(t => t.id === selected);
   const defaultProject = state.projects[0]?.id ?? 0;
@@ -51,7 +53,7 @@ export function App() {
     location, setLocation, selected, ticket, projectId, defaultProject, refresh, setError, setNotice,
     onLeave: useCallback(() => { runEvents.reset(); resetExpandedRun(); setError(''); }, [])
   });
-  useCanonicalUrl({ loaded, invalid, hash, selected, ticket, requested, projectId, ticketProject: session.ticketProject, view, selectedRun, tab, queue, setLocation });
+  useCanonicalUrl({ loaded, invalid, hash, selected, ticket, requested, projectId, ticketProject: session.ticketProject, view, selectedRun, tab, queue, job, setLocation });
 
   const workspace = { state, setState, refresh, projectId, project, providers, setProviders, act: session.act, setError, goTo };
 
@@ -76,8 +78,9 @@ export function App() {
         {selected > 0 && <TicketView id={selected} loaded={loaded} session={session} />}
         {view === 'runs' && <RunsView queue={queue} expandedRun={expandedRun} events={runEvents.events} placeholder={runEvents.placeholder} />}
         {view === 'decisions' && <DecisionsView onOpenTicket={session.showTicket} />}
-        {view === 'settings' && <SettingsView tab={tab} session={settingsSession} />}
-        {loaded && (editingProfile || (state.profile === null && !dismissedProfileSetup)) && <ProfileDialog profile={state.profile}
+        {view === 'settings' && <SettingsView tab={tab} job={job} session={settingsSession} />}
+        {setupOpen && <OnboardingWizard session={settingsSession} />}
+        {loaded && !setupOpen && (editingProfile || (state.profile === null && !dismissedProfileSetup)) && <ProfileDialog profile={state.profile}
           onClose={() => {
             setDismissedProfileSetup(true);
             setEditingProfile(false);
