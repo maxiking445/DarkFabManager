@@ -15,6 +15,7 @@ import { controllers } from './run-control.ts';
 import { captureAccess, revokeCaptureGrants } from '../services/capture-grants.ts';
 import { tick } from './scheduler.ts';
 import { checks, structuredChecks } from './verification.ts';
+import { reportSummaryError, SummaryError, syncSummary } from './pr-summary.ts';
 
 /** How often a tester or reviewer may send a ticket back before a human is asked. */
 const PING_PONG_LIMIT=3;
@@ -98,6 +99,7 @@ export async function perform(id:number) {
       if(currentBase!==mergeBase) {
         if(!await mergeTargetForTest(ticket,p,cwd,record,controller.signal,capture)) return;
         await pushBranch(cwd,ticket.branch||`darkfab/ticket-${ticket.id}`);
+        await syncSummary(ticket.id,cwd);
       }
     }
     let extraPrompt='';
@@ -133,13 +135,24 @@ export async function perform(id:number) {
     if(output.errorType!=='quota'&&classify(output.summary)!=='quota') clearCooldown(record.provider,record.model);
     await applyResult(ticket,p,role,output,id,cwd);
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output),id);
+    await refreshSummary(ticket.id,role,id,cwd);
   } catch(e) {
     const message=String(e); const category=controller.signal.aborted?'cancelled':classify(message);
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',category==='cancelled'?'cancelled':'blocked',json({error:message}),id);
     event(id,'error',message);
     if(category==='quota') { requeueAfterQuota(id,ticket,role,message); return; }
     failTicket(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
+    await refreshSummary(ticket.id,role,id,cwd);
   } finally { revokeCaptureGrants(id); controllers.delete(id); publish('ticket',{ticketId:ticket.id}); void tick(); }
+}
+/** Records the final state of a run in the pull request, also when the run stopped early. */
+async function refreshSummary(ticketId:number,role:Role,runId:number,cwd:string) {
+  if(role==='clarify'||row('SELECT status FROM tickets WHERE id=?',ticketId)?.status==='done') return;
+  try { await syncSummary(ticketId,cwd); }
+  catch(error) {
+    event(runId,'error',`Pull request description not updated: ${String(error)}`);
+    if(error instanceof SummaryError) reportSummaryError(ticketId,error);
+  }
 }
 /** Free text from an agent is only trusted for unmistakable categories; anything else is worth a retry. */
 function reportedCategory(summary:string) { const kind=classify(summary); return kind==='quota'||kind==='prerequisite'?kind:'blocked'; }
@@ -191,13 +204,16 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
       const title=String(ticket.title).replace(/[\r\n]/g,' ');
       await git(['-c',`user.name=${author}`,'-c','user.email=agent@darkfab.local','commit','-m',`${ticket.ticket_type==='bugfix'?'fix':'feat'}: DF-${ticket.id} ${title} (${author})`],cwd);
     }
-    if(!latest.pr_number) await createPr(latest,p,cwd); else await pushBranch(cwd,latest.branch);
+    const current={id,output:out};
+    if(!latest.pr_number) await createPr(latest,p,cwd,current); else await pushBranch(cwd,latest.branch);
+    await syncSummary(ticket.id,cwd,current);
     finishAgentAssignment(ticket.id,role);
     update(ticket.id,'test'); return;
   }
   const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
   run('UPDATE runs SET head_sha=?,base_sha=? WHERE id=?',head,base,id);
   run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,id,role==='review'?'review':'agent',out.outcome,out.evidence.join('\n')||out.summary,head,base);
+  await syncSummary(ticket.id,cwd,{id,output:out});
   if(out.outcome==='fail') {
     finishAgentAssignment(ticket.id,role);
     if(role==='review') run("DELETE FROM checks WHERE ticket_id=? AND kind='review'",ticket.id);
@@ -213,7 +229,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   if(role==='test'&&(parse<any>(p.definition,{}).codeReview||reviewers.length)) { update(ticket.id,'test','review_pending',reviewers.length?'Waiting for review agents':'Waiting for code review'); return; }
   if(role==='review'&&Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass'",ticket.id)?.n||0)<reviewers.length) { update(ticket.id,'test','review_pending','Waiting for the next reviewer'); return; }
   const state=await checks(latest,p,cwd,head,base);
-  if(state==='pass') await merge(latest,p,cwd,head,base);
+  if(state==='pass') await merge(latest,p,cwd,head,base,{id,output:out});
   else if(state==='pending') update(ticket.id,'test','checks_pending','Waiting for GitHub checks');
   else routeFailedChecks(ticket.id);
 }
