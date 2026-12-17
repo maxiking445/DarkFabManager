@@ -79,15 +79,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
         const path = new URL(request.url()).pathname;
         if (request.method() !== 'GET') writes.push(path);
         if (path === '/api/events') return route.abort();
+        if (path === '/api/queue') return route.fulfill({ json: [] });
         if (path === '/api/state') return route.fulfill({ json: {
           ...state,
           projects: editor.empty ? [] : state.projects,
           profile: editor.setup ? null : state.profile,
         } });
-        if (path === '/api/mcp/status') return route.fulfill({ json: {
-          internal: { codex: { configured: false, message: '' }, claude: { configured: false, message: '' } },
-          docker: false,
-        } });
+        if (path === '/api/tools') return route.fulfill({ json: [] });
         if (path === '/api/tickets/1' || path === '/api/tickets/2') {
           return route.fulfill({ json: state.tickets.find(item => path.endsWith('/' + item.id)) });
         }
@@ -214,6 +212,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 568 
       const path = new URL(request.url()).pathname;
       if (request.method() !== 'GET') writes.push(`${request.method()} ${path}`);
       if (path === '/api/events') return route.abort();
+      if (path === '/api/queue') return route.fulfill({ json: [] });
       if (path === '/api/state') return route.fulfill({ json: { ...state, tickets: [item] } });
       if (path === '/api/tickets/1') return route.fulfill({ json: item });
       return route.fulfill({ json: {} });

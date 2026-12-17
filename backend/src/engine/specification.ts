@@ -3,6 +3,11 @@ import { row, rows, run, transaction } from '../db.ts';
 import type { AgentOutput, SpecOverride } from '../agents.ts';
 import { comment } from './events.ts';
 
+/** Confirmed amendments of one ticket, oldest first. Its effective specification is the original plus these. */
+export function ticketAmendments(ticketId: number) {
+  return rows('SELECT source_ticket_id,previous,new_behavior,scope,reason,unchanged,created_at FROM spec_amendments WHERE ticket_id=? ORDER BY id', ticketId);
+}
+
 /** Every other ticket of the project, whatever its status (completed ones included), with the fields clarification must check against. */
 export function relatedTicketContext(ticket: any) {
   const amendments = rows('SELECT ticket_id,source_ticket_id,previous,new_behavior,scope,reason,unchanged,created_at FROM spec_amendments ORDER BY id');

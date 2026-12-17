@@ -1,6 +1,8 @@
 .badge{display:inline-flex;align-items:center;border-radius:5px;padding:4px 7px;font-size:10px;font-weight:700;text-transform:capitalize;color:#b6b9c9;background:#303342}
 .badge.done,.badge.pass,.badge.available{color:#8fe0bb;background:#203d35}
 .badge.progress,.badge.running,.badge.test{color:#bca2ff;background:#352a51}
-.badge.conflict,.badge.fail,.badge.checks-failed,.badge.unavailable{color:#ffadad;background:#4b2930}
-.badge.question,.badge.blocked,.badge.environment,.badge.auth,.badge.quota,.badge.interrupted{color:#ffd299;background:#4c3a2a}
+.badge.conflict,.badge.fail,.badge.failed,.badge.checks-failed,.badge.unavailable{color:#ffadad;background:#4b2930}
+.badge.question,.badge.blocked,.badge.environment,.badge.auth,.badge.quota,.badge.interrupted,.badge.stale{color:#ffd299;background:#4c3a2a}
 .muted{color:#7d8295!important}
+.run-error{border-left:3px solid #ffadad;background:#4b2930;color:#ffadad;padding:8px 10px;margin-bottom:10px;border-radius:5px}
+.run-error pre{margin:6px 0 0;color:#ffd0d0}

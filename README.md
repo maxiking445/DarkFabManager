@@ -16,6 +16,23 @@ Open <http://127.0.0.1:3000>. Select a GitHub repository in the project wizard. 
 
 The image includes Git, GitHub CLI, Codex CLI and Claude Code CLI. Use **Agents & roles → Sign in** for each provider; CLI credentials persist in `./data/home` inside the Docker volume. Login starts the provider's browser or device flow and shows its instructions in the UI. For Ollama, Compose points to `host.docker.internal:11434`; configure Ollama to accept connections from Docker. The app does not automatically use paid API credentials.
 
+### Provider usage
+
+**Settings → Providers → Usage** shows the daily and weekly allowance of the signed-in plan, using the CLI's existing login. Readings are cached for five minutes and there is no polling; **Refresh** queries the provider again.
+
+| Provider | Source | Shown |
+| --- | --- | --- |
+| Codex | [`codex app-server` `account/rateLimits/read`](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md) | Windows of exactly one day or one week |
+| Claude | [Claude Code `/usage`](https://code.claude.com/docs/en/costs), run as `claude -p /usage` (no model request) | The weekly limits of a subscription plan |
+| GitHub | None (`rate_limit` is API throttling, not a plan allowance) | Usage unavailable |
+| Ollama | None | Usage unavailable |
+
+Shorter windows such as the five-hour session limit are not shown. Claude prints `/usage` as text, so a changed CLI wording shows as unavailable.
+
+## First launch
+
+A fresh installation opens a setup guide: provider sign-in (Ollama uses `OLLAMA_URL`), an optional project, and **Your AI team** with every agent's provider and model. Both first steps can be skipped, and closing the guide is always possible. Progress is stored on the server, so it survives reloads. **Settings → Providers → Setup guide** resumes or restarts it without changing any configuration. Installations that existed before the guide do not open it automatically.
+
 ## Start directly on Linux
 
 Requires Node.js 24+, npm, Git, GitHub CLI, and at least one supported provider CLI or Ollama.
@@ -73,7 +90,11 @@ Tests: `npm test` runs backend and frontend unit tests. Browser tests: `node --i
 
 Select an existing GitHub repository to create a project; DarkFab clones it into its data directory. Then use **Initialize** to create `.darkfab/`. If `.darkfab/tickets/` already exists, adding the repository imports its tickets into a fresh manager; tracked ticket files are treated as completed. **Analyze & create drafts** reads the README and top-level layout, updates `.darkfab/project.json`, and creates provisional draft tickets; review them before approval. Draft ticket files are excluded through the repository's local Git exclude file. Add a Story or Bugfix ticket with desired and unacceptable behavior, acceptance criteria, agent assignments and dependencies. **Approve for Ready Check** starts the automatic workflow. An unambiguous ticket moves to Todo, then an implementation agent works in a dedicated Git worktree. The manager commits the ticket file together with the code, pushes the branch, creates a pull request, asks a separate test agent to verify the result, waits for configured GitHub checks, and merges only after checking the PR head, target branch and ticket revision. Failed verification returns the ticket to Ready Check; after three rounds it goes to Draft for a human.
 
-Create named agent profiles with animal avatars and assign them by role in the ticket editor. Tickets can require named capabilities for implementation or testing; scheduling blocks when the assigned profile does not declare them. The implementing agent's name and the Story/Bugfix type appear in the Git commit. Daily scheduled jobs create approved tickets at a configured local time and IANA time zone. Quota retries can be enabled in **Agents & roles** and resume automatically with bounded backoff. Set global or agent-specific Codex/Claude permission modes there too; blocked approval requests surface as `approval_needed` on the ticket. Pause the scheduler or a ticket, cancel a run, and inspect live events in **Runs**. A restart marks active runs as interrupted; resume is explicit. No worktree with uncommitted changes is automatically deleted.
+Create named agent profiles with animal avatars and assign them by role in the ticket editor. Tickets can require named capabilities for implementation or testing; scheduling blocks when the assigned profile does not declare them. The implementing agent's name and the Story/Bugfix type appear in the Git commit. Scheduled jobs create approved tickets either daily at a local time or on a five-field cron expression (for example `*/3 * * * *` or `0 12 * * 1`), evaluated in the job's IANA time zone. If cron occurrences are missed because DarkFab was stopped or paused, one run starts for all of them. Quota retries can be enabled in **Agents & roles** and resume automatically with bounded backoff. Set global or agent-specific Codex/Claude permission modes there too; blocked approval requests surface as `approval_needed` on the ticket. Pause the scheduler or a ticket, cancel a run, and inspect live events in **Runs**. A restart marks active runs as interrupted; resume is explicit. No worktree with uncommitted changes is automatically deleted.
+
+## Screenshot evidence
+
+During a ticket run an agent can attach a picture of a web page to its ticket with `node "$DARKFAB_SCREENSHOT" <http(s) URL> "<comment text>"` (options: `--width`, `--height`, `--full-page`). The helper uses the headless Chromium of the container. The command only sends the address and comment to the manager. The manager runs the capture helper, which alone receives the token for uploading images, valid for that one ticket and run; the agent's own token cannot upload. In the Docker image, agents cannot change the application files under `/app`, and cannot read the memory or pipes of the manager and the capture helper. Outside Docker this protection is absent. Agents still run as the same user as the manager and can write to `DATA_DIR`, including the database and stored attachments, so the token does not protect against an agent that edits stored data directly. The manager accepts PNG or JPEG, one frame, at most 5 MiB, 4096 pixels per side and 16777216 pixels. Images are re-encoded without metadata and stored with a thumbnail under `DATA_DIR/attachments/<ticket>/<run>/`; deleting the ticket removes them. Codex test and review runs outside Docker use a read-only sandbox without network access and cannot upload.
 
 ## Self-repair and retries
 
@@ -85,15 +106,26 @@ A verified ticket is merged by the manager. The tester merges the target branch 
 
 ## Current limits
 
-The app is intended for a trusted local machine and trusted repositories. A worktree is not a security boundary. The Ollama adapter has a bounded tool loop, but its command tool executes in the worktree without a container-level per-run sandbox. Codex runs non-interactively. In Docker, its inner Linux sandbox cannot create a namespace, so the worker uses Codex full access inside the container when Never prompt is selected. The container has access to its data volume and the Codex configuration mount; use this mode only with repositories and agent instructions you trust. Manual approval is unavailable to background runs, and automatic review requires a host environment where the Codex sandbox works. Claude uses its CLI permission mechanism. Capability matching checks declared profile labels; it does not verify that a Blender or other MCP server is connected. GitHub branch protection and required manual approvals are left to GitHub. The manager does not create GitHub repositories, deploy apps or manage multiple users. Repository analysis produces provisional tickets from filenames and README content; it does not claim to fully reconstruct behavior. Codex models come from its app-server catalog, Ollama models from `/api/tags`; Claude's CLI does not expose a comparable catalog here, so its model ID remains editable.
+The app is intended for a trusted local machine and trusted repositories. A worktree is not a security boundary. The Ollama adapter has a bounded tool loop, but its command tool executes in the worktree without a container-level per-run sandbox. Codex runs non-interactively. In Docker, its inner Linux sandbox cannot create a namespace, so the worker uses Codex full access inside the container when Never prompt is selected. The container has access to its data volume; use this mode only with repositories and agent instructions you trust. Manual approval is unavailable to background runs, and automatic review requires a host environment where the Codex sandbox works. Claude uses its CLI permission mechanism. Capability matching checks declared profile labels; it does not verify that a Blender or other MCP server is connected. GitHub branch protection and required manual approvals are left to GitHub. The manager does not create GitHub repositories, deploy apps or manage multiple users. Repository analysis produces provisional tickets from filenames and README content; it does not claim to fully reconstruct behavior. Codex models come from its app-server catalog, Ollama models from `/api/tags`; Claude's CLI does not expose a comparable catalog here, so its model ID remains editable.
 
 The end-to-end GitHub flow needs a valid authenticated `gh` session, reachable GitHub, a pushable `origin` remote and provider authentication. These external integrations are not exercised by the local build.
 
-## Register the application MCP
+## MCP tools
 
-In Settings → Providers, use **Set up application MCP**. Codex registration is read back and verified; restart Codex afterwards so existing sessions load `darkfab-manager`. Docker Compose mounts `${CODEX_HOME:-$HOME/.codex}` at `/host-codex` so the button updates the host user’s Codex configuration. This mount grants the trusted local manager access to that Codex directory; the container user needs write permission. Worker credentials continue to use `/data/home`. Recreate older containers with `docker compose up -d --build` to apply the mount. For a custom deployment, mount the host Codex directory and set `MCP_CODEX_HOME` to its container path.
+**Settings → Tools** is the catalog of MCP tools for the agents DarkFab runs. It contains the built-in **DarkFab** tool (server name `darkfab-manager`); installing other tools is not supported. DarkFab is enabled for Codex and Claude by default. Ollama and GitHub are not supported.
 
-Claude registration uses user scope for the account running the manager. In Docker that is the container account; the UI displays the command to run on the host for desktop Claude. Setup errors are displayed instead of reporting successful registration.
+The global switch and each provider link are saved in the database and applied immediately and at every start to the CLI configuration of the DarkFab process of the container (`./data/home`). When DarkFab runs outside Docker it does not read or change any CLI configuration and shows the links as **unverified**; disabled links still block the tool for new runs. Disabling blocks the tool for new runs and removes only a `darkfab-manager` registration that DarkFab recorded writing itself. Any other registration is left alone, even one with this app's own address. This includes registrations made by earlier releases, which kept no such record; to remove one, run `claude mcp remove --scope user darkfab-manager` or `codex mcp remove darkfab-manager` inside the container. A link shows **configured** only after the provider CLI reports the registration and tool discovery succeeds; otherwise it shows **unverified** or **failed**. The switches control the MCP registration, they are not a security boundary: an agent with a shell can still reach the local HTTP API.
+
+### Access from your own computer
+
+**Set up host access** on the same tab shows the commands to copy into your own terminal, for example:
+
+```sh
+claude mcp add --scope user --transport http darkfab-manager http://127.0.0.1:3000/mcp
+codex mcp add darkfab-manager --url http://127.0.0.1:3000/mcp
+```
+
+DarkFab does not change your computer's configuration and Docker Compose mounts no host CLI directory. Recreate containers from earlier versions with `docker compose up -d --build` to drop the old mount.
 
 Use MCP's `list_agents`, `get_agent`, `create_agent`, `update_agent` and `delete_agent` to manage worker profiles. Agent IDs are numeric and the `roles` array uses role catalog keys. Use `list_roles`, `get_role`, `create_role`, `update_role` and `delete_role` to manage the catalog. A role's key is fixed at creation. Use `project_id` on `update_role` to save a project's instructions for that role. Omit it to edit global instructions.
 

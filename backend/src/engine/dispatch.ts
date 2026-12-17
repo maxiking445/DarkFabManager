@@ -5,6 +5,7 @@ import { pauseReason } from './cooldown.ts';
 import { publish, setting, update } from './events.ts';
 import { activeTicketRun, syncAssignee } from './assignees.ts';
 import { perform } from './runner.ts';
+import { startGlobalRun } from './global-run.ts';
 import { nextRole, QUEUE_GROUPS, requiredDone, workerCandidates } from './queue-order.ts';
 
 function reserve(ticket:any,role:Role): number | undefined {
@@ -12,15 +13,16 @@ function reserve(ticket:any,role:Role): number | undefined {
     const current=row('SELECT * FROM tickets WHERE id=?',ticket.id);
     if(!current||current.status!==ticket.status||activeTicketRun(ticket.id)) return;
     const config=roleSettings(current,role); const snapshot=effective(current,role);
-    const origin=row('SELECT id,status,job_id,job_title,trigger_source FROM runs WHERE ticket_id=? AND job_id IS NOT NULL ORDER BY id LIMIT 1',ticket.id);
+    const origin=row('SELECT id,status,job_id,job_title FROM runs WHERE ticket_id=? AND job_id IS NOT NULL ORDER BY id LIMIT 1',ticket.id);
     const values=[role,config.provider,config.model,json(snapshot)];
     let id:number;
     if(origin?.status==='queued'){
       id=origin.id;
       run("UPDATE runs SET role=?,provider=?,model=?,snapshot=?,status='running',started_at=CURRENT_TIMESTAMP WHERE id=?",...values,id);
     }else{
-      id=Number(run(`INSERT INTO runs(role,provider,model,snapshot,ticket_id,job_id,job_title,trigger_source,status,started_at)
-        VALUES (?,?,?,?,?,?,?,?,'running',CURRENT_TIMESTAMP)`,...values,ticket.id,origin?.job_id??null,origin?.job_title??null,origin?.trigger_source??null).lastInsertRowid);
+      // Later stages keep the job link but belong to the ticket workflow: only the triggered run has a trigger_source.
+      id=Number(run(`INSERT INTO runs(role,provider,model,snapshot,ticket_id,job_id,job_title,status,started_at)
+        VALUES (?,?,?,?,?,?,?,'running',CURRENT_TIMESTAMP)`,...values,ticket.id,origin?.job_id??null,origin?.job_title??null).lastInsertRowid);
     }
     if(role==='implement') run("UPDATE tickets SET status='progress',flag='',wait_reason='',updated_at=CURRENT_TIMESTAMP WHERE id=?",ticket.id);
     syncAssignee(ticket.id,{ role, agentId: snapshot.agent?.id });
@@ -36,6 +38,7 @@ export function dispatchWorkers() {
       const candidates=workerCandidates(status);
       for(const ticket of candidates) {
         if(!available) break;
+        if(ticket.globalRun) { if(startGlobalRun(ticket.globalRun.id)) available--; continue; }
         if(activeTicketRun(ticket.id)) continue;
         if(baseRole!=='clarify'&&row('SELECT 1 FROM spec_conflicts WHERE ticket_id=?',ticket.id)) continue;
         if(ticket.flag&&!['dependency','repair','review_pending'].includes(ticket.flag)) continue;

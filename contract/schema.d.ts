@@ -55,6 +55,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/providers/{provider}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        /** Daily and weekly allowance of the signed-in plan, cached for five minutes */
+        get: operations["getProviderUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/profile": {
         parameters: {
             query?: never;
@@ -65,6 +84,23 @@ export interface paths {
         get?: never;
         /** Create or update the shared human profile */
         put: operations["saveProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update the installation-wide progress of the setup guide */
+        put: operations["saveOnboarding"];
         post?: never;
         delete?: never;
         options?: never;
@@ -187,15 +223,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/mcp/status": {
+    "/api/tools": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Whether the agents DarkFab starts have the MCP server, and whether the app runs in a container */
-        get: operations["getMcpStatus"];
+        /** The MCP tool catalog with the verified state of every provider link */
+        get: operations["listTools"];
         put?: never;
         post?: never;
         delete?: never;
@@ -204,17 +240,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/mcp/setup": {
+    "/api/tools/{tool}": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description Tool id */
+                tool: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Enable or disable a tool for all providers */
+        put: operations["setToolEnabled"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/{tool}/providers/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tool id */
+                tool: string;
+                provider: "codex" | "claude";
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Link or unlink a tool and a provider */
+        put: operations["setToolLink"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/{tool}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tool id */
+                tool: string;
+            };
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Register this manager as an MCP server in the user's own provider CLI (host setup) */
-        post: operations["setupMcp"];
+        /** Apply the saved links to the internal provider configuration again */
+        post: operations["applyTool"];
         delete?: never;
         options?: never;
         head?: never;
@@ -367,6 +447,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Store a PNG or JPEG image (max 5 MiB, 4096x4096) for use in a ticket description */
+        post: operations["uploadAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/attachments/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        get: operations["getAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets": {
         parameters: {
             query?: never;
@@ -509,7 +624,72 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * @description JSON adds a human text comment. Multipart attaches one screenshot from a running agent run and
+         *     needs an upload token (`Authorization: Bearer`), which only the manager's capture helper receives.
+         *     The image must be a single-frame PNG or JPEG of at most 5 MiB, 4096 pixels per side and 16777216 pixels.
+         */
         post: operations["addTicketComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/screenshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Used by a running agent run. The manager captures the page with headless Chromium and attaches it
+         *     to a ticket comment. Needs the run's request token (`Authorization: Bearer`); it cannot upload images.
+         */
+        post: operations["requestTicketScreenshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        get: operations["getTicketAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/attachments/{attachmentId}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        get: operations["getTicketAttachmentThumbnail"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -579,6 +759,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets/{id}/move-to-top": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a waiting ticket ahead of all other waiting tickets in its status group and project */
+        post: operations["moveTicketToTop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tickets/{id}/resume": {
         parameters: {
             query?: never;
@@ -628,6 +827,23 @@ export interface paths {
         };
         /** The effective instructions an agent would receive for a role */
         get: operations["previewInstructions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Persisted run history, newest first. Filters combine with AND and apply before the limit. */
+        get: operations["listRuns"];
         put?: never;
         post?: never;
         delete?: never;
@@ -718,7 +934,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tickets that wait for a free worker, in dispatch order */
+        /** Tickets and global jobs that wait for a free worker, in dispatch order */
         get: operations["getQueue"];
         put?: never;
         post?: never;
@@ -811,7 +1027,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start a scheduled job immediately without changing its schedule */
+        /** Queue one manual run of a scheduled job without changing its schedule */
         post: operations["runJobNow"];
         delete?: never;
         options?: never;
@@ -1142,6 +1358,8 @@ export interface components {
         };
         /** @description Ticket as returned by `GET /api/tickets/{id}`. */
         TicketDetail: components["schemas"]["TicketBase"] & {
+            /** @description True while the ticket waits for a worker and may be moved to the top of its queue */
+            can_move_to_top: boolean;
             check_config: components["schemas"]["CheckConfig"];
             dependencies: number[];
             links: components["schemas"]["TicketLink"][];
@@ -1200,6 +1418,17 @@ export interface components {
             role_name?: string;
             body: string;
             created_at: string;
+            attachment?: components["schemas"]["Attachment"] | null;
+        };
+        Attachment: {
+            id: number;
+            run_id: number;
+            width: number;
+            height: number;
+            url: string;
+            thumbnail_url: string;
+            /** @description False when a stored file is missing */
+            available: boolean;
         };
         Check: {
             id: number;
@@ -1246,22 +1475,34 @@ export interface components {
             provider: string;
             model: string;
             status: string;
-        };
-        Run: components["schemas"]["RunSummary"] & {
+            /** @description Scheduled job the run came from */
             job_id?: number | null;
             job_title?: string | null;
-            /** @enum {string|null} */
+            /**
+             * @description Null for ticket workflow runs
+             * @enum {string|null}
+             */
             trigger_source?: "manual" | "scheduled" | null;
+            /** @description When the job was triggered (UTC) */
             requested_at?: string | null;
+            result?: {
+                [key: string]: unknown;
+            };
+        };
+        RunHistory: {
+            runs: components["schemas"]["RunSummary"][];
+            /** @description Older matching runs exist */
+            has_more: boolean;
+            /** @description Every role in the history */
+            roles: string[];
+        };
+        Run: components["schemas"]["RunSummary"] & {
             started_at?: string | null;
             ended_at?: string | null;
             worktree?: string;
             head_sha?: string;
             base_sha?: string;
             snapshot?: components["schemas"]["InstructionSnapshot"];
-            result?: {
-                [key: string]: unknown;
-            };
         };
         RunEvent: {
             id: number;
@@ -1336,8 +1577,15 @@ export interface components {
             instructions: string;
         };
         QueueEntry: {
+            /** @description Queue item id: the ticket, or the negated run id of a global job */
             ticket_id: number;
+            /** @description 0 for global jobs */
             project_id: number;
+            /** @description Queued run of a global job */
+            run_id: number | null;
+            /** @description Scheduled job it came from */
+            job_id: number | null;
+            job_title: string | null;
             title: string;
             status: string;
             /** @description The role that will work on it next */
@@ -1370,6 +1618,10 @@ export interface components {
             /** @description HH:mm in the job's timezone */
             utc_time: string;
             timezone: string;
+            /** @description Five-field cron expression in the job's timezone. Empty for daily jobs; otherwise utc_time is unused. */
+            cron?: string;
+            /** @description Cron jobs: next occurrence that has not started, ISO 8601 UTC. Empty for daily jobs. */
+            next_run?: string;
             /** @enum {integer} */
             enabled: 0 | 1;
             last_date?: string;
@@ -1386,6 +1638,7 @@ export interface components {
             /** @description UTC, YYYY-MM-DD HH:MM:SS */
             started_at: string;
         };
+        /** @description Needs either utc_time (daily) or a non-empty cron expression. */
         JobInput: {
             project_id?: number | null;
             agent_id?: number | null;
@@ -1393,7 +1646,9 @@ export interface components {
             scope?: "project" | "global";
             title: string;
             instructions: string;
-            utc_time: string;
+            utc_time?: string;
+            /** @description Five-field cron expression; replaces utc_time when not empty */
+            cron?: string;
             timezone?: string;
             enabled?: boolean | number;
         };
@@ -1440,8 +1695,29 @@ export interface components {
             "role:review"?: components["schemas"]["ModelChoice"];
             "role:ux"?: components["schemas"]["ModelChoice"];
         };
+        Onboarding: {
+            /**
+             * @description The guide opens by itself while pending
+             * @enum {string}
+             */
+            status: "pending" | "dismissed" | "completed";
+            /** @enum {string} */
+            step: "provider" | "project" | "team";
+            skipped: ("provider" | "project")[];
+            /** @description Project shown in the team step */
+            project_id: number;
+        };
+        OnboardingPatch: {
+            /** @enum {string} */
+            status?: "pending" | "dismissed" | "completed";
+            /** @enum {string} */
+            step?: "provider" | "project" | "team";
+            skipped?: ("provider" | "project")[];
+            project_id?: number;
+        };
         State: {
             profile: components["schemas"]["UserProfile"] | null;
+            onboarding: components["schemas"]["Onboarding"];
             projects: components["schemas"]["Project"][];
             tickets: components["schemas"]["Ticket"][];
             settings: components["schemas"]["Settings"];
@@ -1468,6 +1744,31 @@ export interface components {
                 attempts: number;
             }[];
         };
+        ProviderUsage: {
+            provider: string;
+            /**
+             * @description Result of the latest query
+             * @enum {string}
+             */
+            status: "available" | "unavailable";
+            /** @description Reported windows. With status unavailable these are the previous reading and `stale` is true. */
+            windows: {
+                /** @enum {string} */
+                period: "daily" | "weekly";
+                /** @description Model or limit the window applies to, empty when not named */
+                scope: string;
+                usedPercent: number;
+                remainingPercent: number;
+                /** Format: date-time */
+                resetsAt: string | null;
+            }[];
+            /** Format: date-time */
+            updatedAt: string | null;
+            stale: boolean;
+            source: string | null;
+            /** @description Sanitized explanation when unavailable */
+            reason: string | null;
+        };
         /** @description Keyed by provider name (codex, claude, ollama, github) */
         Providers: {
             [key: string]: components["schemas"]["ProviderStatus"];
@@ -1483,27 +1784,26 @@ export interface components {
             /** @description True while the login waits for a pasted authorization code */
             acceptsCode?: boolean;
         };
-        McpSetupResult: {
+        Tool: {
+            id: string;
+            name: string;
+            description: string;
+            builtIn: boolean;
+            installed: boolean;
+            /** @description Global switch of the tool */
+            enabled: boolean;
+            providers: components["schemas"]["ToolLink"][];
+        };
+        ToolLink: {
             provider: string;
-            url: string;
-            command: string;
-            configured: boolean;
+            supported: boolean;
+            /** @description The saved provider link; it has no effect while the tool is disabled */
+            enabled: boolean;
             /** @enum {string} */
-            target: "internal" | "host";
-            output: string;
+            state: "configured" | "unverified" | "failed" | "disabled" | "unsupported";
             message: string;
-        };
-        McpStatus: {
-            /** @description True when the app runs in a container and cannot configure the host's Claude */
-            docker: boolean;
-            internal: {
-                codex: components["schemas"]["InternalMcp"];
-                claude: components["schemas"]["InternalMcp"];
-            };
-        };
-        InternalMcp: {
-            configured: boolean;
-            message: string;
+            /** @description Names of the agent profiles using this provider */
+            profiles: string[];
         };
         GithubRepo: {
             nameWithOwner: string;
@@ -1585,7 +1885,7 @@ export interface operations {
     getState: {
         parameters: {
             query?: {
-                /** @description Run id that is always included in `runs`, even when it is older than the latest 100. */
+                /** @description Run id that is always included in `runs`, even when it is older than the latest 100. Running runs are always included. */
                 run?: number;
             };
             header?: never;
@@ -1625,6 +1925,32 @@ export interface operations {
             };
         };
     };
+    getProviderUsage: {
+        parameters: {
+            query?: {
+                /** @description Query the provider even when the cached reading is fresh */
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Usage, or why it is unavailable */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderUsage"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
     saveProfile: {
         parameters: {
             query?: never;
@@ -1645,6 +1971,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserProfile"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    saveOnboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingPatch"];
+            };
+        };
+        responses: {
+            /** @description Saved progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Onboarding"];
                 };
             };
             400: components["responses"]["Error"];
@@ -1818,7 +2169,7 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
-    getMcpStatus: {
+    listTools: {
         parameters: {
             query?: never;
             header?: never;
@@ -1827,43 +2178,102 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description MCP status */
+            /** @description Tools */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["McpStatus"];
+                    "application/json": components["schemas"]["Tool"][];
                 };
             };
         };
     };
-    setupMcp: {
+    setToolEnabled: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description Tool id */
+                tool: string;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
                 "application/json": {
-                    /** @enum {string} */
-                    provider: "codex" | "claude";
+                    enabled: boolean;
                 };
             };
         };
         responses: {
-            /** @description Setup result */
+            /** @description Tool with verified links */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["McpSetupResult"];
+                    "application/json": components["schemas"]["Tool"];
                 };
             };
             400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    setToolLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tool id */
+                tool: string;
+                provider: "codex" | "claude";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Tool with verified links */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tool"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    applyTool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tool id */
+                tool: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tool with verified links */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tool"];
+                };
+            };
+            404: components["responses"]["Error"];
         };
     };
     inspectPath: {
@@ -2077,6 +2487,60 @@ export interface operations {
             502: components["responses"]["Error"];
         };
     };
+    uploadAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/png": string;
+                "image/jpeg": string;
+            };
+        };
+        responses: {
+            /** @description Stored image */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        url: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+        };
+    };
+    getAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Image data */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
     createTicket: {
         parameters: {
             query?: never;
@@ -2272,11 +2736,105 @@ export interface operations {
                 "application/json": {
                     body: string;
                 };
+                "multipart/form-data": {
+                    body: string;
+                    runId: number;
+                    /** Format: binary */
+                    screenshot: string;
+                };
             };
         };
         responses: {
             201: components["responses"]["Ok"];
             400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    requestTicketScreenshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description http or https only */
+                    url: string;
+                    body: string;
+                    width?: number;
+                    height?: number;
+                    fullPage?: boolean;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getTicketAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Full-size screenshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getTicketAttachmentThumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Thumbnail fitted within 320x180 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            404: components["responses"]["Error"];
         };
     };
     moveTicket: {
@@ -2351,6 +2909,33 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    moveTicketToTop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description moved is false when the ticket was already first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        moved: boolean;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     resumeTicket: {
         parameters: {
             query?: never;
@@ -2404,6 +2989,32 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+        };
+    };
+    listRuns: {
+        parameters: {
+            query?: {
+                source?: "scheduler" | "manual" | "workflow";
+                role?: string;
+                /** @description Newest matches to return, default 100. Older queued or running matches are always added. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunHistory"];
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
     getRun: {

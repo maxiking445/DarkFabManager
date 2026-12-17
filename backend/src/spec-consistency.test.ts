@@ -101,6 +101,14 @@ let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{co
   assert.equal(old.acceptance, 'Button is blue');
   assert.match((await call('GET', '/api/tickets/1')).json().comments.at(-1).body, /Specification amendment from DF-2/);
 
+  // Every role working on the amended ticket sees the amendment next to the untouched original.
+  for (const role of ['clarify', 'implement', 'test', 'review'] as const) {
+    const snapshot = effective(old, role) as any;
+    assert.equal(snapshot.ticket.acceptance, 'Button is blue', role);
+    assert.deepEqual(snapshot.ticket.amendments.map((a: any) => a.new_behavior), [override.new_behavior], role);
+    assert.match(prompt(snapshot), /Ticket amendments are confirmed specification overrides/, role);
+  }
+
   // Reruns are idempotent.
   await applyResult(ticket(), project, 'clarify', { ...base, outcome: 'pass', summary: 'ok', overrides: [override] }, clarifyRun, dir);
   assert.equal(rows('SELECT * FROM spec_amendments').length, 1);

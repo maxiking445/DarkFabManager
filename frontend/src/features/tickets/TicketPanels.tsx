@@ -3,16 +3,21 @@ import { api } from '../../services/client.ts';
 import type { InstructionSnapshot, Project, Ticket, TicketDetail, TicketLink } from '../../services/types.ts';
 import { Badge, Button, IconSelect, Panel } from '../../components/ui/index.ts';
 import { routeHash } from '../../lib/navigation.ts';
+import { Markdown, type OpenTicket } from '../markdown/Markdown.tsx';
 import { RoleMark } from '../shared/RoleMark.tsx';
 import { ROLES } from '../../lib/labels.ts';
 import { Avatar } from '../../components/ui/Avatar.tsx';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
+import { Screenshot } from './Screenshot.tsx';
 
 /** Read-only description of the work. */
-export function DescriptionPanel({ ticket }: { ticket: TicketDetail }) {
+export function DescriptionPanel({ ticket, onOpenTicket }: { ticket: TicketDetail; onOpenTicket: OpenTicket }) {
   const capabilities = Object.entries(ticket.required_capabilities || {});
   return <Panel>
-    <h2>Description</h2><p className="prose">{ticket.description || 'No description.'}</p>
+    <h2>Description</h2>
+    {ticket.description
+      ? <Markdown source={ticket.description} onOpenTicket={onOpenTicket} />
+      : <p className="prose">No description.</p>}
     <h2>Desired behavior</h2><p className="prose">{ticket.desired_behavior || 'Not specified.'}</p>
     <h2>Unacceptable behavior</h2><p className="prose">{ticket.unacceptable_behavior || 'Not specified.'}</p>
     <h2>Required capabilities</h2><p className="prose">{capabilities.length
@@ -29,9 +34,10 @@ type DiscussionProps = {
   comment: string;
   onChange: (comment: string) => void;
   onSubmit: () => void;
+  onOpenTicket: OpenTicket;
 };
 
-export function DiscussionPanel({ ticket, comment, onChange, onSubmit }: DiscussionProps) {
+export function DiscussionPanel({ ticket, comment, onChange, onSubmit, onOpenTicket }: DiscussionProps) {
   const { state: { profile } } = useWorkspace();
   return <Panel>
     <h2>Discussion</h2>
@@ -41,29 +47,11 @@ export function DiscussionPanel({ ticket, comment, onChange, onSubmit }: Discuss
         {c.role_key && <RoleMark role={c.role_key} />}
         <strong>{c.author === 'User' ? profile?.name ?? c.author : c.author_display ?? c.author}</strong><small>{c.created_at}</small>
       </div>
-      <p>{c.body}</p>
+      <Markdown source={c.body} onOpenTicket={onOpenTicket} />
+      {c.attachment && <Screenshot attachment={c.attachment} />}
     </div>)}
     <textarea placeholder="Add a comment or answer a question…" value={comment} onChange={e => onChange(e.target.value)} />
     <Button variant="primary" onClick={onSubmit}>Comment</Button>
-  </Panel>;
-}
-
-type DependenciesProps = {
-  ticket: TicketDetail;
-  /** Other tickets of the same project that can be depended on. */
-  candidates: Ticket[];
-  onChange: (ids: number[]) => void;
-};
-
-export function DependenciesPanel({ ticket, candidates, onChange }: DependenciesProps) {
-  const current = ticket.dependencies || [];
-  return <Panel>
-    <h2>Dependencies</h2>
-    <div className="checkbox-list">{candidates.map(t => <label key={t.id}>
-      <input type="checkbox" checked={current.includes(t.id)}
-        onChange={e => onChange(e.target.checked ? [...current, t.id] : current.filter(x => x !== t.id))} /> DF-{t.id} {t.title}
-    </label>)}</div>
-    {!candidates.length && <p className="muted">No other tickets.</p>}
   </Panel>;
 }
 

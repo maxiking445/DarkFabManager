@@ -6,15 +6,18 @@ import { Fa } from '../../components/ui/Fa.tsx';
 import { faGripVertical } from '@fortawesome/free-solid-svg-icons';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { RoleMark } from '../shared/RoleMark.tsx';
-import { routeHash } from '../../lib/navigation.ts';
+import { jobHash, routeHash } from '../../lib/navigation.ts';
 import { moveItem } from './queue-order.ts';
 
 const GROUPS = [['ready_check', 'Ready Check'], ['todo', 'Todo'], ['test', 'Test']] as const;
 type Status = typeof GROUPS[number][0];
 
-/** Tickets that only wait for a free worker. Blocked tickets are not listed; they need a decision first. */
+/** Global job runs have no ticket and are named by their run. */
+const entryName = (entry: QueueEntry) => entry.run_id ? `Run #${entry.run_id}` : `DF-${entry.ticket_id}`;
+
+/** Tickets and global jobs that only wait for a free worker. Blocked tickets are not listed; they need a decision first. */
 export function QueueTab() {
-  const { state, setError } = useWorkspace();
+  const { state, projectId, setError } = useWorkspace();
   const [entries, setEntries] = useState<QueueEntry[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [dragged, setDragged] = useState<QueueEntry | null>(null);
@@ -80,7 +83,7 @@ export function QueueTab() {
         <ol className="list queue-list">{group.map((entry, index) =>
           <li className={`list-row queue-row${dragged?.ticket_id === entry.ticket_id ? ' is-dragged' : ''}`} key={entry.ticket_id}
             draggable={!saving}
-            onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', `DF-${entry.ticket_id}`); setDragged(entry); }}
+            onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', entryName(entry)); setDragged(entry); }}
             onDragEnd={() => setDragged(null)}
             // Only rows of the same group accept the drop; status changes stay on the board.
             onDragOver={event => { if (dragged?.status === status) event.preventDefault(); }}
@@ -93,16 +96,17 @@ export function QueueTab() {
               if (source) void move(source, index);
             }}>
             <span className="queue-handle" aria-hidden="true"><Fa icon={faGripVertical} /></span>
-            <a href={routeHash('ticket', entry.project_id, entry.ticket_id)} draggable={false}>
-              <strong>#{entry.position} · DF-{entry.ticket_id} · {entry.title}</strong>
+            <a href={entry.run_id ? routeHash('runs', projectId, entry.run_id) : routeHash('ticket', entry.project_id, entry.ticket_id)} draggable={false}>
+              <strong>#{entry.position} · {entryName(entry)} · {entry.title}</strong>
               <small>{entry.reason}{entry.paused_until && ` · until ${new Date(entry.paused_until).toLocaleTimeString()}`}</small>
             </a>
             <div className="button-group">
+              {!!entry.job_id && <a href={jobHash(projectId, entry.job_id)} draggable={false} aria-label={`Scheduled job ${entry.job_title}`}>Scheduled job</a>}
               <small>{entry.agent || 'Any available worker'}</small>
               <span className={'badge ' + entry.role}><RoleMark role={entry.role} /> {entry.role}</span>
-              <Button aria-label={`Move DF-${entry.ticket_id} up`} disabled={saving || index === 0}
+              <Button aria-label={`Move ${entryName(entry)} up`} disabled={saving || index === 0}
                 onClick={event => { refocus.current = event.currentTarget; void move(entry, index - 1); }}>Move up</Button>
-              <Button aria-label={`Move DF-${entry.ticket_id} down`} disabled={saving || index === group.length - 1}
+              <Button aria-label={`Move ${entryName(entry)} down`} disabled={saving || index === group.length - 1}
                 onClick={event => { refocus.current = event.currentTarget; void move(entry, index + 1); }}>Move down</Button>
             </div>
           </li>)}
