@@ -44,9 +44,17 @@ const SECRET_CONTENT = [
 
 const PASSWORD_NAME = '(?:passw(?:or)?d|passphrase|pwd)';
 const TOKEN_NAME = '(?:secret(?:[_-]?(?:access[_-]?)?key)?|token|api[_-]?key)';
+// A type that may stand between the name and the sign, such as `Optional[bytes]` or Go's `string`.
+const ANNOTATION = `(?:\\s*[?!]?\\s*:\\s*[A-Za-z_&*\\[][\\w.\\[\\]<>|&*' \\t]{0,80}?(?=\\s*=)|[ \\t]+(?:string|\\[\\]byte)(?=\\s*=))?`;
 /** The name, an optional closing quote or bracket and type annotation, then the assignment sign. */
-const assigned = (name: string) => `${name}["'\`]?\\]?(?:\\s*:\\s*(?:string|str|String))?\\s*(?::=|=>|[:=])\\s*`;
-const quoted = (min: number) => `(["'\`])((?:(?!\\1)[^\\r\\n]){${min},10000})\\1`;
+const assigned = (name: string) => `${name}["'\`]?\\]?(?:\\[\\w*\\])?${ANNOTATION}\\s*(?::=|=>|[:=])\\s*`;
+// What may stand between the sign and a literal: brackets, calls that only convert it, or an environment fallback.
+const WRAPPER = '(?:(?:(?:new\\s+)?(?:bytes|bytearray|str|String(?:::from)?|SecretStr|SecretBytes|Buffer\\.from|\\[\\]byte)\\s*)?\\(\\s*' +
+  '|(?:os\\.)?(?:getenv|environ\\.get)\\(\\s*["\'][^"\'\\r\\n]{0,100}["\']\\s*,\\s*' +
+  '|[\\w.\\[\\]()"\']{1,100}?\\s*(?:\\|\\||\\?\\?|\\bor\\b)\\s*){0,4}';
+// String prefixes such as Python's b"" and rb"", C's L"" and u8"", C#'s @"" and $"", and Rust's r#"".
+const PREFIX = '(?:(?:u8|rb|br|rf|fr|[rbufln])(?=["\'#])|@\\$?|\\$@?)?#{0,5}';
+const quoted = (min: number) => `${WRAPPER}${PREFIX}("""|'''|["'\`])((?:(?!\\1)[^\\r\\n]){${min},10000})\\1`;
 // Any quoted password counts; tokens and keys need 8 characters, to leave short labels alone.
 const QUOTED_ASSIGNMENTS = [
   new RegExp(assigned(PASSWORD_NAME) + quoted(1), 'gi'),
