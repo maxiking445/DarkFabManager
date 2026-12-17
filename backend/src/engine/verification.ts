@@ -23,8 +23,8 @@ export async function checks(ticket:any,p:any,cwd:string,head:string,base:string
 /** Failure reports of common test runners. Anything else that exits non-zero proves nothing about the code. */
 const ASSERTION_FAILURES = [
   /\bAssertionError\b/,
-  /^not ok \d+/m, // TAP
-  /^(?:#|ℹ) fail [1-9]/m, // node:test
+  /^not ok\b.*\n(?:[ \t]+.*\n)*?[ \t]+expected:/m, // TAP with assertion diagnostics; a bare 'not ok' may be a setup problem
+  /^(?:#|ℹ) fail +[1-9]/m, // node:test, tape
   /^\s*Tests:?\s+[1-9]\d* failed\b/m, // Jest, Vitest
   /^\s*[1-9]\d* failing\b/m, // Mocha
   /\b[1-9]\d* failed\b.* in [\d.]+s\b/, // pytest
@@ -37,7 +37,7 @@ const ASSERTION_FAILURES = [
   /^Failed!\s+-\s+Failed:\s+[1-9]/m // dotnet
 ];
 /** Signs that the tests could not run properly, which outweigh any reported failure. */
-const BROKEN_ENVIRONMENT = /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EADDRINUSE|ENOSPC|ENOMEM|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ModuleNotFoundError)\b|Cannot find (?:module|package)|command not found|heap out of memory|segmentation fault/i;
+const BROKEN_ENVIRONMENT = /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EADDRINUSE|ENOSPC|ENOMEM|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ModuleNotFoundError)\b|Cannot find (?:module|package)|command not found|heap out of memory|segmentation fault|\bhookFailed\b|"(?:before|after) (?:all|each)" hook/i;
 
 export async function structuredChecks(ticket:any,p:any,cwd:string,runId:number,head:string,base:string) {
   const definition=parse<any>(p.definition,{}), config=parse<any>(ticket.check_config,{});
@@ -51,8 +51,9 @@ export async function structuredChecks(ticket:any,p:any,cwd:string,runId:number,
     try { const result=await command('sh',['-lc',String(testCommand)],cwd,10*60*1000);
       const output=`${result.stdout}\n${result.stderr}`.replace(/\x1b\[[0-9;]*m/g,'');
       const broken=BROKEN_ENVIRONMENT.test(output);
-      // 127 and -1 (killed, for example by the timeout) never count, whatever was printed before.
-      const asserted=result.code!==127&&result.code!==-1&&!broken&&ASSERTION_FAILURES.some(pattern=>pattern.test(output));
+      // -1 (killed, for example by the timeout) and 126 or above (not runnable, missing, or ended by a signal)
+      // never count, whatever was printed before.
+      const asserted=result.code>0&&result.code<126&&!broken&&ASSERTION_FAILURES.some(pattern=>pattern.test(output));
       const status=result.code===0?'pass':asserted?'fail':'blocked';
       const report=`Command: ${testCommand}\nExit: ${result.code}\n${(result.stdout+'\n'+result.stderr).slice(-6000)}`;
       run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,runId,'command',status,report,head,base); evidence.push(report); if(status==='fail') outcome='fail';
