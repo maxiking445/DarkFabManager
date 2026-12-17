@@ -3,17 +3,18 @@
 import { z } from 'zod';
 import { profileTools } from '../profile-tools.ts';
 import { ProfileError, profileId, resetRoleInstructions, roleKey } from '../profiles.ts';
-import { settingsSchema } from '../schemas.ts';
+import { settingsSchema, workflowRoles } from '../schemas.ts';
 import * as integrations from './integrations.ts';
 import * as jobs from './jobs.ts';
 import {
-  configuredSettings, keepHidden, safeComment, safeComments, safeDefinition, safeJob, safePermissions, safeProject, safeQueue, safeRoleModels,
-  safeRun, safeTicketFields, safeWaitReason,
+  configuredSettings, keepHidden, safeAssignments, safeComment, safeComments, safeDefinition, safeJob, safePermissions, safeProject,
+  safeProviderLimits, safeQueue, safeRoleLimits, safeRoleModels, safeRun, safeTicketFields, safeTool, safeUsage, safeWaitReason,
 } from './mcp-views.ts';
 import * as projects from './projects.ts';
 import * as runs from './runs.ts';
 import * as system from './system.ts';
 import * as tickets from './tickets.ts';
+import * as toolCatalog from './tools.ts';
 import type { Caller } from './mcp-server.ts';
 
 /** Some items of a batch failed: reported with `isError` and the whole per-item report. */
@@ -100,6 +101,8 @@ function safeTicket(ticket: ReturnType<typeof tickets.getTicket> & Record<string
 function safeSettings() {
   const shown: Record<string, any> = pick(system.getSettings(), Object.keys(settingsSchema.shape));
   if (shown.agentPermissions) shown.agentPermissions = safePermissions(shown.agentPermissions);
+  if (shown.limits) shown.limits = safeRoleLimits(shown.limits);
+  if (shown.providerLimits) shown.providerLimits = safeProviderLimits(shown.providerLimits);
   for (const key of Object.keys(shown).filter(key => key.startsWith('role:'))) shown[key] = pick(Object(shown[key]), ['provider', 'model']);
   return shown;
 }
@@ -123,15 +126,20 @@ function updateProject(id: number, fields: Record<string, any>) {
   return projects.patchProject(id, fields);
 }
 function updateTicket(id: number, fields: Record<string, any>) {
-  if (fields.check_config || fields.role_models) {
+  if (fields.check_config || fields.role_models || fields.agent_assignments) {
     const current = tickets.getTicket(id);
     if (fields.check_config) fields.check_config = keepHidden(hiddenCheckConfig, current.check_config, fields.check_config);
     if (fields.role_models) fields.role_models = keepHidden(safeRoleModels, current.role_models, fields.role_models);
+    if (fields.agent_assignments) fields.agent_assignments = keepHidden(safeAssignments, current.agent_assignments, fields.agent_assignments);
   }
   return tickets.patchTicket(id, fields);
 }
 function updateSettings(input: Record<string, any>) {
-  if (input.agentPermissions) input.agentPermissions = keepHidden(safePermissions, system.getSettings().agentPermissions, input.agentPermissions);
+  const current: Record<string, any> = system.getSettings();
+  const views = { agentPermissions: safePermissions, limits: safeRoleLimits, providerLimits: safeProviderLimits };
+  for (const [key, view] of Object.entries(views)) {
+    if (input[key]) input[key] = keepHidden(view, current[key], input[key]);
+  }
   return system.updateSettings(input);
 }
 
@@ -229,7 +237,13 @@ const managementTools: Record<string, McpTool> = {
     ({ status, ...order }) => safeQueue(runs.reorder(status, order))),
   list_runs: tool('List the latest 100 runs, optionally for one ticket', { ticket_id: id.optional() }, { routes: ['get /api/state'] }, ({ ticket_id }) =>
     system.state().runs.filter((r: any) => !ticket_id || r.ticket_id === ticket_id).map(safeRun)),
-  get_run: tool('Read the state of one run', { id }, { routes: ['get /api/runs/{id}'] }, ({ id }) => runs.getRun(id)),
+  list_run_history: tool('Run history filtered by source and role', {
+    source: z.enum(['scheduler', 'manual', 'workflow']).optional(), role: text.optional(), limit: z.int().positive().max(1_000_000).optional(),
+  }, { routes: ['get /api/runs'] }, input => {
+    const history = runs.listRuns(input);
+    return { ...history, runs: history.runs.map(safeRun) };
+  }),
+  get_run: tool('Read the state of one run', { id }, { routes: ['get /api/runs/{id}'] }, ({ id }) => safeRun(runs.getRun(id))),
   get_run_events: tool('Read the event timeline of a run (kind and time; log text is not returned)', { id }, { admin: true, routes: ['get /api/runs/{id}/events'] },
     ({ id }) => runs.getRunEvents(id).map(event => pick(event, ['id', 'run_id', 'kind', 'created_at']))),
   cancel_run: tool('Cancel an active run', { id, confirm }, { admin: true, routes: ['post /api/runs/{id}/cancel'] },
@@ -248,7 +262,7 @@ const managementTools: Record<string, McpTool> = {
   run_schedule: tool('Start a scheduled job now', { id }, { admin: true, routes: ['post /api/jobs/{id}/run'] },
     ({ id }) => jobs.runJob(id)),
 
-  // Profile, settings, providers and tool registration
+  // Profile, settings, providers and catalog tools
   get_profile: tool('Read the user profile', {}, { routes: ['get /api/state'] }, () => system.getProfile()),
   update_profile: tool('Update the user name and picture', { name: text, avatar: text.optional() }, { routes: ['put /api/profile'] },
     input => system.updateProfile(input)),
@@ -263,12 +277,15 @@ const managementTools: Record<string, McpTool> = {
   get_provider_health: tool('Availability, sign-in state, models and pauses of the providers', {}, { routes: ['get /api/providers'] }, () => providerHealth()),
   resume_provider: tool('Lift the quota pause of a provider model', { provider: z.enum(['codex', 'claude', 'ollama']), model: text.optional() }, { admin: true, routes: ['post /api/providers/{provider}/resume'] },
     ({ provider, model }) => system.resumeProvider(provider, model ?? '')),
-  get_mcp_status: tool('Whether the application MCP is registered for the agents DarkFab starts', {}, { routes: ['get /api/mcp/status'] }, () => {
-    const { docker, internal } = integrations.mcpStatus();
-    return { docker, internal: Object.fromEntries(Object.entries(internal).map(([name, s]) => [name, { configured: s.configured }])) };
-  }),
-  setup_mcp: tool('Register the application MCP with a CLI on the host', { provider: z.enum(['codex', 'claude']) }, { admin: true, routes: ['post /api/mcp/setup'] },
-    async ({ provider }) => pick(await integrations.registerMcp(provider), ['provider', 'target', 'configured'])),
+  get_provider_usage: tool('Daily and weekly plan usage of a provider', { provider: z.enum(['codex', 'claude', 'ollama', 'github']), refresh: z.boolean().optional() }, { routes: ['get /api/providers/{provider}/usage'] },
+    async ({ provider, refresh }) => safeUsage(await system.usage(provider, !!refresh))),
+  list_tools: tool('The MCP tool catalog with the state of its provider links', {}, { routes: ['get /api/tools'] },
+    async () => (await toolCatalog.list()).map(safeTool)),
+  set_tool_enabled: tool('Switch a catalog tool on or off, for all providers or for one', { tool: text, provider: z.enum(['codex', 'claude']).optional(), enabled: z.boolean() },
+    { admin: true, routes: ['put /api/tools/{tool}', 'put /api/tools/{tool}/providers/{provider}'] },
+    async ({ tool, provider, enabled }) => safeTool(await (provider ? toolCatalog.setProviderEnabled(tool, provider, enabled) : toolCatalog.setEnabled(tool, enabled)))),
+  apply_tool: tool('Apply the saved provider links of a catalog tool again', { tool: text }, { admin: true, routes: ['post /api/tools/{tool}/apply'] },
+    async ({ tool }) => safeTool(await toolCatalog.apply(tool))),
 };
 
 // Agent and role tools call the profile service directly, which the REST routes use as well.

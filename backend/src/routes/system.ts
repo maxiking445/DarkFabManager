@@ -9,6 +9,11 @@ export async function systemRoutes(app: FastifyInstance) {
   app.put('/api/profile', async (req, reply) => respond(reply, () => system.updateProfile(body(req))));
   app.put('/api/onboarding', async (req, reply) => respond(reply, () => system.updateOnboarding(body(req))));
   app.get('/api/providers', async () => system.providers());
+  app.get('/api/providers/:provider/usage', async (req: any, reply) => respond(reply, async () => {
+    const usage = await system.usage(String(req.params.provider), req.query.refresh === 'true');
+    reply.header('Cache-Control', 'no-store');
+    return usage;
+  }));
   app.post('/api/providers/:provider/resume', async (req: any) => system.resumeProvider(String(req.params.provider), String(body(req).model ?? '')));
 
   // Server-sent events: live run output and "something changed" pings.

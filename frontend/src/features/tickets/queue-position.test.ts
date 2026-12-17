@@ -8,7 +8,7 @@ import type { QueueEntry, Run, Ticket } from '../../services/types.ts';
 
 const entry: QueueEntry = {
   ticket_id: 7, project_id: 3, title: 'Waiting', status: 'todo', role: 'implement', agent: null,
-  position: 2, reason: 'Agent is paused: quota', paused_until: null, version: 'v'
+  position: 2, run_id: null, job_id: null, job_title: null, reason: 'Agent is paused: quota', paused_until: null, version: 'v'
 };
 const ticket = (changes: object = {}) => ({ id: 7, project_id: 3, status: 'todo', flag: '', ...changes }) as Ticket;
 

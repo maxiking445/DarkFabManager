@@ -1,7 +1,6 @@
-// GitHub CLI access and MCP registration, shared by the HTTP routes and the MCP tools.
+// GitHub CLI access, shared by the HTTP routes and the MCP tools.
 import { command } from '../process.ts';
 import { ensureManagedClone, managedRepoPath } from '../repositories.ts';
-import { setupMcp, internalMcpStatus, inDocker } from '../mcp-setup.ts';
 import { fail } from './errors.ts';
 
 export async function githubRepositories() {
@@ -16,11 +15,4 @@ export async function cloneRepository(repo: string) {
   try {
     return { path: await ensureManagedClone(repo), repo };
   } catch (e) { return fail(String(e), 502); }
-}
-
-export const mcpStatus = () => ({ docker: inDocker(), internal: internalMcpStatus() });
-
-export function registerMcp(provider: unknown) {
-  if (provider !== 'codex' && provider !== 'claude') fail('Unsupported provider');
-  return setupMcp(provider);
 }

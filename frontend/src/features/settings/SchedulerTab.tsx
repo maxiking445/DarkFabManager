@@ -6,9 +6,9 @@ import { emptyJob } from '../../lib/drafts.ts';
 import { RunJobButton } from './RunJobButton.tsx';
 import { formatStarted, nextOccurrence, runOutcome, describeSchedule, zoneOffset } from '../../lib/schedule.ts';
 
-type Props = { onEdit: (job: JobDraft) => void };
+type Props = { highlighted: number; onEdit: (job: JobDraft) => void };
 
-export function SchedulerTab({ onEdit }: Props) {
+export function SchedulerTab({ highlighted, onEdit }: Props) {
   const { state, setState, act, setError } = useWorkspace();
   const setEnabled = async (id: number, enabled: boolean) => {
     const apply = (value: boolean) => setState(prev => ({ ...prev, jobs: prev.jobs.map(j => j.id === id ? { ...j, enabled: value ? 1 : 0 } : j) }));
@@ -25,7 +25,9 @@ export function SchedulerTab({ onEdit }: Props) {
         <tbody>{state.jobs.map(job => {
           const last = job.last_run;
           const outcome = last && runOutcome(last);
-          return <tr key={job.id}>
+          const marked = job.id === highlighted;
+          return <tr key={job.id} aria-current={marked || undefined} className={marked ? 'is-linked' : undefined}
+            ref={marked ? element => element?.scrollIntoView?.({ block: 'nearest' }) : undefined}>
             <th scope="row">{job.title}</th>
             <td>{job.scope === 'global' ? 'Global' : state.projects.find(project => project.id === job.project_id)?.name ?? 'Unknown project'}</td>
             <td>{describeSchedule(job)}{job.cron && <><br /><code>{job.cron}</code></>}</td>

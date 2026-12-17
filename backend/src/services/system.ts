@@ -11,6 +11,7 @@ import { jobView, projectView, runView, settings, ticketListView } from '../seri
 import { saveUserProfile, userProfile, userProfileSchema } from '../user-profile.ts';
 import { onboarding, onboardingSchema, saveOnboarding } from '../onboarding.ts';
 import { fail } from './errors.ts';
+import { isUsageProvider, providerUsage } from './provider-usage.ts';
 
 export { settings as getSettings, userProfile as getProfile };
 
@@ -67,6 +68,11 @@ export async function providers() {
     if (result[provider]) (result[provider].paused ??= []).push(pause);
   }
   return result;
+}
+
+export function usage(provider: string, refresh: boolean) {
+  if (!isUsageProvider(provider)) fail('Unknown provider', 404);
+  return providerUsage(provider, refresh);
 }
 
 export function resumeProvider(provider: string, model: string) {

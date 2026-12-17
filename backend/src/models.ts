@@ -1,12 +1,15 @@
 import { spawn } from 'node:child_process';
 
-export function codexModels():Promise<string[]> {
+/** One request against `codex app-server`; undefined when the CLI is missing, fails or does not answer in time. */
+export function codexRequest(method:string,params?:unknown,timeout=8000):Promise<any> {
   return new Promise(resolve=>{
-    const child=spawn('codex',['app-server','--listen','stdio://'],{stdio:['pipe','pipe','pipe'],env:process.env});
+    const {DARKFAB_MCP_ADMIN_TOKEN:_adminToken,...env}=process.env;
+    const child=spawn('codex',['app-server','--listen','stdio://'],{stdio:['pipe','pipe','pipe'],env});
     let finished=false,buffer='';
-    const finish=(models:string[]=[])=>{if(finished)return;finished=true;clearTimeout(timer);child.kill('SIGTERM');resolve(models)};
-    const timer=setTimeout(()=>finish(),8000);
+    const finish=(result?:unknown)=>{if(finished)return;finished=true;clearTimeout(timer);child.kill('SIGTERM');resolve(result)};
+    const timer=setTimeout(()=>finish(),timeout);
     child.on('error',()=>finish());child.on('close',()=>finish());
+    child.stdin.on('error',()=>finish());
     const send=(message:any)=>child.stdin.write(JSON.stringify(message)+'\n');
     child.stdout.on('data',chunk=>{
       buffer+=String(chunk);
@@ -16,16 +19,19 @@ export function codexModels():Promise<string[]> {
           const response=JSON.parse(line);
           if(response.id===1&&response.result) {
             send({method:'initialized',params:{}});
-            send({id:2,method:'model/list',params:{limit:100}});
-          } else if(response.id===2) {
-            const models=(response.result?.data||[]).filter((model:any)=>!model.hidden).map((model:any)=>String(model.model||model.id));
-            finish([...new Set<string>(models)]);
-          }
+            send({id:2,method,params});
+          } else if(response.id===2) finish(response.result);
         } catch { /* Ignore non-protocol output. */ }
       }
     });
     send({id:1,method:'initialize',params:{clientInfo:{name:'darkfab_manager',title:'DarkFab Manager',version:'0.1.0'}}});
   });
+}
+
+export async function codexModels():Promise<string[]> {
+  const result=await codexRequest('model/list',{limit:100});
+  const models=(result?.data||[]).filter((model:any)=>!model.hidden).map((model:any)=>String(model.model||model.id));
+  return [...new Set<string>(models)];
 }
 
 /** Used when the live list is unavailable. Aliases always resolve to the newest model inside the Claude CLI. */

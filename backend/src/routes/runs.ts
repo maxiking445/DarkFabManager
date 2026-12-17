@@ -4,6 +4,7 @@ import { runJob } from '../services/jobs.ts';
 import * as runs from '../services/runs.ts';
 
 export async function runRoutes(app: FastifyInstance) {
+  app.get('/api/runs', async (req, reply) => respond(reply, () => runs.listRuns(req.query)));
   app.get('/api/runs/:id', async (req, reply) => respond(reply, () => runs.getRun(params(req))));
   app.get('/api/queue', async () => runs.getQueue());
   app.put('/api/queue/:status', async (req: any, reply) => respond(reply, () => runs.reorder(req.params.status, body(req))));

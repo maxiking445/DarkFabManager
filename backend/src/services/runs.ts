@@ -2,10 +2,20 @@
 import { row, rows } from '../db.ts';
 import { cancel, publish, queue } from '../engine/index.ts';
 import { QUEUE_GROUPS, reorderQueue } from '../engine/queue-order.ts';
+import { runHistorySchema } from '../schemas.ts';
+import { runSummaryView } from '../serializers.ts';
 import { fail } from './errors.ts';
+import { RUN_SUMMARY, runHistory } from './run-history.ts';
 
-export const getRun = (id: number) =>
-  row('SELECT id,ticket_id,role,provider,model,status FROM runs WHERE id=?', id) ?? fail('Run unavailable', 404);
+export function listRuns(query: unknown) {
+  const parsed = runHistorySchema.safeParse(query);
+  if (!parsed.success) fail('Invalid run filter');
+  return runHistory(parsed.data);
+}
+
+export function getRun(id: number) {
+  return runSummaryView(row(`SELECT ${RUN_SUMMARY} FROM runs WHERE id=?`, id) ?? fail('Run unavailable', 404));
+}
 
 export const getRunEvents = (id: number) => rows('SELECT * FROM events WHERE run_id=? ORDER BY id', id);
 

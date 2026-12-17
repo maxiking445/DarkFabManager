@@ -16,6 +16,19 @@ Open <http://127.0.0.1:3000>. Select a GitHub repository in the project wizard. 
 
 The image includes Git, GitHub CLI, Codex CLI and Claude Code CLI. Use **Agents & roles → Sign in** for each provider; CLI credentials persist in `./data/home` inside the Docker volume. Login starts the provider's browser or device flow and shows its instructions in the UI. For Ollama, Compose points to `host.docker.internal:11434`; configure Ollama to accept connections from Docker. The app does not automatically use paid API credentials.
 
+### Provider usage
+
+**Settings → Providers → Usage** shows the daily and weekly allowance of the signed-in plan, using the CLI's existing login. Readings are cached for five minutes and there is no polling; **Refresh** queries the provider again.
+
+| Provider | Source | Shown |
+| --- | --- | --- |
+| Codex | [`codex app-server` `account/rateLimits/read`](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md) | Windows of exactly one day or one week |
+| Claude | [Claude Code `/usage`](https://code.claude.com/docs/en/costs), run as `claude -p /usage` (no model request) | The weekly limits of a subscription plan |
+| GitHub | None (`rate_limit` is API throttling, not a plan allowance) | Usage unavailable |
+| Ollama | None | Usage unavailable |
+
+Shorter windows such as the five-hour session limit are not shown. Claude prints `/usage` as text, so a changed CLI wording shows as unavailable.
+
 ## First launch
 
 A fresh installation opens a setup guide: provider sign-in (Ollama uses `OLLAMA_URL`), an optional project, and **Your AI team** with every agent's provider and model. Both first steps can be skipped, and closing the guide is always possible. Progress is stored on the server, so it survives reloads. **Settings → Providers → Setup guide** resumes or restarts it without changing any configuration. Installations that existed before the guide do not open it automatically.
@@ -93,15 +106,26 @@ A verified ticket is merged by the manager. The tester merges the target branch 
 
 ## Current limits
 
-The app is intended for a trusted local machine and trusted repositories. A worktree is not a security boundary. The Ollama adapter has a bounded tool loop, but its command tool executes in the worktree without a container-level per-run sandbox. Codex runs non-interactively. In Docker, its inner Linux sandbox cannot create a namespace, so the worker uses Codex full access inside the container when Never prompt is selected. The container has access to its data volume and the Codex configuration mount; use this mode only with repositories and agent instructions you trust. Manual approval is unavailable to background runs, and automatic review requires a host environment where the Codex sandbox works. Claude uses its CLI permission mechanism. Capability matching checks declared profile labels; it does not verify that a Blender or other MCP server is connected. GitHub branch protection and required manual approvals are left to GitHub. The manager does not create GitHub repositories, deploy apps or manage multiple users. Repository analysis produces provisional tickets from filenames and README content; it does not claim to fully reconstruct behavior. Codex models come from its app-server catalog, Ollama models from `/api/tags`; Claude's CLI does not expose a comparable catalog here, so its model ID remains editable.
+The app is intended for a trusted local machine and trusted repositories. A worktree is not a security boundary. The Ollama adapter has a bounded tool loop, but its command tool executes in the worktree without a container-level per-run sandbox. Codex runs non-interactively. In Docker, its inner Linux sandbox cannot create a namespace, so the worker uses Codex full access inside the container when Never prompt is selected. The container has access to its data volume; use this mode only with repositories and agent instructions you trust. Manual approval is unavailable to background runs, and automatic review requires a host environment where the Codex sandbox works. Claude uses its CLI permission mechanism. Capability matching checks declared profile labels; it does not verify that a Blender or other MCP server is connected. GitHub branch protection and required manual approvals are left to GitHub. The manager does not create GitHub repositories, deploy apps or manage multiple users. Repository analysis produces provisional tickets from filenames and README content; it does not claim to fully reconstruct behavior. Codex models come from its app-server catalog, Ollama models from `/api/tags`; Claude's CLI does not expose a comparable catalog here, so its model ID remains editable.
 
 The end-to-end GitHub flow needs a valid authenticated `gh` session, reachable GitHub, a pushable `origin` remote and provider authentication. These external integrations are not exercised by the local build.
 
-## Register the application MCP
+## MCP tools
 
-In Settings → Providers, use **Set up application MCP**. Codex registration is read back and verified; restart Codex afterwards so existing sessions load `darkfab-manager`. Docker Compose mounts `${CODEX_HOME:-$HOME/.codex}` at `/host-codex` so the button updates the host user’s Codex configuration. This mount grants the trusted local manager access to that Codex directory; the container user needs write permission. Worker credentials continue to use `/data/home`. Recreate older containers with `docker compose up -d --build` to apply the mount. For a custom deployment, mount the host Codex directory and set `MCP_CODEX_HOME` to its container path.
+**Settings → Tools** is the catalog of MCP tools for the agents DarkFab runs. It contains the built-in **DarkFab** tool (server name `darkfab-manager`); installing other tools is not supported. DarkFab is enabled for Codex and Claude by default. Ollama and GitHub are not supported.
 
-Claude registration uses user scope for the account running the manager. In Docker that is the container account; the UI displays the command to run on the host for desktop Claude. Setup errors are displayed instead of reporting successful registration.
+The global switch and each provider link are saved in the database and applied immediately and at every start to the CLI configuration of the DarkFab process of the container (`./data/home`). When DarkFab runs outside Docker it does not read or change any CLI configuration and shows the links as **unverified**; disabled links still block the tool for new runs. Disabling blocks the tool for new runs and removes only a `darkfab-manager` registration that DarkFab recorded writing itself. Any other registration is left alone, even one with this app's own address. This includes registrations made by earlier releases, which kept no such record; to remove one, run `claude mcp remove --scope user darkfab-manager` or `codex mcp remove darkfab-manager` inside the container. DarkFab registers the tool with a reference to `DARKFAB_MCP_TOKEN` (never the value), which the agents it starts inherit; a registration without it shows **failed**. A link shows **configured** only after the provider CLI reports the registration and tool discovery succeeds; otherwise it shows **unverified** or **failed**. The switches control the MCP registration, they are not a security boundary: an agent with a shell can still reach the local HTTP API.
+
+### Access from your own computer
+
+**Set up host access** on the same tab shows the commands to copy into your own terminal, for example:
+
+```sh
+claude mcp add --scope user --transport http darkfab-manager http://127.0.0.1:3000/mcp --header 'Authorization: Bearer ${DARKFAB_MCP_TOKEN}'
+codex mcp add darkfab-manager --url http://127.0.0.1:3000/mcp --bearer-token-env-var DARKFAB_MCP_TOKEN
+```
+
+DarkFab does not change your computer's configuration and Docker Compose mounts no host CLI directory. Recreate containers from earlier versions with `docker compose up -d --build` to drop the old mount.
 
 MCP requests need a bearer token: set `DARKFAB_MCP_TOKEN` for your own CLI and `DARKFAB_MCP_ADMIN_TOKEN` for sensitive operations. Tokens, all management tools and the error format are described in [docs/mcp.md](docs/mcp.md).
 

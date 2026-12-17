@@ -11,7 +11,7 @@ export function redactOutput(output:AgentOutput,env?:NodeJS.ProcessEnv):AgentOut
   const clean=(text:string)=>redact(text,env);
   return {...output,summary:clean(output.summary),evidence:output.evidence.map(clean),questions:output.questions.map(clean),conflicts:output.conflicts.map(clean),...(output.diagnostics?{diagnostics:clean(output.diagnostics)}:{})};
 }
-export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string;thinkingLevel?:string}; env?:NodeJS.ProcessEnv };
+export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string;thinkingLevel?:string}; env?:NodeJS.ProcessEnv; /** MCP server names this run must not use. */ blockedTools?:string[] };
 export function codexExecArgs(input:Pick<AgentInput,'role'|'cwd'|'model'|'permissions'>,externalSandbox:boolean) {
   const approval=input.permissions?.codexApproval||'never';
   if(approval==='on-request')throw Error('Human approval is unavailable in non-interactive Codex runs. Choose Never prompt or Automatic review.');
@@ -27,6 +27,12 @@ export function codexExecArgs(input:Pick<AgentInput,'role'|'cwd'|'model'|'permis
   if(input.model)args.push('--model',input.model);
   args.push('-');
   return args;
+}
+/** CLI arguments that keep a disabled tool away from a run, even if a registration is still present. */
+export function disabledToolArgs(provider:'codex'|'claude',servers:string[]=[],env:NodeJS.ProcessEnv=process.env) {
+  return servers.flatMap(server=>provider==='claude'
+    ? ['--disallowedTools',`mcp__${server}`]
+    : ['--config',`mcp_servers.${server}={url="http://127.0.0.1:${env.PORT||3000}/mcp",enabled=false}`]);
 }
 const schema = { type:'object', properties:{outcome:{type:'string',enum:['pass','fail','blocked']},summary:{type:'string'},evidence:{type:'array',items:{type:'string'}},questions:{type:'array',items:{type:'string'}},conflicts:{type:'array',items:{type:'string'}}},required:['outcome','summary','evidence','questions','conflicts'],additionalProperties:false };
 export function valid(value: any): value is AgentOutput { return value && ['pass','fail','blocked'].includes(value.outcome) && typeof value.summary==='string' && ['evidence','questions','conflicts'].every(k=>Array.isArray(value[k])&&value[k].every((x:any)=>typeof x==='string')); }
@@ -96,6 +102,7 @@ async function runProvider(input: AgentInput): Promise<AgentOutput> {
     let args:string[];
     try { args=codexExecArgs(input,process.env.CODEX_EXEC_EXTERNAL_SANDBOX==='1'&&existsSync('/.dockerenv')); }
     catch(error) { return {outcome:'blocked',summary:String(error),evidence:[],questions:[],conflicts:[],errorType:'approval_needed'}; }
+    args.splice(-1,0,...disabledToolArgs('codex',input.blockedTools));
     result=await command('codex',args,input.cwd,input.timeout,prompt,line=>{ try { const event=JSON.parse(line); if(event.type==='item.completed' && event.item?.text) input.log(event.item.text); else if(event.type==='error') input.log(JSON.stringify(event)); } catch { input.log(line); } },input.signal,input.env);
     const lines=result.stdout.trim().split('\n'); const messages=lines.map(line=>{try{return JSON.parse(line)}catch{return null}}).filter(Boolean).filter(e=>e.type==='item.completed'&&e.item?.type==='agent_message').map(e=>e.item.text);
     const parsed=parseOutput(messages.at(-1)||''); if(parsed) return parsed;
@@ -105,7 +112,7 @@ async function runProvider(input: AgentInput): Promise<AgentOutput> {
     const custom=input.permissions?.claudeAllowedTools;
     const allowed=input.role==='implement'?(custom&&custom!=='Read,Glob,Grep,Edit,Write'?custom:'Read,Glob,Grep,Edit,Write,Bash'):'Read,Glob,Grep,Bash';
     const mode=['manual','acceptEdits','auto'].includes(input.permissions?.claudeMode||'')?input.permissions!.claudeMode!:'acceptEdits';
-    const args=['--print','--output-format','json','--json-schema',JSON.stringify(schema),'--permission-mode',mode,'--tools',allowed,'--allowedTools',allowed,'--permission-prompts','none']; if(input.model) args.push('--model',input.model);
+    const args=['--print','--output-format','json','--json-schema',JSON.stringify(schema),'--permission-mode',mode,'--tools',allowed,'--allowedTools',allowed,'--permission-prompts','none',...disabledToolArgs('claude',input.blockedTools)]; if(input.model) args.push('--model',input.model);
     result=await command('claude',args,input.cwd,input.timeout,prompt,undefined,input.signal,input.env);
     try { const response=JSON.parse(result.stdout); const parsed=response.structured_output&&valid(response.structured_output)?response.structured_output:parseOutput(response.result||''); if(parsed) return parsed; } catch { /* classified below */ }
   } else throw Error(`Unknown provider: ${input.provider}`);

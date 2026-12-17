@@ -3,7 +3,7 @@ import { startLogin, loginStatus, submitCode, cancelLogin } from '../auth.ts';
 import { bad, body, respond } from '../http.ts';
 import * as integrations from '../services/integrations.ts';
 
-/** GitHub CLI access, provider login sessions and MCP registration. */
+/** GitHub CLI access, provider login sessions. */
 export async function integrationRoutes(app: FastifyInstance) {
   app.get('/api/github/repos', async (_req, reply) => respond(reply, () => integrations.githubRepositories()));
   app.post('/api/github/clone', async (req, reply) => respond(reply, () => integrations.cloneRepository(String(body(req).repo || ''))));
@@ -25,7 +25,4 @@ export async function integrationRoutes(app: FastifyInstance) {
     cancelLogin(req.params.id);
     return loginStatus(req.params.id) || bad(reply, 'Login session not found', 404);
   });
-
-  app.get('/api/mcp/status', async () => integrations.mcpStatus());
-  app.post('/api/mcp/setup', async (req, reply) => respond(reply, () => integrations.registerMcp(body(req).provider)));
 }

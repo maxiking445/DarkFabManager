@@ -1,6 +1,7 @@
 // What MCP responses may contain of profiles and configuration. These are allowlists: the stored objects are free-form,
 // and no filter recognises every secret in them. Anything not listed here is never returned.
 import { z } from 'zod';
+import { workflowRoles } from '../schemas.ts';
 
 type View = Record<string, z.ZodType>;
 
@@ -20,12 +21,15 @@ const permissionFields: View = {
 // Free-text settings such as commands, URLs and descriptions are raw configuration: they are written, never read back.
 const modelView = z.object({ provider: z.enum(['', 'codex', 'claude', 'ollama']).optional().catch(undefined), model: text.optional() });
 
+// Keys of stored records are free-form too: only the known roles and providers are shown.
+const perKey = (keys: readonly string[], value: z.ZodType): View => Object.fromEntries(keys.map(key => [key, value]));
+
 const definitionFields: View = {
   workerLimit: z.int(),
   mergeMethod: z.enum(['squash', 'merge']),
   mergeAfterReview: flag,
   codeReview: flag,
-  roleModels: z.record(z.string(), modelView),
+  roleModels: z.object(Object.fromEntries(workflowRoles.map(role => [role, modelView.optional()]))),
 };
 
 // Names a response may mention as being set, without their values.
@@ -52,10 +56,10 @@ export const safeDefinition = allowed(definitionFields);
 export const configuredSettings = (definition: unknown) => configured(definitionSettings, definition);
 export const configuredChecks = (checkConfig: unknown) => configured(checkSettings, checkConfig);
 
-export const safeRoleModels = (source: unknown) => Object.fromEntries(Object.entries(Object(source)).flatMap(([role, choice]) => {
-  const parsed = modelView.safeParse(choice);
-  return parsed.success ? [[role, parsed.data]] : [];
-}));
+export const safeRoleModels = allowed(perKey(workflowRoles, modelView));
+export const safeAssignments = allowed(perKey(workflowRoles, z.int()));
+export const safeRoleLimits = allowed(perKey(workflowRoles, z.int().nonnegative()));
+export const safeProviderLimits = allowed(perKey(['codex', 'claude', 'ollama'], z.int().nonnegative()));
 /** An agent profile without instructions, capabilities and unknown permission entries. */
 export function safeAgent(agent: Record<string, any>) {
   const { id, name, roles, provider, model, avatar, enabled, thinking_level } = agent;
@@ -67,8 +71,20 @@ const safeOutcome = (outcome: unknown) => (['pass', 'fail', 'blocked'].includes(
 
 // Snapshots, results, check evidence and log text are raw CLI output and are never returned.
 export const safeRun = (run: Record<string, any>) => ({
-  ...pick(run, ['id', 'ticket_id', 'job_id', 'role', 'provider', 'model', 'status', 'started_at', 'ended_at']),
+  ...pick(run, ['id', 'ticket_id', 'job_id', 'role', 'provider', 'model', 'status', 'started_at', 'ended_at',
+    'job_title', 'trigger_source', 'requested_at']),
   ...(safeOutcome(run.result?.outcome) ? { outcome: safeOutcome(run.result.outcome) } : {}),
+});
+
+/** A catalog tool without its link messages, which quote CLI output. */
+export const safeTool = (tool: Record<string, any>) => ({
+  ...pick(tool, ['id', 'name', 'builtIn', 'installed', 'enabled']),
+  providers: (tool.providers as Record<string, any>[]).map(link => pick(link, ['provider', 'supported', 'enabled', 'state', 'profiles'])),
+});
+
+export const safeUsage = (usage: Record<string, any>) => ({
+  ...pick(usage, ['provider', 'status', 'updatedAt', 'stale']),
+  windows: (usage.windows as Record<string, any>[]).map(window => pick(window, ['period', 'scope', 'usedPercent', 'remainingPercent', 'resetsAt'])),
 });
 
 /** A scheduled job without its instructions. */
@@ -95,7 +111,8 @@ const ticketSettings = ['instructions', 'test_instructions', 'required_capabilit
 export const safeTicketFields = (ticket: Record<string, any>) => ({
   ...pick(ticket, ['id', 'project_id', 'type', 'ticket_type', 'title', 'description', 'acceptance', 'desired_behavior', 'unacceptable_behavior',
     'status', 'flag', 'revision', 'approved_revision', 'approved_at', 'retry_at', 'retry_count', 'repair_count', 'branch', 'pr_url',
-    'created_at', 'updated_at', 'assignee', 'needs_attention', 'assignment_locked', 'can_move_to_top', 'agent_assignments', 'review_agents']),
+    'created_at', 'updated_at', 'assignee', 'needs_attention', 'assignment_locked', 'can_move_to_top', 'review_agents']),
+  agent_assignments: safeAssignments(ticket.agent_assignments),
   configured_settings: ticketSettings.filter(name => {
     const value = ticket[name];
     return typeof value === 'string' ? !!value : Object.keys(Object(value)).length > 0;

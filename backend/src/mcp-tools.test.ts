@@ -330,6 +330,42 @@ test('MCP management tools', async t => {
     assert.deepEqual([ticket.instructions, ticket.test_instructions, ticket.required_capabilities], [hidden, hidden, { implement: [hidden] }]);
   });
 
+  await t.test('arbitrary keys of stored records are not returned', async () => {
+    const hidden = 'opaque-sensitive-value';
+    await ok('update_settings', { limits: { [hidden]: 1, test: 1 }, providerLimits: { [hidden]: 1, codex: 2 } });
+    const id = (await ok('create_ticket', {
+      ...required, title: 'Keys', agent_assignments: { [hidden]: 1 }, role_models: { [hidden]: { model: 'm' } },
+    })).id;
+    await ok('update_project', { id: projectId, definition: { roleModels: { [hidden]: { model: 'm' } } } });
+    const settings = await ok('get_settings', {});
+    assert.deepEqual([settings.limits, settings.providerLimits], [{ test: 1 }, { codex: 2 }]);
+    for (const response of [settings, await ok('get_ticket', { id }), await ok('get_project', { id: projectId })]) {
+      assert.ok(!JSON.stringify(response).includes(hidden), JSON.stringify(response));
+    }
+    // What was not shown survives an update of the shown entries.
+    await ok('update_settings', { limits: { test: 2 } });
+    const stored = (await app.inject({ url: '/api/state' })).json();
+    assert.deepEqual(stored.settings.limits, { [hidden]: 1, test: 2 });
+    await ok('update_settings', { limits: {}, providerLimits: {} });
+  });
+
+  await t.test('catalog, run history and usage tools use the shared services and safe fields', async () => {
+    const tools = await ok('list_tools', {});
+    assert.deepEqual(tools.map((tool: any) => tool.id), ['darkfab']);
+    assert.ok(tools[0].providers.every((link: any) => !('message' in link)));
+    assert.equal((await ok('set_tool_enabled', { tool: 'darkfab', provider: 'codex', enabled: false })).providers[0].enabled, false);
+    await ok('set_tool_enabled', { tool: 'darkfab', provider: 'codex', enabled: true });
+    await rejected('set_tool_enabled', { tool: 'nope', enabled: true }, /Unknown tool/);
+    await rejected('apply_tool', { tool: 'darkfab' }, /Admin scope/, `Bearer ${clientToken}`);
+    const hidden = 'opaque-run-result';
+    const runId = Number(run("INSERT INTO runs(ticket_id,role,provider,model,status,snapshot,result) VALUES (0,'implement','codex','m','failed','{}',?)",
+      JSON.stringify({ outcome: 'blocked', summary: hidden })).lastInsertRowid);
+    const history = await ok('list_run_history', { limit: 5 });
+    assert.ok(history.runs.some((entry: any) => entry.id === runId));
+    assert.ok(!JSON.stringify([history, await ok('get_run', { id: runId })]).includes(hidden));
+    assert.equal((await ok('get_provider_usage', { provider: 'ollama' })).status, 'unavailable');
+  });
+
   await t.test('credentials are redacted and protocol errors use JSON-RPC codes', async () => {
     const secret = `ghp_${'a'.repeat(36)}`;
     const id = (await ok('create_ticket', { ...required, title: 'Secrets', description: `${secret} https://user:pw@host/x API_KEY=abc123` })).id;

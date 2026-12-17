@@ -63,6 +63,15 @@ export const jobSchema = z.object({
 /** Error text for a rejected schedule: cron problems are explained, the rest stays generic. */
 export const jobError = (error: z.ZodError) => error.issues.find(issue => issue.path[0] === 'cron')?.message ?? 'Invalid schedule';
 
+export const runHistorySchema = z.object({
+  source: z.enum(['scheduler', 'manual', 'workflow']).optional(),
+  role: z.string().min(1).max(40).optional(),
+  limit: z.coerce.number().int().positive().max(1_000_000).default(100)
+});
+
+/** The roles a ticket passes through. */
+export const workflowRoles = ['clarify', 'implement', 'test', 'review', 'ux'] as const;
+
 const modelChoice = z.looseObject({ provider: z.string().optional(), model: z.string().optional() });
 const concurrency = z.record(z.string(), z.number().int().nonnegative());
 

@@ -6,7 +6,6 @@ services:
     environment:
       DATA_DIR: /data
       HOME: /data/home
-      MCP_CODEX_HOME: /host-codex
       DARKFAB_MCP_TOKEN: ${DARKFAB_MCP_TOKEN:-}
       DARKFAB_MCP_ADMIN_TOKEN: ${DARKFAB_MCP_ADMIN_TOKEN:-}
       CODEX_EXEC_EXTERNAL_SANDBOX: "1"
@@ -15,6 +14,5 @@ services:
       OLLAMA_URL: http://host.docker.internal:11434
     volumes:
       - ./data:/data
-      - ${CODEX_HOME:-${HOME}/.codex}:/host-codex
     extra_hosts:
       - "host.docker.internal:host-gateway"

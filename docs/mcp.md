@@ -56,7 +56,8 @@ A comment added with the admin token is a human comment by `User`, like one writ
 - Runs carry IDs, role, provider, model, state, times and outcome. Instruction snapshots, result text, check evidence and run log text are not returned; read them in the UI.
 - A waiting reason is returned only if it is one of the manager's fixed messages; others are replaced by a generic one. Queue entries say that an agent is paused, without the provider error.
 - In comments written by agents or the manager, lines that also appear in a command or HTTP check report are replaced by `[check output omitted]`, and the error quoted by a manager escalation is left out. Human comments are unchanged.
-- Settings are limited to the known fields. Provider health omits CLI output and error text.
+- Settings are limited to the known fields. `limits` carries only the workflow roles and `providerLimits` only `codex`, `claude` and `ollama`; other keys are not returned. The same applies to the role keys of `roleModels`, `role_models` and `agent_assignments`. Provider health omits CLI output and error text.
+- Catalog tools carry no link messages, which can quote CLI output. Provider usage carries only the windows, state and time of the reading.
 - Agent profiles carry ID, name, roles, provider, model, avatar, enabled state, thinking level and permissions. Agent instructions and capabilities can be written but not read back; read them in the UI.
 - Permissions carry only `codexApproval`, `claudeMode` and `claudeAllowedTools`, each only with a recognised value. A tool list with patterns such as `Bash(...)` is left out.
 - Project definitions carry only `workerLimit`, `mergeMethod`, `mergeAfterReview`, `codeReview` and `roleModels`. `configured_settings` names the other known settings that are set, without their values.
@@ -118,6 +119,7 @@ A `?` marks an optional argument.
 | `get_queue` | client | none | Read the waiting queues and their versions |
 | `reorder_queue` | client | `status`, `ids`, `version` | Reorder one queue; version must match the queue that was read |
 | `list_runs` | client | `ticket_id?` | List the latest 100 runs, optionally for one ticket |
+| `list_run_history` | client | `source?`, `role?`, `limit?` | Run history filtered by source and role |
 | `get_run` | client | `id` | Read the state of one run |
 | `get_run_events` | admin | `id` | Read the event timeline of a run (kind and time; log text is not returned) |
 | `cancel_run` | admin | `id`, `confirm` | Cancel an active run |
@@ -134,8 +136,10 @@ A `?` marks an optional argument.
 | `reset_role_instructions` | admin | `key`, `project_id?`, `confirm` | Reset global role instructions, or remove a project override |
 | `get_provider_health` | client | none | Availability, sign-in state, models and pauses of the providers |
 | `resume_provider` | admin | `provider`, `model?` | Lift the quota pause of a provider model |
-| `get_mcp_status` | client | none | Whether the application MCP is registered for the agents DarkFab starts |
-| `setup_mcp` | admin | `provider` | Register the application MCP with a CLI on the host |
+| `get_provider_usage` | client | `provider`, `refresh?` | Daily and weekly plan usage of a provider |
+| `list_tools` | client | none | The MCP tool catalog with the state of its provider links |
+| `set_tool_enabled` | admin | `tool`, `provider?`, `enabled` | Switch a catalog tool on or off, for all providers or for one |
+| `apply_tool` | admin | `tool` | Apply the saved provider links of a catalog tool again |
 | `list_agents` | client | none | List DarkFab agent profiles with their IDs and roles |
 | `get_agent` | client | `id` | Inspect an agent profile by ID |
 | `create_agent` | admin | `name`, `roles?`, `provider`, `model?`, `avatar?`, `instructions?`, `capabilities?`, `permissions?`, `enabled?`, `thinking_level?` | Create an agent profile. Set roles using existing role catalog keys. |

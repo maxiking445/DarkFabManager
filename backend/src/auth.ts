@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { stripVTControlCharacters } from 'node:util';
 import { command as runCommand } from './process.ts';
+import { clearUsage } from './services/provider-usage.ts';
 
 type Session = {
   provider:string;
@@ -21,6 +22,7 @@ function finish(id:string,status:Exclude<Session['status'],'running'>,output:str
   const session=sessions.get(id);
   if(!session||session.status!=='running')return;
   sessions.set(id,{provider:session.provider,status,output});
+  clearUsage(session.provider); // Another account may be signed in now.
   setTimeout(()=>sessions.delete(id),600000).unref();
   const child=session.child;
   if(child&&child.exitCode===null&&child.signalCode===null){
