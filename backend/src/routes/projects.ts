@@ -4,7 +4,7 @@ import { resolve, join } from 'node:path';
 import { row, run, json, parse, importProjectTickets } from '../db.ts';
 import { command } from '../process.ts';
 import { ensureManagedClone } from '../repositories.ts';
-import { allowedPath, bad, body, isManagedProject, params } from '../http.ts';
+import { allowedPath, bad, body, params } from '../http.ts';
 import { projectSchema } from '../schemas.ts';
 import { initializeAssignees } from '../engine/assignees.ts';
 import {
@@ -32,9 +32,9 @@ function withLaunch(definition: Record<string, unknown>, reply: any): Record<str
   return { ...definition, launch };
 }
 
-/** Updates an existing `.darkfab/project.json`; managed clones are left unmodified. */
-function saveProjectFile(path: string, repo: string, name: string, definition: unknown) {
-  if (!isManagedProject(path, repo) && existsSync(join(path, '.darkfab', 'project.json'))) writeProjectDefinition(path, name, definition);
+/** Updates an existing `.darkfab/project.json`, also in a managed clone, whose updates keep the local copy. */
+function saveProjectFile(path: string, name: string, definition: unknown) {
+  if (existsSync(join(path, '.darkfab', 'project.json'))) writeProjectDefinition(path, name, definition);
 }
 
 export async function projectRoutes(app: FastifyInstance) {
@@ -115,7 +115,7 @@ export async function projectRoutes(app: FastifyInstance) {
     const definition = withLaunch({ ...saved, ...Object.fromEntries(submitted) }, reply);
     if (!definition) return;
     const id = run('INSERT INTO projects(name,definition,repo_path,github_repo,target_branch) VALUES (?,?,?,?,?)', b.name.trim(), json(definition), path, b.github_repo || '', b.target_branch || 'main').lastInsertRowid;
-    saveProjectFile(path, b.github_repo || '', b.name.trim(), definition);
+    saveProjectFile(path, b.name.trim(), definition);
     const imported = importProjectTickets(Number(id));
     syncDeliverableTicket(Number(id), undefined);
     initializeAssignees();
@@ -135,7 +135,7 @@ export async function projectRoutes(app: FastifyInstance) {
     const definition = withLaunch({ ...savedDefinition(path), ...parse<any>(previous.definition, {}), ...b.definition }, reply);
     if (!definition) return;
     run('UPDATE projects SET name=?,definition=?,repo_path=?,github_repo=?,target_branch=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', b.name.trim(), json(definition), path, b.github_repo || '', b.target_branch || 'main', id);
-    saveProjectFile(path, b.github_repo || '', b.name.trim(), definition);
+    saveProjectFile(path, b.name.trim(), definition);
     syncDeliverableTicket(id, parse<any>(previous.definition, {}).launch);
     initializeAssignees();
     return { ok: true };

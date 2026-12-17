@@ -54,6 +54,7 @@ test('a fresh installation is guided through providers, project and AI team', as
   await project.waitFor();
   await project.getByRole('button', { name: 'Create project' }).click();
   const form = dialog('New project');
+  await form.getByRole('combobox', { name: /^How should the finished application/ }).selectOption('undecided');
   await form.getByRole('button', { name: 'Save project' }).click();
   await form.getByRole('alert').waitFor();
   await form.getByRole('textbox', { name: 'Project name' }).fill('Guided');

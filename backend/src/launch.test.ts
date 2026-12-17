@@ -12,6 +12,7 @@ mkdirSync(process.env.PROJECT_ROOT!, { recursive: true });
 const { app } = await import('./app.ts');
 const { launchRuntime } = await import('./services/launch.ts');
 const { rows } = await import('./db.ts');
+const { managedRepoPath, refreshManagedBase } = await import('./repositories.ts');
 after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
 
 const runtime = launchRuntime();
@@ -186,4 +187,31 @@ test('rewriting a deliverable ticket does not lift the unsupported-target block'
   assert.equal(tickets(id).length, 2);
   assert.match(tickets(id)[0].description, /Mine/);
   assert.equal((await call('POST', `/api/tickets/${ticket.id}/approve`)).status, 200);
+});
+
+test('a managed GitHub clone gets the launch written to its project file and keeps it on update', async () => {
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], { cwd, stdio: 'pipe' }).toString();
+  const seed = repository('seed');
+  mkdirSync(join(seed, '.darkfab'));
+  writeFileSync(join(seed, '.darkfab', 'project.json'), JSON.stringify({ definition: { purpose: 'Tracked purpose' } }));
+  git(seed, 'add', '-A');
+  git(seed, 'commit', '-m', 'brief');
+  const clone = managedRepoPath('owner/demo');
+  git(dir, 'clone', seed, clone);
+  const file = join(clone, '.darkfab', 'project.json');
+  const saved = () => JSON.parse(readFileSync(file, 'utf8')).definition;
+
+  const project = { name: 'Managed', github_repo: 'owner/demo', repo_path: clone };
+  const created = await call('POST', '/api/projects', { ...project, definition: { launch: { format: 'cli' } } });
+  assert.equal(created.status, 201);
+  assert.deepEqual([saved().purpose, saved().launch.format], ['Tracked purpose', 'cli']);
+  assert.equal((await call('PUT', `/api/projects/${created.json.id}`, { ...project, definition: { launch: { format: 'web' } } })).status, 200);
+  assert.deepEqual([saved().purpose, saved().launch.format], ['Tracked purpose', 'web']);
+
+  writeFileSync(join(seed, '.darkfab', 'project.json'), JSON.stringify({ definition: { purpose: 'Upstream' } }));
+  git(seed, 'commit', '-am', 'upstream change');
+  await refreshManagedBase('owner/demo', 'main', clone);
+  assert.equal(git(clone, 'rev-parse', 'HEAD'), git(seed, 'rev-parse', 'HEAD'));
+  assert.equal(saved().launch.format, 'web');
 });
