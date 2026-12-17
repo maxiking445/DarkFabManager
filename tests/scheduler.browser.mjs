@@ -105,6 +105,7 @@ test('repeated Play clicks keep targeting the same job across success and reject
   const listed = page.locator('.run-row');
   await filters.getByLabel('Source').selectOption('workflow');
   await listed.filter({ hasText: 'Example0' }).waitFor({ state: 'detached' });
+  await listed.first().waitFor(); // the list is empty while the filtered history loads
   assert.equal(await listed.count(), 1);
   await filters.getByLabel('Source').selectOption('manual');
   await filters.getByLabel('Role').selectOption('test');

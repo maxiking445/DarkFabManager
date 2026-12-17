@@ -90,4 +90,16 @@ test('Run now preserves schedules, respects limits and shares automatic dispatch
   assert.equal(promoted.trigger_source,'manual');
   assert.equal(promoted.ticket_id,queued.ticket_id);
   assert.equal(rows('SELECT * FROM runs WHERE job_id=1').length,1);
+
+  // Later stages of the job's ticket are ticket workflow runs that still link to the job.
+  run("UPDATE agent_profiles SET provider='ollama',model='test-model' WHERE id=2");
+  run("UPDATE settings SET value=? WHERE key='limits'",JSON.stringify({clarify:0,implement:1,test:0}));
+  run("UPDATE tickets SET status='todo',flag='',wait_reason='' WHERE id=?",queued.ticket_id);
+  await tick();
+  const stages=rows('SELECT * FROM runs WHERE job_id=1 ORDER BY id');
+  assert.deepEqual(stages.map(r=>[r.role,r.trigger_source,r.job_title]),[['clarify','manual','Check'],['implement',null,'Check']]);
+  const history=async(source:string)=>(await app.inject(`/api/runs?source=${source}`)).json().runs.map((r:any)=>r.id);
+  assert.ok((await history('workflow')).includes(stages[1].id));
+  assert.ok(!(await history('manual')).includes(stages[1].id));
+  for(let i=0;i<200&&row("SELECT 1 FROM runs WHERE status='running'");i++) await new Promise(resolve=>setTimeout(resolve,10));
 });
