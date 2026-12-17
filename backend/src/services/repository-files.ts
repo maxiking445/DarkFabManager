@@ -40,7 +40,7 @@ export function projectBuildFiles(repoPath: string) {
 }
 
 /** Keeps per-ticket spec files out of `git status` of the repository. */
-function excludeTicketFiles(repoPath: string) {
+export function excludeTicketFiles(repoPath: string) {
   const exclude = join(repoPath, '.git', 'info', 'exclude');
   mkdirSync(join(repoPath, '.git', 'info'), { recursive: true });
   if (!existsSync(exclude) || !readFileSync(exclude, 'utf8').split(/\r?\n/).includes(IGNORE_RULE)) appendFileSync(exclude, `\n${IGNORE_RULE}\n`);

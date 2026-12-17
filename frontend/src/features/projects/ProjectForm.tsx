@@ -1,4 +1,5 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { launchFormats, launchLimitation, type Launch, type LaunchFormat, type LaunchRuntime } from '@darkfab/contract/launch';
 import { api } from '../../services/client.ts';
 import type { GithubRepo, Inspection, ModelChoice, ProjectDefinition, ProjectDraft } from '../../services/types.ts';
 import { Button, Dialog, FormGrid, SelectField, TextField } from '../../components/ui/index.ts';
@@ -28,6 +29,10 @@ export function ProjectForm({ draft, setDraft, onSave }: Props) {
   const [githubRepos, setGithubRepos] = useState<GithubRepo[]>([]);
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const definition = draft.definition;
+  const launch = definition.launch;
+  const [runtime, setRuntime] = useState<LaunchRuntime | null>(null);
+
+  useEffect(() => { api.launchRuntime().then(setRuntime, e => setError(String(e))); }, []);
 
   const update = (patch: Partial<ProjectDraft>) => setDraft({ ...draft, ...patch });
   const updateDefinition = (patch: Partial<ProjectDefinition>) => setDraft({ ...draft, definition: { ...definition, ...patch } });
@@ -36,6 +41,13 @@ export function ProjectForm({ draft, setDraft, onSave }: Props) {
   const setRoleModel = (role: string, choice: ModelChoice) =>
     updateDefinition({ roleModels: { ...definition.roleModels, [role]: choice } });
 
+  const setLaunch = (patch: Partial<Launch>) => updateDefinition({ launch: { ...launch!, ...patch } });
+  const chooseFormat = (format: string) => updateDefinition({
+    launch: format ? { format: format as LaunchFormat, platform: null, architecture: null, notes: launch?.notes || '' } : undefined
+  });
+  const limitation = launch && runtime
+    ? launchLimitation({ format: launch.format, platform: launch.platform || null, architecture: launch.architecture || null }, runtime) : '';
+
   const selectRepository = (nameWithOwner: string) => {
     const repo = githubRepos.find(x => x.nameWithOwner === nameWithOwner);
     update({ github_repo: nameWithOwner, ...(repo ? { name: draft.name || repo.name || '', repo_path: repo.localPath || '' } : {}) });
@@ -43,7 +55,7 @@ export function ProjectForm({ draft, setDraft, onSave }: Props) {
 
   return <Dialog title={draft.id ? 'Edit project' : 'New project'} description="The quick start needs only a name and a repository."
     onDismiss={() => setDraft(null)} wide bodyClassName="form"
-    actions={<Button variant="primary" onClick={onSave}>Save project</Button>}>
+    actions={<Button variant="primary" disabled={!draft.id && !launch} onClick={onSave}>Save project</Button>}>
     <FormGrid>
       <label className="field"><span>Project name</span>
         <input value={draft.name} onChange={e => update({ name: e.target.value })} placeholder="My project" />
@@ -61,6 +73,30 @@ export function ProjectForm({ draft, setDraft, onSave }: Props) {
       : <TextField label="Local repository path" value={draft.repo_path} onChange={repo_path => update({ repo_path })}
         placeholder="Path to a repository inside the manager data directory" />}
     <TextField label="Target branch" value={draft.target_branch} onChange={target_branch => update({ target_branch })} />
+    <SelectField label="How should the finished application be started or delivered?" value={launch?.format || ''}
+      onChange={e => chooseFormat(e.target.value)}>
+      {(!draft.id || !launch) && <option value="">Choose a launch format…</option>}
+      {launchFormats.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </SelectField>
+    {launch && launch.format !== 'undecided' && <>
+      {launch.format !== 'web' && <FormGrid>
+        <SelectField label="Target operating system" value={launch.platform || ''} onChange={e => setLaunch({ platform: e.target.value || null })}>
+          <option value="">Not specified (this system)</option>
+          <option value="linux">Linux</option>
+          <option value="windows">Windows</option>
+          <option value="macos">macOS</option>
+        </SelectField>
+        <SelectField label="Target architecture" value={launch.architecture || ''} onChange={e => setLaunch({ architecture: e.target.value || null })}>
+          <option value="">Not specified (this system)</option>
+          <option value="x86_64">x86_64 (most PCs)</option>
+          <option value="arm64">arm64</option>
+        </SelectField>
+      </FormGrid>}
+      <TextField multiline label={launch.format === 'other' ? 'Describe the launch or delivery format' : 'Launch notes (optional)'}
+        value={launch.notes} onChange={notes => setLaunch({ notes })} />
+      <p className="muted">A draft deliverable ticket is created for this format. Binaries can only be built for the system DarkFab runs on{runtime ? ` (${runtime.platform} ${runtime.architecture})` : ''}; Windows and macOS builds are not supported.</p>
+    </>}
+    {limitation && <p role="alert">{limitation} You can still save the project; the deliverable ticket stays in Draft until this is resolved.</p>}
     <details>
       <summary>Advanced project settings</summary>
       <Button onClick={async () => { try { setInspection(await api.inspectPath(draft.repo_path)); } catch (e) { setError(String(e)); } }}>Inspect repository</Button>

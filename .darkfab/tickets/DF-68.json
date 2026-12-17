@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 68,
+  "project_id": 1,
+  "title": "Ask how an AI-created project should be launched",
+  "description": "Request 16 from the user's feature list. A project setup assistant should not assume the user wants a web server.",
+  "acceptance": "AI project setup asks for the launch format. The saved project brief and resulting ticket reflect that choice. Unavailable platforms are identified before ticket approval.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "When the AI helps create a project, ask how the finished application should be started or delivered: desktop executable, web app, CLI or another format. Record the choice in the project brief and create an appropriate deliverable ticket when needed, such as a packaged executable. Explain platform limits in plain language.",
+  "unacceptable_behavior": "Automatically choosing a server-only deliverable for a user who requested an executable, or promising an unsupported binary format.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
