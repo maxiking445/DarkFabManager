@@ -63,11 +63,11 @@ async function registration(deps: ToolDeps, provider: McpProvider, tool: Tool): 
 }
 
 /**
- * Ownership of the registration with the tool's server name: DarkFab recorded writing exactly this URL, or it is exactly
- * this app's own endpoint (as written by releases without that record). Other local URLs belong to someone else.
+ * Ownership of the registration with the tool's server name: only that DarkFab recorded writing exactly this URL.
+ * The URL alone proves nothing, not even this app's own endpoint.
  */
-const managed = (deps: ToolDeps, tool: Tool, provider: McpProvider, url: string) =>
-  url === mcpUrl(deps.env) || url === ownedUrl(tool.id, provider);
+const managed = (tool: Tool, provider: McpProvider, url: string) =>
+  url === ownedUrl(tool.id, provider);
 const foreign = (tool: Tool, url: string) => `A "${tool.server}" registration that DarkFab does not manage (${redact(url) || 'no URL'}) was left unchanged.`;
 
 /** Read-only check of one link. "configured" requires both the registration and a successful tool discovery. */
@@ -87,11 +87,11 @@ async function inspect(deps: ToolDeps, tool: Tool, provider: McpProvider): Promi
     const url = mcpUrl(deps.env);
     if (!active) {
       if (found.kind === 'absent') return { state: 'disabled', message: 'Not registered. Agents do not use this tool.' };
-      if (!managed(deps, tool, provider, found.url)) return { state: 'disabled', message: foreign(tool, found.url) };
+      if (!managed(tool, provider, found.url)) return { state: 'disabled', message: foreign(tool, found.url) };
       return { state: 'failed', message: 'Disabled, but the registration could not be removed. Use "Apply again".' };
     }
     if (found.kind === 'absent') return { state: 'failed', message: 'Not registered. Use "Apply again".' };
-    if (found.url !== url) return { state: 'failed', message: managed(deps, tool, provider, found.url) ? `Registered with an outdated address (${found.url}). Use "Apply again".` : foreign(tool, found.url) };
+    if (found.url !== url) return { state: 'failed', message: managed(tool, provider, found.url) ? `Registered with an outdated address (${found.url}). Use "Apply again".` : foreign(tool, found.url) };
     if (!found.enabled) return { state: 'failed', message: 'The registration is disabled in the provider configuration.' };
     if (!found.connected) return { state: 'failed', message: `${provider} cannot connect to the tool: ${redact(found.detail) || 'unknown status'}` };
     const tools = await deps.discover(url);
@@ -109,7 +109,7 @@ async function reconcile(deps: ToolDeps, tool: Tool, provider: McpProvider) {
   // An opt-out made in the provider configuration before DarkFab stored link settings is kept.
   if (savedSwitch(tool.id, provider) === undefined) seedSwitch(tool.id, provider, !(found.kind === 'present' && !found.enabled));
   if (found.kind === 'unreadable') return;
-  if (found.kind === 'present' && !managed(deps, tool, provider, found.url)) {
+  if (found.kind === 'present' && !managed(tool, provider, found.url)) {
     forgetOwnedUrl(tool.id, provider);
     return;
   }

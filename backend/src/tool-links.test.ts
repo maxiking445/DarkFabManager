@@ -101,7 +101,7 @@ test('existing opt-outs and registrations DarkFab does not manage are preserved'
 });
 
 test('another local registration is never treated as managed', async () => {
-  for (const url of ['http://127.0.0.1:4000/mcp', 'http://localhost:3000/mcp']) {
+  for (const url of ['http://127.0.0.1:4000/mcp', 'http://localhost:3000/mcp', URL_]) {
     db.exec('DELETE FROM tool_links; DELETE FROM tool_registrations');
     const cli = fake({ codex: { url }, claude: { url } });
     await applyAllTools(cli.deps);
@@ -109,6 +109,16 @@ test('another local registration is never treated as managed', async () => {
     assert.deepEqual([cli.registered.codex?.url, cli.registered.claude?.url], [url, url]);
     assert.ok(!cli.calls.some(call => / mcp (add|remove) /.test(call)));
   }
+});
+
+test('an unrecorded registration at the own address is verified but never removed or adopted', async () => {
+  const cli = fake({ codex: { url: URL_ }, claude: { url: URL_ } });
+  await applyAllTools(cli.deps);
+  assert.equal((await current(cli.deps, 'claude')).state, 'configured');
+  const view = await setToolSwitch(tool, 'claude', false, cli.deps);
+  assert.match(link(view, 'claude').message, /does not manage/);
+  assert.equal(cli.registered.claude?.url, URL_);
+  assert.ok(!cli.calls.some(call => / mcp (add|remove) /.test(call)));
 });
 
 test('a registration DarkFab wrote is still recognised after the port changed', async () => {
@@ -173,4 +183,20 @@ test('saved switches are read by a new process', async () => {
     "const {toolActive}=await import('./src/tool-catalog.ts');console.log(toolActive('darkfab','claude'),toolActive('darkfab','codex'))"],
     { cwd: new URL('..', import.meta.url), env: process.env, encoding: 'utf8' });
   assert.equal(seen.trim().split('\n').at(-1), 'false true');
+});
+
+// Layout printed by `claude mcp get` (Claude Code 2.1.347).
+const claudeGet = (status: string) => [
+  'darkfab-manager:', '  Scope: User config (available in all your projects)', `  Status: ${status}`,
+  '  Type: http', `  URL: ${URL_}`, '', 'To remove this server, run: claude mcp remove darkfab-manager -s user', '',
+].join('\n');
+
+test('the multiline output of the Claude CLI is parsed', async () => {
+  for (const [status, state] of [['✔ Connected', 'configured'], ['✘ Failed to connect', 'failed']]) {
+    const cli = fake({ claude: { url: URL_ } });
+    const execute = cli.deps.execute;
+    cli.deps.execute = async (bin: string, args: string[]) => bin === 'claude' && args[1] === 'get'
+      ? { code: 0, stdout: claudeGet(status), stderr: '' } : execute(bin, args);
+    assert.equal((await current(cli.deps, 'claude')).state, state);
+  }
 });
