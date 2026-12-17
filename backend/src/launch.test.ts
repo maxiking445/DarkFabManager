@@ -156,3 +156,34 @@ test('edited drafts follow a changed target and deleted deliverables are recreat
   await save({ format: 'desktop', platform: 'linux' });
   assert.equal(tickets(id).length, 1);
 });
+
+test('rewriting a deliverable ticket does not lift the unsupported-target block', async () => {
+  const repo_path = repository('bypass');
+  const launch = { format: 'desktop', platform: 'windows' };
+  const created = await call('POST', '/api/projects', { name: 'Bypass', repo_path, definition: { launch } });
+  const id = created.json.id;
+  const save = (definition: Record<string, unknown>) => call('PUT', `/api/projects/${id}`, { name: 'Bypass', repo_path, definition });
+  const [ticket] = tickets(id);
+  const rewrite = () => call('PUT', `/api/tickets/${ticket.id}`, {
+    title: 'Renamed', description: 'Mine', desired_behavior: 'Mine', unacceptable_behavior: 'Mine', acceptance: '', instructions: 'Mine'
+  });
+  const blocked = async () => {
+    assert.equal((await call('POST', `/api/tickets/${ticket.id}/approve`)).status, 409);
+    assert.equal((await call('POST', `/api/tickets/${ticket.id}/move`, { status: 'todo' })).status, 400);
+    const bulk = await call('POST', `/api/projects/${id}/tickets/move`, { ids: [ticket.id], status: 'ready_check' });
+    assert.equal(bulk.json.failed.length, 1);
+  };
+  assert.equal((await rewrite()).status, 200);
+  await blocked();
+
+  // The renamed ticket is still recognised, and switching formats does not release it.
+  await save({ launch });
+  assert.equal(tickets(id).length, 1);
+  await save({ launch: { format: 'web' } });
+  await blocked();
+
+  await save({ launch: { format: 'desktop', platform: 'linux' } });
+  assert.equal(tickets(id).length, 2);
+  assert.match(tickets(id)[0].description, /Mine/);
+  assert.equal((await call('POST', `/api/tickets/${ticket.id}/approve`)).status, 200);
+});

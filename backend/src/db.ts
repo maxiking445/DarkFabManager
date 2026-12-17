@@ -10,6 +10,8 @@ export const db = new DatabaseSync(file);
 // removed on-disk tickets table, so ticket references are validated by the API.
 db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=OFF;');
 
+// Which tickets are launch deliverables and what they target. Ticket text is editable, so approval must not rely on it.
+db.exec('CREATE TABLE IF NOT EXISTS launch_deliverables (ticket_id INTEGER PRIMARY KEY, format TEXT NOT NULL, platform TEXT, architecture TEXT)');
 const migrations = [
   `CREATE TABLE projects (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, definition TEXT NOT NULL DEFAULT '{}',

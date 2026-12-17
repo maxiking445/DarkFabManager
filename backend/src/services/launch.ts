@@ -132,6 +132,12 @@ function retarget(ticket: Record<string, any>, launch: Launch, previous: Launch 
   };
 }
 
+/** Remembers the deliverable and its requested target independently of the editable ticket text. */
+function record(ticketId: number, launch: Launch) {
+  run('INSERT OR REPLACE INTO launch_deliverables(ticket_id,format,platform,architecture) VALUES (?,?,?,?)',
+    ticketId, launch.format, launch.platform, launch.architecture);
+}
+
 /**
  * Keeps one deliverable ticket for the selected launch format: creates the draft when none exists (also after it was
  * deleted), regenerates an untouched draft and moves an edited draft to a changed target.
@@ -143,17 +149,21 @@ export function syncDeliverableTicket(projectId: number, previous: Launch | unde
   if (!launch || launch.format === 'undecided') return;
   const runtime = launchRuntime();
   const spec = deliverable(launch, definition, runtime);
-  const existing = row('SELECT * FROM tickets WHERE project_id=? AND (instr(instructions,?)>0 OR title=?) ORDER BY id LIMIT 1',
+  const recorded = row('SELECT t.* FROM tickets t JOIN launch_deliverables d ON d.ticket_id=t.id WHERE t.project_id=? AND d.format=? ORDER BY t.id LIMIT 1',
+    projectId, launch.format);
+  const existing = recorded ?? row('SELECT * FROM tickets WHERE project_id=? AND (instr(instructions,?)>0 OR title=?) ORDER BY id LIMIT 1',
     projectId, marker(launch.format), spec.title);
   if (!existing) {
     excludeTicketFiles(project.repo_path);
-    run('INSERT INTO tickets(title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,project_id) VALUES (?,?,?,?,?,?,?)',
-      ...Object.values(spec), projectId);
+    const id = run('INSERT INTO tickets(title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,project_id) VALUES (?,?,?,?,?,?,?)',
+      ...Object.values(spec), projectId).lastInsertRowid;
+    record(Number(id), launch);
     return;
   }
-  const marked = existing.instructions.includes(marker(launch.format));
+  const marked = Boolean(recorded) || existing.instructions.includes(marker(launch.format));
   // Tickets without the marker or a target line were written by hand and are never rewritten.
   if (existing.status !== 'draft' || !(marked || /^Target: /m.test(existing.description))) return;
+  record(existing.id, launch);
   const targetChanged = previous?.format !== launch.format || targetOf(previous, runtime) !== targetOf(launch, runtime);
   const next = marked && existing.revision === 1 ? spec
     : targetChanged ? retarget(existing, launch, previous, runtime) : null;
@@ -165,11 +175,9 @@ export function syncDeliverableTicket(projectId: number, previous: Launch | unde
 /** Why a draft deliverable ticket may not be approved yet; '' when nothing blocks it. */
 export function launchBlock(ticket: Record<string, any>): string {
   if (ticket.status !== 'draft') return '';
-  const runtime = launchRuntime();
-  const project = row('SELECT definition FROM projects WHERE id=?', ticket.project_id);
-  const launch: Launch | undefined = parse<any>(project?.definition || '{}', {}).launch;
-  const current = launch && String(ticket.instructions).includes(marker(launch.format)) ? launchLimitation(launch, runtime) : '';
-  if (current) return current;
+  const recorded = row('SELECT format,platform,architecture FROM launch_deliverables WHERE ticket_id=?', ticket.id);
+  if (recorded) return launchLimitation(recorded as Launch, launchRuntime());
+  // Ticket files imported into another installation have no record, only their text.
   return String(ticket.instructions).includes(LIMITATION_MARKER)
     ? 'This ticket targets an unsupported platform. Change the project launch target, or edit the ticket to resolve the limitation, before approving it.'
     : '';
