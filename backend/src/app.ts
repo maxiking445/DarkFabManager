@@ -9,6 +9,7 @@ import { agentRoutes } from './routes/agents.ts';
 import { jobRoutes } from './routes/jobs.ts';
 import { configurationRoutes } from './routes/roles.ts';
 import { mcpRoutes } from './routes/mcp.ts';
+import { attachmentRoutes } from './routes/attachments.ts';
 import { staticRoutes } from './routes/static.ts';
 
 export const app = Fastify({ logger: process.env.NODE_ENV !== 'test', bodyLimit: 1024 * 1024 });
@@ -30,4 +31,5 @@ await app.register(agentRoutes);
 await app.register(jobRoutes);
 await app.register(configurationRoutes);
 await app.register(mcpRoutes);
+await app.register(attachmentRoutes);
 await app.register(staticRoutes);
