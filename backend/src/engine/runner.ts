@@ -45,7 +45,8 @@ export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
   comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}`);
   return `\n\nMERGE CONFLICT TASK: The latest ${p.target_branch} was merged into this branch and left conflicts in: ${files.join(', ')}. First resolve every conflict so that both the ticket's changes and the changes already on ${p.target_branch} keep working, and remove all conflict markers (<<<<<<<, =======, >>>>>>>). Then run the build and tests. Do not run git commit or git push; the manager commits.`;
 }
-const TEST_PATH=/(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$/;
+/** Names that mark a file as a test. A test directory alone does not: it also holds configuration and helpers. */
+const TEST_FILE=/\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(test_[^/]*\.py|[^/]+_test\.(py|go|rb)|[^/]+_spec\.rb|[^/]+Tests\.cs)$|(^|\/)src\/test\/.+\.(java|kt|scala)$|(^|\/)tests\/[^/]+\.rs$/;
 /** Paths changed (committed, staged or untracked) since the given commit. NUL separated so no path is mangled. */
 async function changedPaths(cwd:string,since:string) {
   const list=async(args:string[])=>{
@@ -57,23 +58,32 @@ async function changedPaths(cwd:string,since:string) {
   const working=(await list(['status','--porcelain','--no-renames','--untracked-files=all','-z'])).map(entry=>entry.slice(3));
   return [...new Set([...committed,...working])].sort();
 }
-/** Paths the tester changed since the run started that are not test files. */
+const existedAt=async(cwd:string,since:string,path:string)=>(await command('git',['cat-file','-e',`${since}:${path}`],cwd)).code===0;
+/** Changes since the run started that are not newly added test files; editing or deleting an existing test counts. */
 export async function nonTestChanges(cwd:string,since:string) {
-  return (await changedPaths(cwd,since)).filter(path=>!TEST_PATH.test(path));
-}
-/** Removes what a tester or reviewer may not change: everything for a reviewer, everything but test files for a tester. */
-export async function discardForbiddenChanges(role:Role,cwd:string,since:string) {
-  const forbidden=role==='test'?await nonTestChanges(cwd,since):await changedPaths(cwd,since);
-  if(!forbidden.length) return forbidden;
-  // Drops commits and staging but keeps the files, so permitted tests survive.
-  await git(['reset','-q','--mixed',since],cwd);
-  const existing:string[]=[];
-  for(const path of forbidden) {
-    if((await command('git',['cat-file','-e',`${since}:${path}`],cwd)).code===0) existing.push(path);
-    else rmSync(join(cwd,path),{recursive:true,force:true});
-  }
-  for(const path of existing) await git(['--literal-pathspecs','checkout','-q',since,'--',path],cwd);
+  const forbidden:string[]=[];
+  for(const path of await changedPaths(cwd,since)) if(!TEST_FILE.test(path)||await existedAt(cwd,since,path)) forbidden.push(path);
   return forbidden;
+}
+/** Removes what a tester or reviewer may not change: everything for a reviewer, everything but new test files for a tester. */
+export async function discardForbiddenChanges(role:Role,cwd:string,since:string) {
+  const find=()=>role==='test'?nonTestChanges(cwd,since):changedPaths(cwd,since);
+  const discarded=new Set<string>();
+  // A second pass catches files that only show up once a changed .gitignore is restored.
+  for(let pass=0;pass<2;pass++) {
+    const forbidden=await find();
+    if(!forbidden.length) break;
+    // Drops commits and staging but keeps the files, so permitted tests survive.
+    await git(['reset','-q','--mixed',since],cwd);
+    const existing:string[]=[];
+    for(const path of forbidden) {
+      discarded.add(path);
+      if(await existedAt(cwd,since,path)) existing.push(path);
+      else rmSync(join(cwd,path),{recursive:true,force:true});
+    }
+    for(const path of existing) await git(['--literal-pathspecs','checkout','-q',since,'--',path],cwd);
+  }
+  return [...discarded].sort();
 }
 /**
  * Merges the target branch before testing. A conflict needs production code changes, which only the implementer
@@ -155,7 +165,7 @@ export async function perform(id:number) {
     });
     if(controller.signal.aborted) throw Error('Run cancelled by user');
     if(role==='test'&&violations.length) {
-      const remark=`Tester changed production files, which only the implementer may change (changes discarded): ${violations.join(', ')}`;
+      const remark=`Tester changed more than new test files; everything else belongs to the implementer (changes discarded): ${violations.join(', ')}`;
       output.evidence.push(remark);
       if(output.outcome==='pass') { output.outcome='fail'; output.summary=remark; }
     }

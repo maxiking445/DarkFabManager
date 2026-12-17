@@ -47,4 +47,21 @@ test('Code Review waits for a reviewer agent and the tester may only change test
   // A reviewer may change nothing at all.
   assert.deepEqual(await discardForbiddenChanges('review', cwd, base), ['src/b.test.ts']);
   assert.equal(String(git('status', '--porcelain')), '');
+
+  // A test directory is not enough, and existing tests may be neither edited nor deleted.
+  writeFileSync(join(cwd, 'src', 'old.test.ts'), 'strict'); writeFileSync(join(cwd, 'src', 'gone.test.ts'), 'strict');
+  git('add', '-A'); git('commit', '-q', '-m', 'existing tests');
+  const tested = String(git('rev-parse', 'HEAD')).trim();
+  mkdirSync(join(cwd, 'tests')); writeFileSync(join(cwd, 'tests', 'config.json'), '{}');
+  mkdirSync(join(cwd, 'test')); writeFileSync(join(cwd, 'test', 'production.ts'), '');
+  writeFileSync(join(cwd, 'src', 'old.test.ts'), 'weakened'); rmSync(join(cwd, 'src', 'gone.test.ts'));
+  writeFileSync(join(cwd, '.gitignore'), 'hidden.ts\n'); writeFileSync(join(cwd, 'src', 'hidden.ts'), '');
+  writeFileSync(join(cwd, 'tests', 'added.test.ts'), '');
+  assert.deepEqual(await discardForbiddenChanges('test', cwd, tested),
+    ['.gitignore', 'src/gone.test.ts', 'src/hidden.ts', 'src/old.test.ts', 'test/production.ts', 'tests/config.json']);
+  assert.equal(readFileSync(join(cwd, 'src', 'old.test.ts'), 'utf8'), 'strict');
+  assert.equal(readFileSync(join(cwd, 'src', 'gone.test.ts'), 'utf8'), 'strict');
+  assert.equal(existsSync(join(cwd, 'src', 'hidden.ts')), false);
+  assert.equal(existsSync(join(cwd, 'tests', 'added.test.ts')), true);
+  rmSync(join(cwd, 'tests', 'added.test.ts'));
 });

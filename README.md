@@ -87,7 +87,7 @@ During a ticket run an agent can attach a picture of a web page to its ticket wi
 
 A technical error (Git, network, a crashed or blocked agent, a failed merge) does not stop a ticket. The ticket shows when it is retried next (after 1, 5, 15, 30 and 60 minutes). After five failed retries, or at once for problems that retrying cannot solve (missing login or executable, refused workflow permission), it is marked **human clarification needed**. **Retry / resume** starts it again. Tickets left behind by a crash or an older version are picked up automatically.
 
-The clarification agent answers open points itself and records its decisions as a ticket comment; it asks you only what a human has to decide. A ticket that a tester or reviewer rejects returns directly to Implement. After three such rounds a human is asked. Testers may only add tests and reviewers change nothing; other changes are discarded and invalidate the pass.
+The clarification agent answers open points itself and records its decisions as a ticket comment; it asks you only what a human has to decide. A ticket that a tester or reviewer rejects returns directly to Implement. After three such rounds a human is asked. Testers may only add new test files (existing files, including tests, stay untouched) and reviewers change nothing; other changes are discarded and invalidate the pass.
 
 A verified ticket is merged by the manager. The target branch is merged into the ticket branch before testing; conflicts and failed GitHub checks go to the implementation agent. A merge needs a reviewer approval of the current commit against the current target branch, otherwise the ticket is tested and reviewed again. Local ticket file changes never block updating the managed clone.
 

@@ -21,7 +21,7 @@ export function routeConflict(ticketId:number,detail:string) {
 /** Failing GitHub checks go back to the implementer like any other test failure. */
 export function routeFailedChecks(ticketId:number) {
   const detail='Required GitHub checks failed or are missing.';
-  if(Number(row('SELECT repair_count FROM tickets WHERE id=?',ticketId)?.repair_count||0)>=CONFLICT_LIMIT) return needHuman(ticketId,'review',detail);
+  if(Number(row('SELECT repair_count FROM tickets WHERE id=?',ticketId)?.repair_count||0)>=CONFLICT_LIMIT) return needHuman(ticketId,'draft',`Sent back ${CONFLICT_LIMIT} times and still failing. ${detail}`);
   comment(ticketId,'Manager',`${detail} The implementation agent repairs the pull request.`);
   run('UPDATE tickets SET repair_count=repair_count+1 WHERE id=?',ticketId);
   update(ticketId,'todo','repair',detail);

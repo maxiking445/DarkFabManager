@@ -61,6 +61,12 @@ test('Code Review is its own column with its own queue, reviewer-only merge guar
   await applyResult(row('SELECT * FROM tickets WHERE id=?', rejected)!, p, 'test', { ...fail, summary: 'tests fail' }, runId, dir);
   assert.deepEqual({ ...row('SELECT status,flag FROM tickets WHERE id=?', rejected)! }, { status: 'draft', flag: 'needs_human' });
 
+  // Failed required GitHub checks share the counter and escalate to Draft as well.
+  const { routeFailedChecks } = await import('./engine/pull-requests.ts');
+  const checked = add('review'); run('UPDATE tickets SET repair_count=3 WHERE id=?', checked);
+  routeFailedChecks(checked);
+  assert.deepEqual({ ...row('SELECT status,flag FROM tickets WHERE id=?', checked)! }, { status: 'draft', flag: 'needs_human' });
+
   // A passing test never merges: it enters Code Review.
   const tested = add('test');
   await applyResult(row('SELECT * FROM tickets WHERE id=?', tested)!, p, 'test', { outcome: 'pass', summary: 'ok', evidence: [], questions: [], conflicts: [] }, runId, dir);
