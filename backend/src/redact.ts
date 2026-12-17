@@ -32,8 +32,6 @@ function cleanTarget(token: string, isUrl = false): string {
   const head = target.slice(0, start), tail = target.slice(start);
   const isPath = head.includes('/');
   if (!isUrl && !isPath && !/^\?[^=&#]+=/.test(tail)) return token;
-  // "owner/repo#12" is an issue reference, not a URL fragment.
-  if (!isUrl && /^#\d+$/.test(tail) && /^[\w.-]+\/[\w.-]+$/.test(head.replace(/^\W+/, ''))) return token;
   const query = tail.startsWith('?') ? tail.slice(1).split('#')[0] : '';
   const params = query.split('&').filter(Boolean).map(part => part.includes('=') ? `${part.split('=')[0]}=${MASK}` : MASK);
   return `${head}${params.length ? '?' + params.join('&') : ''}${trailing}`;
