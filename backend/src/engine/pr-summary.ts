@@ -196,12 +196,46 @@ export async function syncSummary(ticketId: number, cwd: string, current?: Curre
   const github = data.headRefOid === await gitOutput(['rev-parse', 'HEAD'], cwd) ? data.statusCheckRollup : undefined;
   const render = await prepareSummary(ticket, p, cwd, github, current);
   // GitHub has no conditional write, so the body is read only now, directly before it is written back.
-  const body = String((await view('body')).body || '');
-  const next = mergeSummary(body, render(BODY_LIMIT - mergeSummary(body, '').length));
-  if (next === body) return;
-  // The REST API is used because `gh pr edit` fails with older GitHub CLI releases.
-  const result = await command('gh', ['api', '--method', 'PATCH', `repos/${p.github_repo}/pulls/${number}`, '--input', '-'], cwd, 120000, JSON.stringify({ body: next }));
-  if (result.code) throw Error(`gh api: ${result.stderr || result.stdout}`);
+  let written = String((await view('body')).body || ''), source = written;
+  const merged = (body: string) => mergeSummary(body, render(BODY_LIMIT - mergeSummary(body, '').length));
+  const write = async (body: string) => {
+    // The REST API is used because `gh pr edit` fails with older GitHub CLI releases.
+    const result = await command('gh', ['api', '--method', 'PATCH', `repos/${p.github_repo}/pulls/${number}`, '--input', '-'], cwd, 120000, JSON.stringify({ body }));
+    if (result.code) throw Error(`gh api: ${result.stderr || result.stdout}`);
+  };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let next: string;
+    try { next = merged(source); }
+    catch (error) {
+      // An overwritten edit that cannot take the summary is put back as the reviewer wrote it.
+      if (source !== written) await write(source);
+      throw error;
+    }
+    if (next === written) return;
+    await write(next);
+    const replaced = await replacedBody(ticket, p, cwd, next);
+    if (replaced === undefined || replaced === written) return;
+    // Someone saved an edit after the read above: apply the summary to that version instead.
+    written = next;
+    source = replaced;
+  }
+  throw new SummaryError('The pull request description kept changing while DarkFab updated it. Check its edit history for overwritten text, then resume the ticket.');
+}
+
+/**
+ * The description that our write replaced, taken from GitHub's edit history (`diff` holds the full text of a version).
+ * Undefined when the history is unavailable or does not contain exactly what was written, so nothing is guessed.
+ */
+async function replacedBody(ticket: any, p: any, cwd: string, written: string): Promise<string | undefined> {
+  const [owner, name] = String(p.github_repo).split('/');
+  try {
+    const data = JSON.parse(await gh(['api', 'graphql', '-F', `owner=${owner}`, '-F', `name=${name}`, '-F', `number=${ticket.pr_number}`, '-f',
+      'query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){userContentEdits(first:10){nodes{createdAt diff}}}}}'], cwd));
+    const edits: { createdAt: string; diff: string | null }[] = [...data.data.repository.pullRequest.userContentEdits.nodes]
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    const own = edits.findIndex(edit => edit.diff === written);
+    return own < 0 ? undefined : edits[own + 1]?.diff ?? undefined;
+  } catch { return undefined; }
 }
 
 /** Stops the ticket with the reason, once, when only a human can repair the description. */
