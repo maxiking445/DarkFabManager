@@ -55,6 +55,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/providers/{provider}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        /** Daily and weekly allowance of the signed-in plan, cached for five minutes */
+        get: operations["getProviderUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/profile": {
         parameters: {
             query?: never;
@@ -1779,6 +1798,31 @@ export interface components {
                 attempts: number;
             }[];
         };
+        ProviderUsage: {
+            provider: string;
+            /**
+             * @description Result of the latest query
+             * @enum {string}
+             */
+            status: "available" | "unavailable";
+            /** @description Reported windows. With status unavailable these are the previous reading and `stale` is true. */
+            windows: {
+                /** @enum {string} */
+                period: "daily" | "weekly";
+                /** @description Model or limit the window applies to, empty when not named */
+                scope: string;
+                usedPercent: number;
+                remainingPercent: number;
+                /** Format: date-time */
+                resetsAt: string | null;
+            }[];
+            /** Format: date-time */
+            updatedAt: string | null;
+            stale: boolean;
+            source: string | null;
+            /** @description Sanitized explanation when unavailable */
+            reason: string | null;
+        };
         /** @description Keyed by provider name (codex, claude, ollama, github) */
         Providers: {
             [key: string]: components["schemas"]["ProviderStatus"];
@@ -1933,6 +1977,32 @@ export interface operations {
                     "application/json": components["schemas"]["Providers"];
                 };
             };
+        };
+    };
+    getProviderUsage: {
+        parameters: {
+            query?: {
+                /** @description Query the provider even when the cached reading is fresh */
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Usage, or why it is unavailable */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderUsage"];
+                };
+            };
+            404: components["responses"]["Error"];
         };
     };
     saveProfile: {
