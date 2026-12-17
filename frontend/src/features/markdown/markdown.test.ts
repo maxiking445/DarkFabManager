@@ -58,3 +58,13 @@ test('image insertion keeps the surrounding text', () => {
   assert.equal(insertBlock('ab', 1, block), `a\n\n${block}\n\nb`);
   assert.equal(plainPreview(`Intro ${block}`), 'Intro my  shot');
 });
+
+test('rendered Markdown leaves URLs and unresolved link syntax untouched', () => {
+  for (const source of [
+    'ftp://example.com/?ticket=DF-23', 'ftp://example.com/_a_?ticket=DF-23', 'ftp://example.com/**a**&t=DF-23',
+    'example.com/?ticket=DF-23', 'mailto:?subject=DF-23', '/search?q=DF-23', '[DF-23][issue]', '[DF-23](not a url)',
+    '| a |\n| - |\n| ssh://h?t=DF-23 |'
+  ]) assert.doesNotMatch(render(source), /#\/ticket/, source);
+  assert.match(render('ftp://example.com/x\nDF-23'), /ticket\/23/);
+  assert.match(render('- ftp://example.com/x\n- **DF-23**\n\n| /a | DF-23 |\n| - | - |'), /ticket\/23.*ticket\/23/s);
+});

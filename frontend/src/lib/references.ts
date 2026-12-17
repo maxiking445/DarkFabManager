@@ -14,14 +14,30 @@ const TOKEN = /(?<![A-Za-z0-9_\-/.#@])([A-Za-z]{2,5})-([1-9]\d{0,14})(?![A-Za-z0
 // Markdown constructs whose source must stay untouched. GFM turns bare URLs into links.
 const PROTECTED = new Set(['code', 'inlineCode', 'link', 'linkReference', 'image', 'imageReference', 'definition', 'html']);
 
-// Treated as links even when CommonMark does not: reference-style links without a definition,
-// inline links with an invalid destination and addresses that GFM does not autolink.
-const LINK_LIKE = /!?\[[^\]\n]*\](?:\[[^\]\n]*\]|\([^)\n]*\))|(?:https?:\/\/|www\.)\S+/g;
+// URLs of any scheme, and addresses written without one: known schemes without "//", `www.`,
+// hosts followed by a path, query or fragment, and relative paths.
+const URL_LIKE = new RegExp([
+  /(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/\S*/,
+  /(?<![a-z0-9])(?:mailto|tel|sms|urn|data|file|magnet|news|xmpp|geo|sips?):\S+/,
+  /www\.\S+/,
+  /(?<![a-z0-9.-])(?:(?:[a-z0-9-]+\.)+[a-z]{2,}|localhost|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?[/?#]\S*/,
+  /(?<![^\s(<["'])(?:\.{0,2}\/|[?#])\S*/
+].map(pattern => pattern.source).join('|'), 'gi');
 
-type Range = [start: number, end: number];
+// Treated as links even when CommonMark does not: reference-style links without a definition
+// and inline links with an invalid destination.
+const LINK_LIKE = /!?\[[^\]\n]*\](?:\[[^\]\n]*\]|\([^)\n]*\))/g;
+
+export type Range = [start: number, end: number];
 type Node = { type: string; position?: { start: { offset?: number }; end: { offset?: number } }; children?: Node[] };
 
 const parser = unified().use(remarkParse).use(remarkGfm);
+
+/** Ranges of URLs and link syntax that appear as ordinary text. */
+export function linkRanges(text: string): Range[] {
+  return [URL_LIKE, LINK_LIKE].flatMap(pattern =>
+    [...text.matchAll(pattern)].map((match): Range => [match.index, match.index + match[0].length]));
+}
 
 /** Source ranges of code and links, found with the same Markdown grammar that renders descriptions. */
 function protectedRanges(text: string): Range[] {
@@ -31,8 +47,7 @@ function protectedRanges(text: string): Range[] {
     else node.children?.forEach(walk);
   };
   walk(parser.parse(text) as Node);
-  for (const match of text.matchAll(LINK_LIKE)) ranges.push([match.index, match.index + match[0].length]);
-  return ranges;
+  return ranges.concat(linkRanges(text));
 }
 
 /** Splits text that contains no markup to protect. Unresolvable references stay plain text. */

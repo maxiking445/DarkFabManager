@@ -1,6 +1,6 @@
 // What rendered Markdown may link to, and how KEY-<id> references become links.
 import { routeHash } from '../../lib/navigation.ts';
-import { splitTokens, type Resolver } from '../../lib/references.ts';
+import { linkRanges, splitTokens, type Range, type Resolver } from '../../lib/references.ts';
 
 const ATTACHMENT = /^\/api\/attachments\/[0-9a-f-]{36}\.(png|jpg)$/;
 
@@ -16,9 +16,12 @@ type Node = { type: string; value?: string; url?: string; data?: object; childre
 /** Text inside these nodes is never turned into a ticket link. */
 const OPAQUE = new Set(['link', 'linkReference', 'code', 'inlineCode']);
 
+/** Nodes whose text does not run on into their neighbours'. */
+const BLOCK = new Set(['paragraph', 'heading', 'tableCell', 'code', 'html', 'break']);
+
 /** Remark plugin: links `KEY-<id>` references that resolve to an existing ticket. */
 export function remarkTicketLinks(resolve: Resolver) {
-  const split = (value: string): Node[] => splitTokens(value, resolve).map(segment => {
+  const split = (value: string, ranges: Range[]): Node[] => splitTokens(value, resolve, ranges).map(segment => {
     const text = { type: 'text', value: segment.text };
     if (!('reference' in segment)) return text;
     const { ticket, key } = segment.reference;
@@ -30,15 +33,27 @@ export function remarkTicketLinks(resolve: Resolver) {
       } }
     };
   });
-  const walk = (node: Node) => {
-    if (!node.children || OPAQUE.has(node.type)) return;
-    node.children = node.children.flatMap(child => {
-      if (child.type === 'text') return split(child.value || '');
-      walk(child);
-      return [child];
-    });
+  return () => (tree: unknown) => {
+    // URLs are matched against the visible text of the whole document, because formatting such as
+    // `_a_` splits one address into several text nodes.
+    let visible = '';
+    const found: { parent: Node; node: Node; start: number }[] = [];
+    const walk = (node: Node, opaque: boolean) => {
+      if (BLOCK.has(node.type)) visible += '\n';
+      if (node.value !== undefined) visible += node.value;
+      for (const child of node.children || []) {
+        if (child.type === 'text' && !opaque) found.push({ parent: node, node: child, start: visible.length });
+        walk(child, opaque || OPAQUE.has(child.type));
+      }
+      if (BLOCK.has(node.type)) visible += '\n';
+    };
+    walk(tree as Node, false);
+    const ranges = linkRanges(visible);
+    for (const { parent, node, start } of found) {
+      const local = ranges.map(([from, to]): Range => [from - start, to - start]);
+      parent.children!.splice(parent.children!.indexOf(node), 1, ...split(node.value || '', local));
+    }
   };
-  return () => (tree: unknown) => walk(tree as Node);
 }
 
 /** Card excerpt: images are shown by their alternative text instead of their URL. */

@@ -89,3 +89,16 @@ test('double-backtick code and nested links stay untouched', () => {
   }
   assert.deepEqual(refs('``a ` b`` DF-10 and \\`DF-10'), ['DF-10', 'DF-10']);
 });
+
+test('references inside URLs of any scheme or form stay untouched', () => {
+  for (const text of [
+    'ftp://example.com/?ticket=DF-10', 'FTP://example.com/?ticket=DF-10', 'ssh://host/x?a=1&b=DF-10', 'git+ssh://host?DF-10',
+    'file:///tmp/a?b=DF-10', 'mailto:a@b.test?subject=DF-10', 'urn:ticket:DF-10', 'example.com/?ticket=DF-10',
+    'example.com?ticket=DF-10', 'localhost:3000/x#a=DF-10', '127.0.0.1:80/?t=DF-10', '//host.test/?t=DF-10',
+    '/search?q=DF-10', '(../a?q=DF-10)', '#/board?q=DF-10'
+  ]) {
+    assert.deepEqual(refs(text), [], text);
+    assert.equal(joined(text), text);
+  }
+  assert.deepEqual(refs('ftp://example.com/x DF-10, ref:DF-10 and/or DF-10? Yes.DF-11'), ['DF-10', 'DF-10', 'DF-10']);
+});
