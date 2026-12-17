@@ -66,7 +66,7 @@ test('technical errors get a retry time, real blockades stop for a human', async
   assert.equal(get(orphan).status, 'todo');
 });
 
-test('clarify decides itself, rejected work returns to Implement, the tester resolves conflicts', async t => {
+test('clarify decides itself, rejected work returns to Implement, conflicts go to the implementer', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'darkfab-flowrules-'));
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
   const { app } = await import('./index.ts');
@@ -100,14 +100,13 @@ test('clarify decides itself, rejected work returns to Implement, the tester res
   await applyResult(get(), project, 'test', result('fail'), runId, work);
   assert.deepEqual([get().status, get().flag], ['draft', 'needs_human']);
 
-  let turn = 0;
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ message: turn++
-    ? { content: JSON.stringify(result('pass')) }
-    : { content: '', tool_calls: [{ function: { name: 'write_file', arguments: { path: 'a.txt', content: 'main and feature\n' } } }] } }));
+  run("UPDATE tickets SET status='test',flag='',repair_count=0 WHERE id=?", id);
+  const head = git('rev-parse', 'HEAD');
   const record = row('SELECT * FROM runs WHERE id=?', runId)!;
-  assert.equal(await mergeTargetForTest(get(), { target_branch: 'main' }, work, record, new AbortController().signal), true);
-  assert.equal(readFileSync(join(work, 'a.txt'), 'utf8'), 'main and feature\n');
+  assert.equal(await mergeTargetForTest(get(), { target_branch: 'main' }, work, record), false);
+  assert.deepEqual([get().status, get().flag, get().repair_count], ['todo', 'repair', 1]);
+  assert.equal(git('rev-parse', 'HEAD'), head);
   assert.equal(git('status', '--porcelain', '--untracked-files=no'), '');
-  assert.equal(git('merge-base', 'HEAD', 'main'), git('rev-parse', 'main'));
-  assert.equal(rows('SELECT * FROM comments WHERE ticket_id=? AND body LIKE ?', id, '%The tester resolves them%').length, 1);
+  assert.equal(readFileSync(join(work, 'a.txt'), 'utf8'), 'feature\n');
+  assert.equal(rows('SELECT * FROM comments WHERE ticket_id=? AND body LIKE ?', id, '%implementation agent%').length, 1);
 });

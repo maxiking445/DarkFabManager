@@ -20,6 +20,7 @@ import { checks, structuredChecks } from './verification.ts';
 
 /** How often a tester or reviewer may send a ticket back before a human is asked. */
 const PING_PONG_LIMIT=3;
+const REVIEW_CRITERIA='security, architecture, correctness, maintainability, compliance with ticket requirements';
 async function conflictedFiles(cwd:string) {
   return (await command('git',['diff','--name-only','--diff-filter=U'],cwd)).stdout.split('\n').filter(Boolean);
 }
@@ -75,40 +76,19 @@ export async function discardForbiddenChanges(role:Role,cwd:string,since:string)
   return forbidden;
 }
 /**
- * Merges the target branch before testing. The tester resolves conflicts itself, with write access;
- * only if that fails the ticket goes back to the implementer. Returns false when testing cannot continue.
+ * Merges the target branch before testing. A conflict needs production code changes, which only the implementer
+ * may make, so the merge is aborted and the ticket goes back. Returns false when testing cannot continue.
  */
-export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,signal:AbortSignal,capture?:ReturnType<typeof captureAccess>) {
-  const identity=['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local'];
-  const base=await git(['rev-parse','FETCH_HEAD'],cwd);
-  const merged=await command('git',[...identity,'merge','--no-edit',base],cwd);
+export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any) {
+  const merged=await command('git',['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local','merge','--no-edit','FETCH_HEAD'],cwd);
   if(!merged.code) return true;
   const files=await conflictedFiles(cwd);
   if(!files.length) throw Error(`git merge: ${merged.stderr||merged.stdout}`);
-  const id=Number(record.id),snapshot=parse<any>(record.snapshot,{});
-  comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}. The tester resolves them.`);
-  const task=`\n\nMERGE CONFLICT TASK: ${p.target_branch} is being merged into this branch and left conflicts in: ${files.join(', ')}. Resolve them so that both the ticket's changes and the changes already on ${p.target_branch} keep working, remove all conflict markers, then run the build and tests. Do not run git commit, git push or git merge --abort; the manager commits.`;
-  const output=redactOutput(await executeAgent({role:'implement',blockedTools:blockedServers(record.provider),provider:record.provider,model:record.model,prompt:prompt({...snapshot,role:'implement'})+task+(capture?.prompt||''),env:capture?.env,cwd,signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null))}}));
+  await git(['merge','--abort'],cwd);
+  const message=`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}.`;
   const request=redact(`${record.role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`);
-  if(signal.aborted) throw Error('Run cancelled by user');
-  const abort=()=>command('git',['merge','--abort'],cwd);
-  if(output.outcome==='blocked') {
-    await abort();
-    if(output.errorType!=='quota'&&classify(output.summary)!=='quota') throw Error(output.summary);
-    run("UPDATE runs SET status='blocked',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({...output,request}),id);
-    event(id,'error',failureReport(request,output));
-    requeueAfterQuota(id,ticket,record.role,output.summary);
-    return false;
-  }
-  if(output.outcome==='pass'&&!(await unresolvedConflicts(cwd)).length) {
-    await git(['add','-A'],cwd);
-    if(await merging(cwd)) await git([...identity,'commit','--no-edit'],cwd);
-    if(await git(['merge-base','HEAD',base],cwd)===base) return true;
-  }
-  await abort();
-  const message=`The tester could not resolve the merge conflict in ${files.join(', ')}.`;
-  run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:redact(message),files:files.map(file=>redact(file)),request}),id);
-  event(id,'error',failureReport(request,{summary:message}));
+  run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:redact(message),files:files.map(file=>redact(file)),request}),record.id);
+  event(Number(record.id),'error',failureReport(request,{summary:message}));
   routeConflict(ticket.id,message);
   return false;
 }
@@ -130,10 +110,13 @@ export async function perform(id:number) {
       const previous=row('SELECT * FROM runs WHERE ticket_id=? AND id<? ORDER BY id DESC LIMIT 1',ticket.id,id);
       if(previous?.status==='interrupted'&&previous.head_sha&&(previous.role==='test'||previous.role==='review')) await discardForbiddenChanges(previous.role,cwd,previous.head_sha);
     }
-    if(role==='test'||role==='review') await setAsideLeftovers(ticket.id,cwd);
+    // The target commit this run tests or reviews. Kept from the start: later fetches move FETCH_HEAD.
+    let testedBase='';
     if(role==='test'||role==='review') {
+      await setAsideLeftovers(ticket.id,cwd);
       await git(['fetch','origin',p.target_branch],cwd);
       const currentBase=await git(['rev-parse','FETCH_HEAD'],cwd);
+      testedBase=currentBase;
       const mergeBase=await git(['merge-base','HEAD','FETCH_HEAD'],cwd);
       if(currentBase!==mergeBase) {
         // The reviewer never changes code, so only a test run merges the target branch.
@@ -144,12 +127,12 @@ export async function perform(id:number) {
           update(ticket.id,'test');
           return;
         }
-        if(!await mergeTargetForTest(ticket,p,cwd,record,controller.signal,capture)) return;
+        if(!await mergeTargetForTest(ticket,p,cwd,record)) return;
         await pushBranch(cwd,ticket.branch||shellSafeBranch(ticket.id));
       }
     }
     const headBefore=role==='test'||role==='review'?await git(['rev-parse','HEAD'],cwd):'';
-    if(headBefore) run('UPDATE runs SET head_sha=? WHERE id=?',headBefore,id);
+    if(headBefore) run('UPDATE runs SET head_sha=?,base_sha=? WHERE id=?',headBefore,testedBase,id);
     let extraPrompt='';
     if(role==='implement') {
       await keepUnfinishedWork(ticket.id,cwd);
@@ -191,8 +174,8 @@ export async function perform(id:number) {
       if((await git(['rev-parse','HEAD'],cwd))!==headBefore) await pushBranch(cwd,ticket.branch||shellSafeBranch(ticket.id));
     }
     if(role==='test'&&output.outcome==='pass') {
-      const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
-      const checks=await structuredChecks(ticket,p,cwd,id,head,base);
+      const head=await git(['rev-parse','HEAD'],cwd);
+      const checks=await structuredChecks(ticket,p,cwd,id,head,testedBase);
       output.evidence.push(...checks.evidence);
       if(checks.outcome!=='pass') {
         output.outcome=checks.outcome;
@@ -273,7 +256,8 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
     finishAgentAssignment(ticket.id,role);
     update(ticket.id,'test'); return;
   }
-  const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
+  const head=await git(['rev-parse','HEAD'],cwd);
+  const base=row('SELECT base_sha FROM runs WHERE id=?',id)?.base_sha||await git(['rev-parse','FETCH_HEAD'],cwd);
   run('UPDATE runs SET head_sha=?,base_sha=? WHERE id=?',head,base,id);
   run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,id,role==='review'?'review':'agent',out.outcome,out.evidence.join('\n')||out.summary,head,base);
   if(out.outcome==='fail') {
@@ -286,7 +270,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
     return;
   }
   finishAgentAssignment(ticket.id,role);
-  if(role==='review') comment(ticket.id,author,`Approved: ${out.summary}\n${out.evidence.join('\n')}`,identity);
+  if(role==='review') comment(ticket.id,author,[`Approved commit ${head} (${p.target_branch} at ${base}).`,`Review criteria: ${REVIEW_CRITERIA}.`,out.summary,...out.evidence].join('\n'),identity);
   if(latest.revision!==latest.approved_revision) { update(ticket.id,'draft','stale','Requirements changed during work'); return; }
   if(role==='test') {
     // Code review is mandatory for every ticket; the tester never merges.

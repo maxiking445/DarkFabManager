@@ -1,8 +1,8 @@
 import { join } from 'node:path';
-import { rows, run, parse } from '../db.ts';
+import { row, rows, run, parse } from '../db.ts';
 import { classify, command } from '../process.ts';
 import { project } from './context.ts';
-import { update } from './events.ts';
+import { comment, update } from './events.ts';
 import { redact, describeError } from '../redact.ts';
 import { git, gh } from './git.ts';
 import { merge, routeFailedChecks } from './pull-requests.ts';
@@ -58,7 +58,15 @@ export async function structuredChecks(ticket:any,p:any,cwd:string,runId:number,
 }
 export async function pollChecks() {
   for(const ticket of rows("SELECT * FROM tickets WHERE status='review' AND flag='checks_pending'")) {
-    try { const p=project(ticket), cwd=join(process.env.DATA_DIR||'./data','worktrees',`ticket-${ticket.id}`); await git(['fetch','origin',p.target_branch],cwd); const head=await git(['rev-parse','HEAD'],cwd), base=await git(['rev-parse','FETCH_HEAD'],cwd); const state=await checks(ticket,p,cwd,head,base);
+    try { const p=project(ticket), cwd=join(process.env.DATA_DIR||'./data','worktrees',`ticket-${ticket.id}`); await git(['fetch','origin',p.target_branch],cwd); const head=await git(['rev-parse','HEAD'],cwd), base=await git(['rev-parse','FETCH_HEAD'],cwd);
+      // An approval is only valid for the commit and target branch it was given for.
+      const approved=row("SELECT head_sha,base_sha FROM checks WHERE ticket_id=? AND kind='review' AND status='pass' ORDER BY id DESC LIMIT 1",ticket.id);
+      if(approved?.head_sha!==head||approved.base_sha!==base) {
+        run("DELETE FROM checks WHERE ticket_id=? AND kind='review'",ticket.id);
+        comment(ticket.id,'Manager',`The approved commit or ${p.target_branch} changed while checks were pending; the ticket is tested and reviewed again.`);
+        update(ticket.id,'test'); continue;
+      }
+      const state=await checks(ticket,p,cwd,head,base);
       if(state==='pass') await merge(ticket,p,cwd,head,base);
       if(state==='fail') routeFailedChecks(ticket.id);
     } catch(e) {

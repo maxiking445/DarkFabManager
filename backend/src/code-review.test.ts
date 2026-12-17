@@ -65,4 +65,36 @@ test('Code Review is its own column with its own queue, reviewer-only merge guar
   const tested = add('test');
   await applyResult(row('SELECT * FROM tickets WHERE id=?', tested)!, p, 'test', { outcome: 'pass', summary: 'ok', evidence: [], questions: [], conflicts: [] }, runId, dir);
   assert.equal(row('SELECT status FROM tickets WHERE id=?', tested)!.status, 'review');
+
+  // An approval of the commit against another target branch commit does not count either.
+  run("INSERT INTO checks(ticket_id,kind,status,evidence,head_sha,base_sha) VALUES (?,'review','pass','ok','abc','old')", unapproved);
+  await merge(row('SELECT * FROM tickets WHERE id=?', unapproved), {}, dir, 'abc', 'new');
+  assert.match(String(row('SELECT wait_reason FROM tickets WHERE id=?', unapproved)!.wait_reason), /code review approval/);
+
+  // Pending checks: a target branch that moved after the approval sends the ticket back to Test.
+  const { pollChecks } = await import('./engine/verification.ts');
+  const worktree = join(dir, 'worktrees', `ticket-${unapproved}`);
+  const sh = (...args: string[]) => git.execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'pipe' }).toString().trim();
+  sh('init', '-q', '-b', 'main', worktree);
+  sh('-C', worktree, 'commit', '-q', '--allow-empty', '-m', 'approved');
+  sh('-C', worktree, 'remote', 'add', 'origin', worktree);
+  const head = sh('-C', worktree, 'rev-parse', 'HEAD');
+  run("UPDATE projects SET target_branch='main' WHERE id=1");
+  run("INSERT INTO checks(ticket_id,kind,status,evidence,head_sha,base_sha) VALUES (?,'review','pass','ok',?,'older-target')", unapproved, head);
+  run("UPDATE tickets SET flag='checks_pending' WHERE id=?", unapproved);
+  await pollChecks();
+  assert.deepEqual({ ...row('SELECT status,flag FROM tickets WHERE id=?', unapproved)! }, { status: 'test', flag: '' });
+  assert.equal(rows("SELECT * FROM checks WHERE ticket_id=? AND kind='review'", unapproved).length, 0);
+
+  // The approval comment names the reviewed commit and the criteria; an ineligible assigned agent is no reviewer.
+  const approving = add('review');
+  run('UPDATE tickets SET approved_revision=2 WHERE id=?', approving);
+  await applyResult(row('SELECT * FROM tickets WHERE id=?', approving)!, p, 'review', { outcome: 'pass', summary: 'fine', evidence: [], questions: [], conflicts: [] }, runId, dir);
+  const note = String(rows('SELECT body FROM comments WHERE ticket_id=?', approving).at(-1)!.body);
+  assert.ok(note.includes(sh('-C', dir, 'rev-parse', 'HEAD')));
+  assert.match(note, /security, architecture, correctness, maintainability, compliance/);
+  const { assignedAgent } = await import('./engine/context.ts');
+  const coder = Number(run("INSERT INTO agent_profiles(name,role,roles,provider,model) VALUES ('Dev','implement','[\"implement\"]','codex','m')").lastInsertRowid);
+  run('UPDATE tickets SET agent_assignments=? WHERE id=?', JSON.stringify({ review: coder }), approving);
+  assert.equal(assignedAgent(row('SELECT * FROM tickets WHERE id=?', approving), 'review'), undefined);
 });

@@ -8,13 +8,19 @@ export function assignedAgent(ticket:any,role:Role) {
       AND a.provider!='' AND a.model!=''
       AND (a.role=n.role OR EXISTS (SELECT 1 FROM json_each(a.roles) WHERE value=n.role))`,ticket.id,role);
   if(next) return next;
+  // Code review needs a real reviewer: an assigned profile without that role does not count.
+  const assigned=(agentId:number)=>{
+    const agent=row('SELECT * FROM agent_profiles WHERE id=? AND enabled=1',agentId);
+    if(role!=='review') return agent;
+    return agent?.provider&&agent.model&&(agent.role===role||parse<string[]>(agent.roles||'[]',[]).includes(role))?agent:undefined;
+  };
   const id=parse<Record<string,number>>(ticket.agent_assignments||'{}',{})[role];
-  if(id) return row('SELECT * FROM agent_profiles WHERE id=? AND enabled=1',id);
+  if(id) return assigned(id);
   if(role==='review') {
     const reviewers=parse<number[]>(ticket.review_agents||'[]',[]);
     const passed=Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass'",ticket.id)?.n||0);
     const reviewerId=reviewers[passed];
-    if(reviewerId) return row('SELECT * FROM agent_profiles WHERE id=? AND enabled=1',reviewerId);
+    if(reviewerId) return assigned(reviewerId);
   }
   return rows("SELECT * FROM agent_profiles WHERE enabled=1 AND provider!='' AND model!='' ORDER BY id")
     .find(agent=>parse<string[]>(agent.roles||'[]',agent.role?[agent.role]:[]).includes(role));

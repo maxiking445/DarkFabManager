@@ -68,7 +68,8 @@ export async function reconcilePullRequests() {
   }
 }
 export function requiredReviews(ticket:any) { return Math.max(1,parse<number[]>(ticket.review_agents||'[]',[]).length); }
-export function approvedReviews(ticketId:number,head:string) { return Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass' AND head_sha=?",ticketId,head)?.n||0); }
+/** Approvals of this commit; with a base, only those given against that target branch commit. */
+export function approvedReviews(ticketId:number,head:string,base?:string) { return Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass' AND head_sha=? AND base_sha=COALESCE(?,base_sha)",ticketId,head,base??null)?.n||0); }
 export async function merge(ticket:any,p:any,cwd:string,head:string,base:string) {
   const key=p.github_repo||p.repo_path,previous=mergeQueues.get(key);
   let release!:()=>void; const current=new Promise<void>(resolve=>{release=resolve}); mergeQueues.set(key,current);
@@ -79,7 +80,7 @@ export async function merge(ticket:any,p:any,cwd:string,head:string,base:string)
 async function mergeUnlocked(ticket:any,p:any,cwd:string,head:string,base:string) {
   if(ticket.revision!==ticket.approved_revision) { update(ticket.id,'draft','stale','Requirements changed; approve again'); return; }
   // Only a reviewer-approved current commit may be merged.
-  if(approvedReviews(ticket.id,head)<requiredReviews(ticket)) { update(ticket.id,'review','','Waiting for code review approval of the current commit'); return; }
+  if(approvedReviews(ticket.id,head,base)<requiredReviews(ticket)) { update(ticket.id,'review','','Waiting for code review approval of the current commit'); return; }
   const currentHead=await git(['rev-parse','HEAD'],cwd);
   if(currentHead!==head) { update(ticket.id,'test'); return; }
   const remoteBase=await git(['ls-remote','origin',`refs/heads/${p.target_branch}`],cwd); const remoteSha=remoteBase.split(/\s/)[0];

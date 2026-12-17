@@ -89,7 +89,7 @@ A technical error (Git, network, a crashed or blocked agent, a failed merge) doe
 
 The clarification agent answers open points itself and records its decisions as a ticket comment; it asks you only what a human has to decide. A ticket that a tester or reviewer rejects returns directly to Implement. After three such rounds a human is asked. Testers may only add tests and reviewers change nothing; other changes are discarded and invalidate the pass.
 
-A verified ticket is merged by the manager. The tester merges the target branch into the ticket branch first and resolves conflicts itself; if it cannot, or if GitHub checks fail, the implementation agent takes over. Local ticket file changes never block updating the managed clone.
+A verified ticket is merged by the manager. The target branch is merged into the ticket branch before testing; conflicts and failed GitHub checks go to the implementation agent. A merge needs a reviewer approval of the current commit against the current target branch, otherwise the ticket is tested and reviewed again. Local ticket file changes never block updating the managed clone.
 
 ## Current limits
 
