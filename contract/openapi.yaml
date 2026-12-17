@@ -411,6 +411,23 @@ paths:
         '413': { $ref: '#/components/responses/Error' }
         '415': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /api/tickets/{id}/answers:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [tickets]
+      operationId: answerTicketQuestions
+      summary: Answer structured agent questions
+      description: Validates the answers against the open question set of the given run, stores them and adds one human comment with one line per question (`id | prompt | labels | text`). With `resubmit` all required questions must be answered; the ticket then re-enters Ready Check (clarification) or resumes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnswerRequest' }
+      responses:
+        '201': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/tickets/{id}/screenshots:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -481,6 +498,7 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/projects/{id}/tickets/move:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -513,6 +531,7 @@ paths:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/tickets/{id}/move-to-top:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -1013,8 +1032,49 @@ components:
             links: { type: array, items: { $ref: '#/components/schemas/TicketLink' } }
             comments: { type: array, items: { $ref: '#/components/schemas/Comment' } }
             assignment_activity: { type: array, items: { $ref: '#/components/schemas/AssignmentActivity' } }
+            question_set:
+              description: Open structured questions of the latest run, or null.
+              oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/QuestionSet'
             runs: { type: array, items: { $ref: '#/components/schemas/Run' } }
             checks: { type: array, items: { $ref: '#/components/schemas/Check' } }
+    QuestionChoice:
+      type: object
+      required: [value, label]
+      properties: { value: { type: string }, label: { type: string } }
+    StructuredQuestion:
+      type: object
+      required: [id, prompt, choices, mode, allowFreeText, required]
+      properties:
+        id: { type: string }
+        prompt: { type: string }
+        choices: { type: array, items: { $ref: '#/components/schemas/QuestionChoice' } }
+        mode: { type: string, enum: [single, multiple] }
+        allowFreeText: { type: boolean }
+        required: { type: boolean }
+    QuestionAnswer:
+      type: object
+      required: [id, values]
+      properties:
+        id: { type: string }
+        values: { type: array, items: { type: string } }
+        text: { type: string }
+    AnswerRequest:
+      type: object
+      required: [runId, answers]
+      properties:
+        runId: { type: integer }
+        answers: { type: array, items: { $ref: '#/components/schemas/QuestionAnswer' } }
+        resubmit: { type: boolean, default: false }
+    QuestionSet:
+      type: object
+      required: [run_id, role, questions, answers]
+      properties:
+        run_id: { type: integer }
+        role: { type: string }
+        questions: { type: array, items: { $ref: '#/components/schemas/StructuredQuestion' } }
+        answers: { type: array, items: { $ref: '#/components/schemas/QuestionAnswer' } }
     TicketLink:
       type: object
       required: [id, project_id, title, status, project_name]

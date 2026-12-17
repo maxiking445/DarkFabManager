@@ -57,6 +57,7 @@ export function TicketView({ id, loaded, session }: Props) {
                 onOpen={showTicket} />
               <DescriptionPanel ticket={detail} onOpenTicket={showTicket} />
               <DiscussionPanel ticket={detail} comment={comment} onChange={setComment} onOpenTicket={showTicket}
+                onAnswer={payload => act(() => api.answerQuestions(detail.id, payload), payload.resubmit ? 'Answers saved and ticket resubmitted' : 'Answers saved')}
                 onSubmit={() => act(async () => {
                   await api.addComment(detail.id, comment);
                   if (stillCurrent()) setComment(current => current === comment ? '' : current);

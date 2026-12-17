@@ -19,6 +19,8 @@ type Props = {
 /** Title, status line and the actions that apply to the ticket's current state. */
 export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, onMoveToTop, onResume, onPause }: Props) {
   const resumable = RESUMABLE_FLAGS.includes(ticket.flag) || (['question', 'needs_human'].includes(ticket.flag) && ticket.status !== 'draft');
+  const unanswered = ticket.status === 'draft' && !!ticket.question_set?.questions.some(q => q.required
+    && !ticket.question_set!.answers.some(a => a.id === q.id && (a.values.length > 0 || !!a.text)));
   return <>
     <PageTitle
       eyebrow={`TICKET DF-${ticket.id} · REVISION ${ticket.revision}`}
@@ -26,7 +28,7 @@ export function TicketHeader({ ticket, onAssignee, onEdit, onDelete, onApprove, 
       actions={<div className="button-group">
         <Button onClick={onEdit}>Edit</Button>
         <Button variant="danger" onClick={onDelete}>Delete</Button>
-        {ticket.status === 'draft' && <Button variant="primary" onClick={onApprove}>Approve for Ready Check</Button>}
+        {ticket.status === 'draft' && <Button variant="primary" onClick={onApprove} disabled={unanswered} title={unanswered ? 'Answer all required questions first' : undefined}>Approve for Ready Check</Button>}
         {ticket.can_move_to_top && <Button onClick={onMoveToTop}>Move to top of queue</Button>}
         {ticket.flag === 'paused'
           ? <Button variant="primary" onClick={onResume}>Resume</Button>

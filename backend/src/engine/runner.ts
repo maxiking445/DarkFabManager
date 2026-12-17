@@ -1,3 +1,4 @@
+import { normalizeQuestions, describeQuestion } from '../questions.ts';
 import { existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { row, rows, run, json, parse } from '../db.ts';
@@ -157,19 +158,20 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   const roleName=row('SELECT name FROM role_catalog WHERE key=?',role)?.name||labels[role]||role;
   const author=agent?.name ? `${agent.name} (${roleName})` : `${labels[role] ?? role} agent`;
   const identity={agentId:agent?.id??null,roleKey:role,agentName:agent?.name||'',roleName};
+  out.questions=normalizeQuestions(out.questions)||[];
   // A passing clarification has answered its own questions; an implementer's side questions do not stop finished work.
   const answered=out.outcome==='pass'&&(role==='clarify'||role==='implement');
   if(out.conflicts.length&&!(role==='clarify'&&out.outcome==='pass')) { comment(ticket.id,author,`Conflict: ${out.conflicts.join('\n')}`,identity); update(ticket.id,'draft','conflict','Decision required'); return; }
   if((out.questions.length&&!answered) || (role==='clarify' && out.outcome==='fail')) {
-    comment(ticket.id,author,[out.summary,...out.questions.map(question=>`- ${question}`)].join('\n'),identity);
+    comment(ticket.id,author,[out.summary,...out.questions.map(describeQuestion)].join('\n'),identity);
     if(role==='clarify') update(ticket.id,'draft','question','Answer questions and run Ready Check again');
     else update(ticket.id,role==='implement'?'progress':'test','question','Answer questions, then resume the ticket');
     return;
   }
-  if(role==='implement'&&answered&&out.questions.length) comment(ticket.id,author,['Open notes, not blocking:',...out.questions.map(note=>`- ${note}`)].join('\n'),identity);
+  if(role==='implement'&&answered&&out.questions.length) comment(ticket.id,author,['Open notes, not blocking:',...out.questions.map(describeQuestion)].join('\n'),identity);
   if(role==='clarify') {
     if(out.outcome==='pass') {
-      const decisions=[...out.evidence,...out.conflicts,...out.questions].map(entry=>`- ${entry}`);
+      const decisions=[...out.evidence,...out.conflicts].map(entry=>`- ${entry}`).concat(out.questions.map(describeQuestion));
       comment(ticket.id,author,[out.summary,...decisions].join('\n'),identity);
       finishAgentAssignment(ticket.id,role); update(ticket.id,'todo'); return;
     }

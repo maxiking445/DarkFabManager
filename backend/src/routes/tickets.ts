@@ -10,6 +10,7 @@ import { canMoveToTop, moveToTop } from '../engine/move-to-top.ts';
 import { bad, body, params } from '../http.ts';
 import { resumableFlags, ticketSchema } from '../schemas.ts';
 import { runView } from '../serializers.ts';
+import { checkAnswers, formatAnswers, isAnswered, isStructured, normalizeQuestions, type AnswerInput, type StructuredQuestion } from '../questions.ts';
 import { attachmentView, removeTicketAttachments } from '../services/attachments.ts';
 
 const bulkMoveSchema = z.object({
@@ -24,6 +25,35 @@ const assigneeSchema = z.discriminatedUnion('kind', [
 ]);
 
 const ticket = (id: number) => row('SELECT * FROM tickets WHERE id=?', id);
+
+/**
+ * Structured questions of the latest run, with the answers saved so far. Older runs are never considered.
+ * A draft stays open after an unsuccessful clarification even if its flag changed, for example by pausing.
+ */
+function questionSet(t: Record<string, any>) {
+  const latest = row('SELECT id,role,status,result FROM runs WHERE ticket_id=? ORDER BY id DESC LIMIT 1', t.id);
+  if (!latest) return null;
+  const unclarified = t.status === 'draft' && latest.role === 'clarify' && latest.status !== 'pass';
+  if (t.flag !== 'question' && !unclarified) return null;
+  const questions = (normalizeQuestions(parse<any>(latest.result, {}).questions) ?? []).filter(isStructured);
+  if (!questions.length) return null;
+  const answers: AnswerInput[] = rows('SELECT question_id,answer_values,answer_text FROM ticket_answers WHERE run_id=?', latest.id)
+    .map(a => ({ id: a.question_id, values: parse<string[]>(a.answer_values, []), text: a.answer_text }));
+  return { run_id: latest.id as number, role: latest.role as string, questions, answers };
+}
+
+/** IDs of required questions without an answer. */
+function missingAnswers(questions: StructuredQuestion[], answers: AnswerInput[]) {
+  return questions.filter(q => q.required && !isAnswered(answers.find(a => a.id === q.id))).map(q => q.id);
+}
+
+/** Why a draft may not enter Ready Check yet: its clarification still waits for required answers. */
+function readyCheckBlock(t: Record<string, any>) {
+  if (t.status !== 'draft') return;
+  const set = questionSet(t);
+  const missing = set ? missingAnswers(set.questions, set.answers) : [];
+  if (missing.length) return `Answer required questions first: ${missing.join(', ')}`;
+}
 
 const TICKET_COLUMNS = 'title=?,description=?,acceptance=?,instructions=?,test_instructions=?,role_models=?,check_config=?,ticket_type=?,desired_behavior=?,unacceptable_behavior=?,agent_assignments=?,review_agents=?,required_capabilities=?';
 
@@ -92,6 +122,7 @@ export async function ticketRoutes(app: FastifyInstance) {
       required_capabilities: parse(t.required_capabilities, {}),
       dependencies: rows('SELECT depends_on FROM dependencies WHERE ticket_id=?', id).map(x => x.depends_on),
       links: rows(`SELECT t.id,t.project_id,t.title,t.status,p.name AS project_name FROM ticket_links l JOIN tickets t ON t.id=CASE WHEN l.ticket_low=? THEN l.ticket_high ELSE l.ticket_low END JOIN projects p ON p.id=t.project_id WHERE l.ticket_low=? OR l.ticket_high=? ORDER BY p.name,t.id`, id, id, id),
+      question_set: questionSet(t),
       comments: commentViews(id),
       assignment_activity: rows('SELECT id,description,created_at FROM assignment_activity WHERE ticket_id=? ORDER BY id DESC', id),
       runs: rows('SELECT * FROM runs WHERE ticket_id=? ORDER BY id', id).map(runView),
@@ -175,12 +206,54 @@ export async function ticketRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  app.post('/api/tickets/:id/answers', async (req: any, reply) => {
+    const id = params(req), t = ticket(id), b = body(req);
+    if (!t) return bad(reply, 'Ticket not found', 404);
+    if (typeof b.resubmit !== 'undefined' && typeof b.resubmit !== 'boolean') return bad(reply, 'resubmit must be a boolean');
+    const resubmit = b.resubmit === true;
+    const set = questionSet(t);
+    if (!set) return bad(reply, 'Ticket has no open structured questions', 409);
+    if (b.runId !== set.run_id) return bad(reply, 'Questions belong to a different run', 409);
+    const checked = checkAnswers(set.questions, b.answers);
+    if ('error' in checked) return bad(reply, checked.error);
+    const merged = new Map(set.answers.map(a => [a.id, a]));
+    for (const a of checked.answers) merged.set(a.id, a);
+    if (resubmit) {
+      const missing = missingAnswers(set.questions, [...merged.values()]);
+      if (missing.length) return bad(reply, `Answer required questions first: ${missing.join(', ')}`);
+      if (set.role === 'clarify' ? t.status !== 'draft' : t.status === 'draft') return bad(reply, 'Ticket cannot be resubmitted from its current status', 409);
+    }
+    const lines = formatAnswers(set.questions, checked.answers);
+    if (!lines) return bad(reply, 'Provide at least one answer');
+    transaction(() => {
+      for (const a of checked.answers) {
+        if (isAnswered(a)) run("INSERT INTO ticket_answers(ticket_id,run_id,question_id,answer_values,answer_text) VALUES (?,?,?,?,?) ON CONFLICT(run_id,question_id) DO UPDATE SET answer_values=excluded.answer_values,answer_text=excluded.answer_text,updated_at=CURRENT_TIMESTAMP", id, set.run_id, a.id, json(a.values), a.text);
+        else run('DELETE FROM ticket_answers WHERE run_id=? AND question_id=?', set.run_id, a.id);
+      }
+      run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", id, 'User', lines);
+    });
+    publish('ticket', { ticketId: id });
+    if (resubmit) {
+      if (set.role === 'clarify') {
+        transaction(() => {
+          run("UPDATE tickets SET status='ready_check',flag='',wait_reason='',repair_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
+          syncAssignee(id);
+        });
+        publish('ticket', { ticketId: id });
+      } else update(id, t.status === 'progress' ? 'todo' : t.status, resumeFlag(t));
+      void tick();
+    }
+    return reply.code(201).send({ ok: true });
+  });
+
   app.post('/api/tickets/:id/move', async (req: any, reply) => {
     const t = ticket(params(req));
     const status = String(body(req).status || '');
     if (!t) return bad(reply, 'Invalid ticket move');
     const reason = manualMoveError(status);
     if (reason) return bad(reply, reason);
+    const unanswered = status === 'ready_check' ? readyCheckBlock(t) : undefined;
+    if (unanswered) return bad(reply, unanswered, 409);
     moveTicket({ id: t.id, status: t.status }, status, String(body(req).comment || '').trim(), () => syncAssignee(t.id));
     publish('ticket', { ticketId: t.id });
     void tick();
@@ -203,7 +276,9 @@ export async function ticketRoutes(app: FastifyInstance) {
       } else if (destinationError) {
         result.failed.push({ id, reason: destinationError });
       } else {
-        candidates.push({ id, status: t.status });
+        const unanswered = status === 'ready_check' ? readyCheckBlock(t) : undefined;
+        if (unanswered) result.failed.push({ id, reason: unanswered });
+        else candidates.push({ id, status: t.status });
       }
     }
     if (result.failed.length) return result;
@@ -236,6 +311,8 @@ export async function ticketRoutes(app: FastifyInstance) {
     const id = params(req), t = ticket(id);
     if (!t) return bad(reply, 'Ticket not found', 404);
     if (t.status !== 'draft') return bad(reply, 'Only draft tickets can enter Ready Check');
+    const unanswered = readyCheckBlock(t);
+    if (unanswered) return bad(reply, unanswered, 409);
     transaction(() => {
       run("UPDATE tickets SET status='ready_check',flag='',wait_reason='',retry_at='',retry_count=0,repair_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
       syncAssignee(id);
