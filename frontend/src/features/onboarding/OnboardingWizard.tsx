@@ -75,9 +75,8 @@ function Steps({ session }: { session: SettingsSession }) {
       onClick={() => void save({ step: 'project', skipped: without('provider') })}>Continue</Button>
   </> : step === 'project' ? <>
     <Button onClick={() => void save({ step: 'provider' })}>Back</Button>
-    {state.projects.length === 0
-      ? <Button onClick={() => skip('project', 'team')}>Skip project</Button>
-      : <Button onClick={() => void save({ step: 'team', skipped: without('project') })}>Continue</Button>}
+    <Button onClick={() => skip('project', 'team')}>Skip project</Button>
+    {state.projects.length > 0 && <Button onClick={() => void save({ step: 'team', skipped: without('project') })}>Continue</Button>}
     <Button variant="primary" onClick={() => setProjectDraft(emptyProject())}>Create project</Button>
   </> : <>
     <Button onClick={() => void save({ step: 'project' })}>Back</Button>
@@ -96,7 +95,7 @@ function Steps({ session }: { session: SettingsSession }) {
       </>}
       {step === 'project' && <p>{state.projects.length === 0
         ? 'A project needs a GitHub repository or a local Git repository. This step is optional.'
-        : `You already have ${state.projects.length === 1 ? 'a project' : `${state.projects.length} projects`}. Continue, or create another one.`}</p>}
+        : `You already have ${state.projects.length === 1 ? 'a project' : `${state.projects.length} projects`}. Continue, create another one, or skip this step.`}</p>}
       {step === 'team' && <TeamStep projectId={project_id} onSelectProject={id => void save({ project_id: id })} onEdit={setAgentDraft} />}
     </Dialog>
     {projectDraft && <ProjectForm draft={projectDraft} setDraft={setProjectDraft} onSave={() => void createProject()} />}

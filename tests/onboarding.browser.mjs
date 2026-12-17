@@ -91,4 +91,15 @@ test('a fresh installation is guided through providers, project and AI team', as
   await providers.getByRole('button', { name: 'Explore the app' }).click();
   await providers.waitFor({ state: 'hidden' });
   assert.equal((await saved()).status, 'dismissed');
+
+  // The project step can be skipped explicitly although a project exists.
+  await page.getByRole('button', { name: 'Restart setup' }).click();
+  await providers.getByRole('button', { name: 'Skip provider setup' }).click();
+  await project.getByRole('button', { name: 'Skip project' }).click();
+  await team.waitFor();
+  await team.getByRole('button', { name: 'Finish setup' }).click();
+  await team.waitFor({ state: 'hidden' });
+  assert.deepEqual((await saved()).skipped, ['provider', 'project']);
+  assert.equal((await app.inject('/api/state')).json().projects.length, 1);
+  await page.getByText('Skipped: provider setup, project creation.').waitFor();
 });
