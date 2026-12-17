@@ -77,9 +77,10 @@ export const isAnswered = (answer?: AnswerInput) => !!answer && (answer.values.l
 
 /** One readable, parseable line per answered question: `id | prompt | labels | text`. */
 export function formatAnswers(questions: StructuredQuestion[], answers: AnswerInput[]) {
+  const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ');
   return answers.filter(isAnswered).map(answer => {
     const question = questions.find(q => q.id === answer.id)!;
     const labels = answer.values.map(v => question.choices.find(c => c.value === v)!.label).join(', ');
-    return `${answer.id} | ${question.prompt} | ${labels || '-'}${answer.text ? ` | ${answer.text}` : ''}`;
+    return oneLine(`${answer.id} | ${question.prompt} | ${labels || '-'}${answer.text ? ` | ${answer.text}` : ''}`);
   }).join('\n');
 }

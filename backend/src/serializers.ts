@@ -35,6 +35,10 @@ export function jobView(j: any): Schemas['ScheduledJob'] {
   };
 }
 
+export function runSummaryView(r: any): Schemas['RunSummary'] {
+  return { ...r, result: parse(r.result, {}) };
+}
+
 export function runView(r: any): Schemas['Run'] {
   return { ...r, snapshot: parse(r.snapshot, {}), result: parse(r.result, {}) };
 }

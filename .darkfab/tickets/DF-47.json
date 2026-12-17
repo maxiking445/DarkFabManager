@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 47,
+  "project_id": 1,
+  "title": "Show failed requests and actionable error details in the Runs view",
+  "description": "The Runs view does not clearly show when a request fails or why it failed. The current logs do not expose the information needed to understand the problem.",
+  "acceptance": "1. A failed request is visibly identified in the Runs view with a red Failed label.\n2. Users can see an error summary explaining the failure.\n3. The corresponding run logs contain the available underlying error message and relevant diagnostic context, associated with the failed request.\n4. Failure information remains available after refreshing or reopening the run.\n5. If no detailed error is available, explicitly state this instead of silently omitting the failure.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Clearly indicate failed requests in the Runs view. Display the Failed status in red and show a useful error summary. Include the underlying error details in the run logs so users can understand what went wrong and which request failed. Preserve available diagnostic information without exposing credentials or secrets.",
+  "unacceptable_behavior": "A failed request appears successful or is not clearly marked; the Failed status is not red; the UI or logs show only a generic failure without the available underlying cause.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

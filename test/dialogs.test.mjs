@@ -85,10 +85,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 667 
           projects: editor.empty ? [] : state.projects,
           profile: editor.setup ? null : state.profile,
         } });
-        if (path === '/api/mcp/status') return route.fulfill({ json: {
-          internal: { codex: { configured: false, message: '' }, claude: { configured: false, message: '' } },
-          docker: false,
-        } });
+        if (path === '/api/tools') return route.fulfill({ json: [] });
         if (path === '/api/tickets/1' || path === '/api/tickets/2') {
           return route.fulfill({ json: state.tickets.find(item => path.endsWith('/' + item.id)) });
         }
