@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 64,
+  "project_id": 1,
+  "title": "Guide first launch through provider, project and AI team setup",
+  "description": "Request 12 from the user's feature list. Help new users configure DarkFab without knowing its internal workflow.",
+  "acceptance": "A fresh installation opens the wizard. Provider setup and project creation use existing app flows. The final screen lists actual agents/models and completion suppresses the wizard on later launches.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "On first launch, show a resumable wizard for provider sign-in or API setup, an optional project creation step, and a final Your AI team view listing agents and their assigned provider/model with edit controls. Save progress and allow skipped optional steps to be revisited in Settings.",
+  "unacceptable_behavior": "Forcing a GitHub repository or an agent sign-in before the user can explore the app, losing wizard progress on refresh, or showing incorrect model assignments.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

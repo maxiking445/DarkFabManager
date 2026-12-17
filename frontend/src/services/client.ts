@@ -27,6 +27,7 @@ export const api = {
   // system
   state: () => unwrap(client.GET('/api/state')),
   saveProfile: (body: Body<'UserProfileInput'>) => unwrap(client.PUT('/api/profile', { body })),
+  saveOnboarding: (body: Body<'OnboardingPatch'>) => unwrap(client.PUT('/api/onboarding', { body })),
   providers: () => unwrap(client.GET('/api/providers')),
 
   // projects
