@@ -59,6 +59,15 @@ paths:
       responses:
         '200': { description: 'Saved profile', content: { application/json: { schema: { $ref: '#/components/schemas/UserProfile' } } } }
         '400': { $ref: '#/components/responses/Error' }
+  /api/onboarding:
+    put:
+      tags: [system]
+      operationId: saveOnboarding
+      summary: Update the installation-wide progress of the setup guide
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OnboardingPatch' } } } }
+      responses:
+        '200': { description: 'Saved progress', content: { application/json: { schema: { $ref: '#/components/schemas/Onboarding' } } } }
+        '400': { $ref: '#/components/responses/Error' }
   /api/events:
     get:
       tags: [system]
@@ -1130,14 +1139,31 @@ components:
         'role:review': { $ref: '#/components/schemas/ModelChoice' }
         'role:ux': { $ref: '#/components/schemas/ModelChoice' }
       additionalProperties: false
+    Onboarding:
+      type: object
+      required: [status, step, skipped, project_id]
+      properties:
+        status: { type: string, enum: [pending, dismissed, completed], description: The guide opens by itself while pending }
+        step: { type: string, enum: [provider, project, team] }
+        skipped: { type: array, items: { type: string, enum: [provider, project] } }
+        project_id: { type: integer, description: Project shown in the team step, 0 for none }
+    OnboardingPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [pending, dismissed, completed] }
+        step: { type: string, enum: [provider, project, team] }
+        skipped: { type: array, items: { type: string, enum: [provider, project] } }
+        project_id: { type: integer, minimum: 0 }
     State:
       type: object
-      required: [projects, tickets, settings, roles, roleCatalog, agents, jobs, runs, profile]
+      required: [onboarding, projects, tickets, settings, roles, roleCatalog, agents, jobs, runs, profile]
       properties:
         profile:
           anyOf:
             - $ref: '#/components/schemas/UserProfile'
             - type: 'null'
+        onboarding: { $ref: '#/components/schemas/Onboarding' }
         projects: { type: array, items: { $ref: '#/components/schemas/Project' } }
         tickets: { type: array, items: { $ref: '#/components/schemas/Ticket' } }
         settings: { $ref: '#/components/schemas/Settings' }

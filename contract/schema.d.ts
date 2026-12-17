@@ -72,6 +72,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update the installation-wide progress of the setup guide */
+        put: operations["saveOnboarding"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -1481,8 +1498,29 @@ export interface components {
             "role:review"?: components["schemas"]["ModelChoice"];
             "role:ux"?: components["schemas"]["ModelChoice"];
         };
+        Onboarding: {
+            /**
+             * @description The guide opens by itself while pending
+             * @enum {string}
+             */
+            status: "pending" | "dismissed" | "completed";
+            /** @enum {string} */
+            step: "provider" | "project" | "team";
+            skipped: ("provider" | "project")[];
+            /** @description Project shown in the team step */
+            project_id: number;
+        };
+        OnboardingPatch: {
+            /** @enum {string} */
+            status?: "pending" | "dismissed" | "completed";
+            /** @enum {string} */
+            step?: "provider" | "project" | "team";
+            skipped?: ("provider" | "project")[];
+            project_id?: number;
+        };
         State: {
             profile: components["schemas"]["UserProfile"] | null;
+            onboarding: components["schemas"]["Onboarding"];
             projects: components["schemas"]["Project"][];
             tickets: components["schemas"]["Ticket"][];
             settings: components["schemas"]["Settings"];
@@ -1686,6 +1724,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserProfile"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    saveOnboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingPatch"];
+            };
+        };
+        responses: {
+            /** @description Saved progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Onboarding"];
                 };
             };
             400: components["responses"]["Error"];

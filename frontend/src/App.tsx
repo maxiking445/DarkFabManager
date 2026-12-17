@@ -6,6 +6,7 @@ import { Sidebar } from './components/layout/Sidebar.tsx';
 import { WorkspaceProvider } from './context/WorkspaceContext.tsx';
 import { BoardView } from './features/board/BoardView.tsx';
 import { DecisionsView } from './features/decisions/DecisionsView.tsx';
+import { OnboardingWizard } from './features/onboarding/OnboardingWizard.tsx';
 import { ProjectsView } from './features/projects/ProjectsView.tsx';
 import { ProfileDialog } from './features/profile/ProfileDialog.tsx';
 import { RunsView } from './features/runs/RunsView.tsx';
@@ -38,7 +39,8 @@ export function App() {
   });
   const { expandedRun, reset: resetExpandedRun } = useExpandedRun(selectedRun, state.runs, loaded, setError);
   const settingsSession = useSettingsSession(setError);
-  const { providers, setProviders } = useProviders(view === 'settings' || view === 'projects', settingsSession.login?.status === 'complete', setError);
+  const setupOpen = loaded && state.onboarding?.status === 'pending';
+  const { providers, setProviders } = useProviders(setupOpen || view === 'settings' || view === 'projects', settingsSession.login?.status === 'complete', setError);
 
   const ticket = state.tickets.find(t => t.id === selected);
   const defaultProject = state.projects[0]?.id ?? 0;
@@ -77,7 +79,8 @@ export function App() {
         {view === 'runs' && <RunsView queue={queue} expandedRun={expandedRun} events={runEvents.events} placeholder={runEvents.placeholder} />}
         {view === 'decisions' && <DecisionsView onOpenTicket={session.showTicket} />}
         {view === 'settings' && <SettingsView tab={tab} session={settingsSession} />}
-        {loaded && (editingProfile || (state.profile === null && !dismissedProfileSetup)) && <ProfileDialog profile={state.profile}
+        {setupOpen && <OnboardingWizard session={settingsSession} />}
+        {loaded && !setupOpen && (editingProfile || (state.profile === null && !dismissedProfileSetup)) && <ProfileDialog profile={state.profile}
           onClose={() => {
             setDismissedProfileSetup(true);
             setEditingProfile(false);
