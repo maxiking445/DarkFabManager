@@ -191,6 +191,13 @@ for(const role of [['clarify','Clarify','magnifying-glass'],['implement','Implem
 // Legacy rows keep author_kind='' and display their stored label unchanged.
 for (const [col, ddl] of [['author_kind',"TEXT NOT NULL DEFAULT ''"],['agent_id','INTEGER'],['role_key',"TEXT NOT NULL DEFAULT ''"],['agent_name',"TEXT NOT NULL DEFAULT ''"],['role_name',"TEXT NOT NULL DEFAULT ''"]] as const)
   if(!(db.prepare('PRAGMA table_info(comments)').all() as any[]).some(x=>x.name===col)) db.exec(`ALTER TABLE comments ADD COLUMN ${col} ${ddl}`);
+// Screenshot attachments of comments; the files live under DATA_DIR/attachments.
+db.exec(`CREATE TABLE IF NOT EXISTS attachments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, comment_id INTEGER NOT NULL, run_id INTEGER NOT NULL,
+  name TEXT NOT NULL, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, size INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS attachments_ticket ON attachments(ticket_id);`);
 /** Backfill legacy agent comments only when the run snapshots of the ticket prove one unambiguous identity for the stored label. */
 for (const c of db.prepare("SELECT id,ticket_id,author FROM comments WHERE author_kind='' AND author LIKE '% (%)'").all() as any[]) {
   const matches = new Map<string, any>();
