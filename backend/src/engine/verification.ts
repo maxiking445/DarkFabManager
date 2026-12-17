@@ -20,21 +20,29 @@ export async function checks(ticket:any,p:any,cwd:string,head:string,base:string
   }
   return state;
 }
-/** Failure reports of common test runners. Anything else that exits non-zero proves nothing about the code. */
+/**
+ * Evidence that an assertion failed. A bare failure count is not enough for runners that also count
+ * any thrown error, such as a database that would not start, as a failed test.
+ */
 const ASSERTION_FAILURES = [
-  /\bAssertionError\b/,
-  /^not ok\b.*\n(?:[ \t]+.*\n)*?[ \t]+expected:/m, // TAP with assertion diagnostics; a bare 'not ok' may be a setup problem
-  /^(?:#|ℹ) fail +[1-9]/m, // node:test, tape
-  /^\s*Tests:?\s+[1-9]\d* failed\b/m, // Jest, Vitest
-  /^\s*[1-9]\d* failing\b/m, // Mocha
-  /\b[1-9]\d* failed\b.* in [\d.]+s\b/, // pytest
+  /\bAssertionError\b/, // node:assert, Chai, Vitest, Python
+  /^not ok\b.*\n(?:[ \t]+.*\n)*?[ \t]+expected:/m, // TAP with assertion diagnostics
+  /\bexpect\((?:received|jest\.fn\(\))\)/, // Jest
+  /\bassertion (?:`[^`\n]*` )?failed\b/, // Rust
+  /^\s*Failure\/Error:.*\bexpect\b/m, // RSpec
+  /\bAssert\.\w+(?:\(\))? (?:Failure|failed)\b/, // dotnet
   /^\s*--- FAIL:/m, // Go
-  /^test result: FAILED\./m, // Cargo
+  // These runners report failed assertions separately from errors.
   /\bTests run: \d+, Failures: [1-9]/, // JUnit, Maven
   /\bTests: \d+, Assertions: \d+.*\bFailures: [1-9]/, // PHPUnit
-  /\b\d+ examples?, [1-9]\d* failures?\b/, // RSpec
-  /^FAILED \(failures=[1-9]/m, // unittest
-  /^Failed!\s+-\s+Failed:\s+[1-9]/m // dotnet
+  /^FAILED \(failures=[1-9]/m // unittest
+];
+/** A test file or fixture broke outside of any test, so its tests never ran. */
+const TESTS_NOT_RUN = [
+  /^[ \t]+'test failed'$/m, // node:test file that failed to load (spec reporter)
+  /^[ \t]+exitCode: \d+\n(?:[ \t]+.*\n)*?[ \t]+error: 'test failed'$/m, // the same in TAP
+  /\bTest suite failed to run\b/, // Jest
+  /^_+ ERROR (?:collecting|at setup of)\b/m // pytest
 ];
 /** Signs that the tests could not run properly, which outweigh any reported failure. */
 const BROKEN_ENVIRONMENT = /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EADDRINUSE|ENOSPC|ENOMEM|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ModuleNotFoundError)\b|Cannot find (?:module|package)|command not found|heap out of memory|segmentation fault|\bhookFailed\b|"(?:before|after) (?:all|each)" hook/i;
@@ -53,7 +61,7 @@ export async function structuredChecks(ticket:any,p:any,cwd:string,runId:number,
       const broken=BROKEN_ENVIRONMENT.test(output);
       // -1 (killed, for example by the timeout) and 126 or above (not runnable, missing, or ended by a signal)
       // never count, whatever was printed before.
-      const asserted=result.code>0&&result.code<126&&!broken&&ASSERTION_FAILURES.some(pattern=>pattern.test(output));
+      const asserted=result.code>0&&result.code<126&&!broken&&!TESTS_NOT_RUN.some(pattern=>pattern.test(output))&&ASSERTION_FAILURES.some(pattern=>pattern.test(output));
       const status=result.code===0?'pass':asserted?'fail':'blocked';
       const report=`Command: ${testCommand}\nExit: ${result.code}\n${(result.stdout+'\n'+result.stderr).slice(-6000)}`;
       run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,runId,'command',status,report,head,base); evidence.push(report); if(status==='fail') outcome='fail';
