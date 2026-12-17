@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 66,
+  "project_id": 1,
+  "title": "Edit ticket descriptions in Markdown and attach images",
+  "description": "Request 14 from the user's feature list. Allow Jira-like authoring of ticket details.",
+  "acceptance": "Users can switch between source and visual/preview modes without losing text. An inserted image renders after saving and restart. Unsafe markup is sanitized.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Provide a ticket description editor with Markdown source and visual/preview modes, preserving the same stored Markdown. Allow users to upload images and insert them into descriptions through persistent DarkFab storage. Render existing descriptions and comments safely, including ticket links from DF-23.",
+  "unacceptable_behavior": "Losing Markdown on mode changes, executable HTML/script injection, broken images after restart, or requiring users to hand-write image URLs.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

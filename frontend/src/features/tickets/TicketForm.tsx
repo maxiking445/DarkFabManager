@@ -3,6 +3,7 @@ import type { AgentProfile, CheckConfig, TicketDraft, TicketType } from '../../s
 import { FormGrid, IconSelect, SelectField, TextField } from '../../components/ui/index.ts';
 import { assignableAgents } from '../../lib/agents.ts';
 import { MODEL_ROLES, ROLES } from '../../lib/labels.ts';
+import { MarkdownEditor } from '../markdown/MarkdownEditor.tsx';
 import { RoleMark } from '../shared/RoleMark.tsx';
 import { ProviderOptions } from '../shared/ProviderOptions.tsx';
 
@@ -11,12 +12,14 @@ type Props = {
   setDraft: Dispatch<SetStateAction<TicketDraft | null>>;
   agents: AgentProfile[];
   saving: boolean;
+  /** True while an image upload is pending; saving then would lose the image. */
+  onBusyChange: (busy: boolean) => void;
 };
 
 const splitList = (value: string) => value.split(',').map(x => x.trim()).filter(Boolean);
 
 /** Full ticket editor shown inside the ticket dialog. */
-export function TicketForm({ draft, setDraft, agents, saving }: Props) {
+export function TicketForm({ draft, setDraft, agents, saving, onBusyChange }: Props) {
   const update = (patch: Partial<TicketDraft>) => setDraft({ ...draft, ...patch });
   const http = draft.check_config?.http?.[0];
   const updateHttp = (patch: Partial<NonNullable<CheckConfig['http']>[number]>) =>
@@ -30,7 +33,8 @@ export function TicketForm({ draft, setDraft, agents, saving }: Props) {
       <option value="feature">Feature</option>
       <option value="bugfix">Bug</option>
     </SelectField>
-    <TextField multiline label="Description" value={draft.description} onChange={description => update({ description })} />
+    <MarkdownEditor label="Description" value={draft.description} onBusyChange={onBusyChange}
+      onChange={change => setDraft(current => current && { ...current, description: change(current.description || '') })} />
     <TextField multiline label="Desired behavior" value={draft.desired_behavior} onChange={desired_behavior => update({ desired_behavior })} />
     <TextField multiline label="Unacceptable behavior" value={draft.unacceptable_behavior} onChange={unacceptable_behavior => update({ unacceptable_behavior })} />
     <TextField multiline label="Acceptance criteria" value={draft.acceptance} onChange={acceptance => update({ acceptance })} />
