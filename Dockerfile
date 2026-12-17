@@ -10,6 +10,9 @@ RUN npm ci
 # Browser for agents that verify UI changes (Playwright tests). Shared path so the non-root user and every ticket worktree find it.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN npx playwright install --with-deps chromium && chmod -R a+rX /ms-playwright && rm -rf /var/lib/apt/lists/*
+# MCP integrations of Settings → Tools (Blender, browser). Versions are pinned in docker/mcp/.
+COPY docker/mcp /tmp/mcp
+RUN /tmp/mcp/install.sh && rm -rf /tmp/mcp
 COPY . .
 RUN npm run build
 # Security boundary for screenshot uploads: agents run as "node" and must not reach the upload token.

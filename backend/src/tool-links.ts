@@ -5,12 +5,14 @@ import { command, type Result } from './process.ts';
 import { redact } from './redact.ts';
 import {
   MCP_PROVIDERS, TOOL_CATALOG, TOOL_PROVIDERS, isMcpProvider, mcpUrl, profileNames, savedSwitch, saveSwitch, seedSwitch,
-  toolActive, ownedUrl, saveOwnedUrl, forgetOwnedUrl, type McpProvider, type Tool,
+  toolActive, switchedOn, ownedUrl, saveOwnedUrl, forgetOwnedUrl, type McpProvider, type Tool,
 } from './tool-catalog.ts';
+import { toolRuntime, type ToolRuntime } from './tool-runtime.ts';
 
 export type LinkState = 'configured' | 'unverified' | 'failed' | 'disabled' | 'unsupported';
 type Status = { state: LinkState; message: string };
-export type ToolDeps = { execute: typeof command; discover: (url: string) => Promise<string[]>; env: NodeJS.ProcessEnv; inDocker: boolean };
+export type ToolDeps = { execute: typeof command; discover: (url: string) => Promise<string[]>; env: NodeJS.ProcessEnv; inDocker: boolean; runtime: ToolRuntime };
+type Health = { state: 'healthy' | 'failed' | 'unverified'; message: string };
 
 /** MCP handshake and tool discovery against the registered URL. */
 export async function discoverTools(url: string): Promise<string[]> {
@@ -28,12 +30,12 @@ export async function discoverTools(url: string): Promise<string[]> {
   return ((await call(2, 'tools/list', {})).tools || []).map((tool: any) => String(tool.name));
 }
 
-const defaultDeps = (): ToolDeps => ({ execute: command, discover: discoverTools, env: process.env, inDocker: existsSync('/.dockerenv') });
+const defaultDeps = (): ToolDeps => ({ execute: command, discover: discoverTools, env: process.env, inDocker: existsSync('/.dockerenv'), runtime: toolRuntime });
 
 type Registration =
   | { kind: 'absent' }
   | { kind: 'unreadable'; error: string }
-  | { kind: 'present'; url: string; enabled: boolean; connected: boolean; detail: string };
+  | { kind: 'present'; url: string /* or the command of a stdio server */; enabled: boolean; connected: boolean; detail: string };
 
 const cli = (deps: ToolDeps, provider: McpProvider, args: string[]) =>
   deps.execute(provider, args, process.cwd(), 30000, undefined, undefined, undefined, deps.env);
@@ -54,13 +56,17 @@ async function registration(deps: ToolDeps, provider: McpProvider, tool: Tool): 
   if (provider === 'codex') {
     try {
       const saved = JSON.parse(result.stdout);
-      return { kind: 'present', url: saved.transport?.url || '', enabled: saved.enabled !== false, connected: true, detail: '' };
+      return { kind: 'present', url: saved.transport?.url || saved.transport?.command || '', enabled: saved.enabled !== false, connected: true, detail: '' };
     } catch { return { kind: 'unreadable', error: 'Codex returned an unreadable configuration' }; }
   }
   const field = (name: string) => new RegExp(`^\\s*${name}:\\s*(.+)$`, 'm').exec(result.stdout)?.[1].trim() || '';
   const status = field('Status');
-  return { kind: 'present', url: field('URL'), enabled: true, connected: /\bconnected\b/i.test(status) && !/fail|not /i.test(status), detail: status };
+  // Claude does not try servers from an untrusted folder. DarkFab's own handshake decides then.
+  return { kind: 'present', url: field('URL') || field('Command'), enabled: true, connected: /not checked/i.test(status) || (/\bconnected\b/i.test(status) && !/fail|not /i.test(status)), detail: status };
 }
+
+/** What a registration of this tool points to. */
+const target = (deps: ToolDeps, tool: Tool) => tool.stdio?.command ?? mcpUrl(deps.env);
 
 /**
  * Ownership of the registration with the tool's server name: only that DarkFab recorded writing exactly this URL.
@@ -70,8 +76,20 @@ const managed = (tool: Tool, provider: McpProvider, url: string) =>
   url === ownedUrl(tool.id, provider);
 const foreign = (tool: Tool, url: string) => `A "${tool.server}" registration that DarkFab does not manage (${redact(url) || 'no URL'}) was left unchanged.`;
 
-/** Read-only check of one link. "configured" requires both the registration and a successful tool discovery. */
-async function inspect(deps: ToolDeps, tool: Tool, provider: McpProvider): Promise<Status> {
+/** Whether the server of an installed tool really works. */
+async function health(deps: ToolDeps, tool: Tool): Promise<Health> {
+  if (!deps.inDocker) return { state: 'unverified', message: 'Tools are installed and started only inside Docker.' };
+  if (!deps.runtime.installed(tool)) return { state: 'failed', message: 'Not installed in this image. Rebuild the image; Blender needs an x86-64 build.' };
+  try {
+    const count = await deps.runtime.check(tool);
+    return { state: 'healthy', message: `The MCP server started: ${count} tools discovered and ${tool.stdio!.smoke.name} succeeded.` };
+  } catch (error) {
+    return { state: 'failed', message: `Setup failed: ${redact(String(error))}` };
+  }
+}
+
+/** Read-only check of one link. "configured" requires the registration and a working server. */
+async function inspect(deps: ToolDeps, tool: Tool, provider: McpProvider, server: () => Promise<Health>): Promise<Status> {
   const active = toolActive(tool.id, provider);
   if (!deps.inDocker) {
     return active ? { state: 'unverified', message: 'DarkFab is not running in Docker, so it does not read or change provider configurations.' }
@@ -84,16 +102,22 @@ async function inspect(deps: ToolDeps, tool: Tool, provider: McpProvider): Promi
     }
     const found = await registration(deps, provider, tool);
     if (found.kind === 'unreadable') return { state: 'unverified', message: `Could not read the ${provider} configuration: ${found.error}` };
-    const url = mcpUrl(deps.env);
+    const url = target(deps, tool);
     if (!active) {
       if (found.kind === 'absent') return { state: 'disabled', message: 'Not registered. Agents do not use this tool.' };
       if (!managed(tool, provider, found.url)) return { state: 'disabled', message: foreign(tool, found.url) };
       return { state: 'failed', message: 'Disabled, but the registration could not be removed. Use "Apply again".' };
     }
+    if (tool.stdio && !deps.runtime.installed(tool)) return { state: 'failed', message: (await server()).message };
     if (found.kind === 'absent') return { state: 'failed', message: 'Not registered. Use "Apply again".' };
     if (found.url !== url) return { state: 'failed', message: managed(tool, provider, found.url) ? `Registered with an outdated address (${found.url}). Use "Apply again".` : foreign(tool, found.url) };
     if (!found.enabled) return { state: 'failed', message: 'The registration is disabled in the provider configuration.' };
     if (!found.connected) return { state: 'failed', message: `${provider} cannot connect to the tool: ${redact(found.detail) || 'unknown status'}` };
+    if (tool.stdio) {
+      const checked = await server();
+      return checked.state === 'healthy' ? { state: 'configured', message: `Registered and verified. ${checked.message}` }
+        : { state: 'failed', message: checked.message };
+    }
     const tools = await deps.discover(url);
     if (!tools.length) return { state: 'failed', message: 'The MCP server offers no tools.' };
     return { state: 'configured', message: `Registered and verified: ${tools.length} tools discovered.` };
@@ -107,13 +131,13 @@ async function reconcile(deps: ToolDeps, tool: Tool, provider: McpProvider) {
   if (!deps.inDocker || !await installed(deps, provider)) return;
   const found = await registration(deps, provider, tool);
   // An opt-out made in the provider configuration before DarkFab stored link settings is kept.
-  if (savedSwitch(tool.id, provider) === undefined) seedSwitch(tool.id, provider, !(found.kind === 'present' && !found.enabled));
+  if (tool.builtIn && savedSwitch(tool.id, provider) === undefined) seedSwitch(tool.id, provider, !(found.kind === 'present' && !found.enabled));
   if (found.kind === 'unreadable') return;
   if (found.kind === 'present' && !managed(tool, provider, found.url)) {
     forgetOwnedUrl(tool.id, provider);
     return;
   }
-  const active = toolActive(tool.id, provider), url = mcpUrl(deps.env);
+  const active = toolActive(tool.id, provider) && (!tool.stdio || deps.runtime.installed(tool)), url = target(deps, tool);
   if (active && found.kind === 'present' && found.url === url && found.enabled) {
     saveOwnedUrl(tool.id, provider, url);
     return;
@@ -125,8 +149,8 @@ async function reconcile(deps: ToolDeps, tool: Tool, provider: McpProvider) {
   forgetOwnedUrl(tool.id, provider);
   if (!active) return;
   const added = await cli(deps, provider, provider === 'claude'
-    ? ['mcp', 'add', ...scope(provider), '--transport', 'http', tool.server, url]
-    : ['mcp', 'add', tool.server, '--url', url]);
+    ? ['mcp', 'add', ...scope(provider), ...(tool.stdio ? [tool.server, '--', url] : ['--transport', 'http', tool.server, url])]
+    : ['mcp', 'add', tool.server, ...(tool.stdio ? ['--', url] : ['--url', url])]);
   if (added.code !== 0) throw Error(output(added) || 'MCP registration failed');
   saveOwnedUrl(tool.id, provider, url);
 }
@@ -149,20 +173,30 @@ async function apply(deps: ToolDeps, tool: Tool, providers: readonly McpProvider
 }
 
 async function view(deps: ToolDeps, tool: Tool, errors = new Map<McpProvider, string>()) {
-  const providers = [];
+  const providers = [], enabled = switchedOn(tool.id);
+  // One check per view, shared by both links.
+  let checked: Promise<Health> | undefined;
+  const server = () => checked ??= health(deps, tool);
+  const toolHealth = tool.stdio && enabled ? await server() : undefined;
   for (const provider of TOOL_PROVIDERS) {
     const profiles = profileNames(provider);
     if (!isMcpProvider(provider)) {
       providers.push({ provider, supported: false, enabled: false, state: 'unsupported' as LinkState, message: 'This provider does not support MCP in DarkFab.', profiles });
       continue;
     }
-    const status = await inspect(deps, tool, provider), error = errors.get(provider);
+    const status = await inspect(deps, tool, provider, server), error = errors.get(provider);
     providers.push({
-      provider, supported: true, enabled: savedSwitch(tool.id, provider) ?? true, profiles,
+      provider, supported: true, enabled: switchedOn(tool.id, provider), profiles,
       ...(error && status.state !== 'configured' ? { state: 'failed' as LinkState, message: error } : status),
     });
   }
-  return { id: tool.id, name: tool.name, description: tool.description, builtIn: tool.builtIn, installed: true, enabled: savedSwitch(tool.id) ?? true, providers };
+  // Without a linked provider nobody needs the process. The installed files stay.
+  if (tool.stdio && deps.inDocker && !MCP_PROVIDERS.some(provider => toolActive(tool.id, provider))) deps.runtime.stop(tool);
+  return {
+    id: tool.id, name: tool.name, description: tool.description, builtIn: tool.builtIn,
+    installed: !tool.stdio || (deps.inDocker && deps.runtime.installed(tool)), enabled, providers,
+    ...(toolHealth ? { health: toolHealth } : {}),
+  };
 }
 
 /** The catalog with the verified state of every link. */
@@ -184,9 +218,9 @@ export const applyTool = (tool: Tool, deps = defaultDeps()) => serial(async () =
 
 export async function applyAllTools(deps = defaultDeps()) {
   for (const tool of TOOL_CATALOG) {
-    seedSwitch(tool.id, '');
+    if (tool.builtIn) seedSwitch(tool.id, '');
     await applyTool(tool, deps);
     // Providers without an installed CLI get the default too. Outside Docker an opt-out cannot be read yet.
-    if (deps.inDocker) for (const provider of MCP_PROVIDERS) seedSwitch(tool.id, provider);
+    if (tool.builtIn && deps.inDocker) for (const provider of MCP_PROVIDERS) seedSwitch(tool.id, provider);
   }
 }

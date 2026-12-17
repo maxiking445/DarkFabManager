@@ -1403,6 +1403,13 @@ components:
         installed: { type: boolean }
         enabled: { type: boolean, description: Global switch of the tool }
         providers: { type: array, items: { $ref: '#/components/schemas/ToolLink' } }
+        health:
+          type: object
+          description: Result of starting the server of an enabled, image-installed tool
+          required: [state, message]
+          properties:
+            state: { type: string, enum: [healthy, failed, unverified] }
+            message: { type: string }
     ToolLink:
       type: object
       required: [provider, supported, enabled, state, message, profiles]

@@ -1,29 +1,20 @@
-// The fixed catalog of MCP tools and the persisted links between them and providers.
-// A new built-in tool is one more entry in TOOL_CATALOG; arbitrary installation is not supported.
+// The persisted links between the MCP tools of the catalog and providers.
 import { db, row, rows } from './db.ts';
+import { TOOL_CATALOG, findTool } from './tool-definitions.ts';
+export { TOOL_CATALOG, findTool, type Tool } from './tool-definitions.ts';
 
 export const MCP_PROVIDERS = ['codex', 'claude'] as const;
 export type McpProvider = typeof MCP_PROVIDERS[number];
 export const TOOL_PROVIDERS = ['codex', 'claude', 'ollama', 'github'] as const;
 export const isMcpProvider = (value: string): value is McpProvider => (MCP_PROVIDERS as readonly string[]).includes(value);
 
-export const TOOL_CATALOG = [{
-  id: 'darkfab',
-  server: 'darkfab-manager',
-  name: 'DarkFab',
-  description: 'Lets agents read and change projects, tickets, schedules, agents and roles of this app.',
-  builtIn: true,
-}] as const;
-export type Tool = typeof TOOL_CATALOG[number];
-export const findTool = (id: string) => TOOL_CATALOG.find(tool => tool.id === id);
-
-// provider '' holds the global switch of a tool. A missing row means "not decided yet": the default is enabled.
+// provider '' holds the global switch of a tool. A missing row means "not decided yet": the default is enabled for built-in tools, disabled otherwise.
 db.exec(`CREATE TABLE IF NOT EXISTS tool_links (
   tool TEXT NOT NULL, provider TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL,
   PRIMARY KEY(tool, provider)
 )`);
 
-// The URL DarkFab itself last wrote into a provider configuration. It is the proof of ownership of a registration.
+// The URL (or command of a stdio server) DarkFab itself last wrote into a provider configuration. It is the proof of ownership of a registration.
 db.exec(`CREATE TABLE IF NOT EXISTS tool_registrations (
   tool TEXT NOT NULL, provider TEXT NOT NULL, url TEXT NOT NULL,
   PRIMARY KEY(tool, provider)
@@ -50,13 +41,25 @@ export function seedSwitch(tool: string, provider: string, enabled = true) {
   db.prepare('INSERT OR IGNORE INTO tool_links(tool,provider,enabled) VALUES (?,?,?)').run(tool, provider, Number(enabled));
 }
 
+/** The saved switch, or the default of the tool: only built-in tools are on without a decision. */
+export const switchedOn = (tool: string, provider = '') => savedSwitch(tool, provider) ?? Boolean(findTool(tool)?.builtIn);
+
 /** Whether agents of this provider may use the tool. */
 export function toolActive(tool: string, provider: string) {
-  return isMcpProvider(provider) && (savedSwitch(tool) ?? true) && (savedSwitch(tool, provider) ?? true);
+  return isMcpProvider(provider) && switchedOn(tool) && switchedOn(tool, provider);
 }
 
-/** MCP server names that runs of this provider must not use. */
-export const blockedServers = (provider: string) => TOOL_CATALOG.filter(tool => !toolActive(tool.id, provider)).map(tool => tool.server);
+/**
+ * MCP server names that runs of this provider must not use. An opt-in tool only counts while a registration
+ * DarkFab wrote is still there, so runs are not touched for tools that were never linked.
+ */
+export const blockedServers = (provider: string) => TOOL_CATALOG
+  .filter(tool => !toolActive(tool.id, provider) && (tool.builtIn || ownedUrl(tool.id, provider) !== undefined))
+  .map(tool => tool.server);
+/** Installed tools that runs of this provider may call without asking. */
+export const grantedServers = (provider: string) => TOOL_CATALOG
+  .filter(tool => !tool.builtIn && toolActive(tool.id, provider) && ownedUrl(tool.id, provider) !== undefined)
+  .map(tool => tool.server);
 
 /** Names of the agent profiles that use a provider. */
 export const profileNames = (provider: string) =>
