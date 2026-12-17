@@ -13,6 +13,7 @@ type DialogProps = {
   restoreFocus?: () => HTMLElement | null;
   bodyClassName?: string;
   wide?: boolean;
+  /** Label of the button next to the actions that closes the dialog. */
   dismissLabel?: string;
 };
 
