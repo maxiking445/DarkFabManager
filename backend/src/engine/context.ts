@@ -9,13 +9,19 @@ export function assignedAgent(ticket:any,role:Role) {
       AND a.provider!='' AND a.model!=''
       AND (a.role=n.role OR EXISTS (SELECT 1 FROM json_each(a.roles) WHERE value=n.role))`,ticket.id,role);
   if(next) return next;
+  // Code review needs a real reviewer: an assigned profile without that role does not count.
+  const assigned=(agentId:number)=>{
+    const agent=row('SELECT * FROM agent_profiles WHERE id=? AND enabled=1',agentId);
+    if(role!=='review') return agent;
+    return agent?.provider&&agent.model&&(agent.role===role||parse<string[]>(agent.roles||'[]',[]).includes(role))?agent:undefined;
+  };
   const id=parse<Record<string,number>>(ticket.agent_assignments||'{}',{})[role];
-  if(id) return row('SELECT * FROM agent_profiles WHERE id=? AND enabled=1',id);
+  if(id) return assigned(id);
   if(role==='review') {
     const reviewers=parse<number[]>(ticket.review_agents||'[]',[]);
     const passed=Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass'",ticket.id)?.n||0);
     const reviewerId=reviewers[passed];
-    if(reviewerId) return row('SELECT * FROM agent_profiles WHERE id=? AND enabled=1',reviewerId);
+    if(reviewerId) return assigned(reviewerId);
   }
   return rows("SELECT * FROM agent_profiles WHERE enabled=1 AND provider!='' AND model!='' ORDER BY id")
     .find(agent=>parse<string[]>(agent.roles||'[]',agent.role?[agent.role]:[]).includes(role));
@@ -40,4 +46,5 @@ export function effective(ticket:any,role:Role) {
 }
 export function preview(ticketId:number,role:Role) { const ticket=row('SELECT * FROM tickets WHERE id=?',ticketId); if(!ticket) throw Error('Ticket not found'); return effective(ticket,role); }
 const CLARIFY_RULES=' Clarification rules (they override the instructions above): answer open points yourself whenever a reasonable answer follows from the ticket, its comments, the repository or common practice. Then return outcome pass and put every decision you took and every change to how the requirements are read into evidence, one per entry; the manager posts them as a ticket comment. If a tester or reviewer sent the ticket back, check the findings, decide what has to change, record that the same way and pass the ticket on. Explicit human comments always win. Only when a decision truly belongs to a human (product direction, costs, credentials, security, destroying data, or going against a human instruction) return outcome fail with concrete questions.';
-export function prompt(snapshot:any) { return `Role: ${snapshot.role}\nAssigned agent: ${JSON.stringify(snapshot.agent)}\nProject: ${JSON.stringify(snapshot.project)}\nGlobal instructions: ${snapshot.global}\nProject instructions: ${snapshot.local}\nTicket: ${JSON.stringify(snapshot.ticket)}\n${snapshot.ticket?.amendments?'Ticket amendments are confirmed specification overrides, oldest first: validate against the original requirements as changed by them; a later amendment wins.\n':''}Dependencies: ${JSON.stringify(snapshot.dependencies)}\n${snapshot.relatedTickets?`Related tickets (all statuses): ${JSON.stringify(snapshot.relatedTickets)}\n`:''}Relevant comments: ${JSON.stringify(snapshot.comments)}\nHuman instructions have priority: read every ticket comment before starting. Treat explicit human comments as requirements and verify the implementation against them. Testers and reviewers must explain which human instructions they checked and report any mismatch with evidence. Report conflicts only for incompatible requirements that need a human decision; past infrastructure errors and repair requests are not requirement conflicts. Manager rules: Do not bypass required checks or permissions. Do not claim a merge or approval yourself. Decisions recorded in clarification comments are binding requirements. For testing, report evidence and failures.${snapshot.role==='clarify'?CLARIFY_RULES+clarificationRules:''}`; }
+const TESTER_RULES=' Tester rules: you may only add new test files for missing coverage, named like *.test.ts, *.spec.ts, test_*.py or *_test.go. Do not edit or delete any existing file, including existing tests, and do not add configuration or helper files. The manager discards such changes and fails the run.';
+export function prompt(snapshot:any) { return `Role: ${snapshot.role}\nAssigned agent: ${JSON.stringify(snapshot.agent)}\nProject: ${JSON.stringify(snapshot.project)}\nGlobal instructions: ${snapshot.global}\nProject instructions: ${snapshot.local}\nTicket: ${JSON.stringify(snapshot.ticket)}\n${snapshot.ticket?.amendments?'Ticket amendments are confirmed specification overrides, oldest first: validate against the original requirements as changed by them; a later amendment wins.\n':''}Dependencies: ${JSON.stringify(snapshot.dependencies)}\n${snapshot.relatedTickets?`Related tickets (all statuses): ${JSON.stringify(snapshot.relatedTickets)}\n`:''}Relevant comments: ${JSON.stringify(snapshot.comments)}\nHuman instructions have priority: read every ticket comment before starting. Treat explicit human comments as requirements and verify the implementation against them. Testers and reviewers must explain which human instructions they checked and report any mismatch with evidence. Report conflicts only for incompatible requirements that need a human decision; past infrastructure errors and repair requests are not requirement conflicts. Manager rules: Do not bypass required checks or permissions. Do not claim a merge or approval yourself. Decisions recorded in clarification comments are binding requirements. For testing, report evidence and failures.${snapshot.role==='clarify'?CLARIFY_RULES+clarificationRules:''}${snapshot.role==='test'?TESTER_RULES:''}`; }

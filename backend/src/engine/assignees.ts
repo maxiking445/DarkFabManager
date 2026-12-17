@@ -38,11 +38,8 @@ function workflowRole(ticket: Record<string, any>, previousRole?: string | null)
     case 'ready_check': return 'clarify';
     case 'todo':
     case 'progress': return 'implement';
-    case 'test': {
-      if (ticket.flag === 'review_pending') return 'review';
-      if (!ticket.flag) return 'test';
-      return (previousRole ?? lastStartedRun(ticket.id)?.role) === 'review' ? 'review' : 'test';
-    }
+    case 'test': return 'test';
+    case 'review': return 'review';
     default: return null;
   }
 }
@@ -109,7 +106,7 @@ export function syncAssignee(ticketId: number, reserved?: { role: Role; agentId?
 }
 
 export function refreshQueuedAssignees() {
-  for (const ticket of rows("SELECT * FROM tickets WHERE (status IN ('ready_check','todo','test') AND flag IN ('','dependency','repair','review_pending')) OR flag='quota'")) {
+  for (const ticket of rows("SELECT * FROM tickets WHERE (status IN ('ready_check','todo','test','review') AND flag IN ('','dependency','repair')) OR flag='quota'")) {
     if (!activeTicketRun(ticket.id) && (!stored(ticket.id)?.manual || needsAttention(ticket))) syncAssignee(ticket.id);
   }
 }
@@ -125,9 +122,7 @@ export function initializeAssignees() {
 
 /** When retrying a blocked review, resume the review slot that was interrupted. */
 export function resumeFlag(ticket: Record<string, any>) {
-  if (ticket.status !== 'test' || ['checks_failed', 'merge_wait', 'stale'].includes(ticket.flag)) return '';
-  const previous = stored(ticket.id);
-  if (workflowRole(ticket, previous?.manual ? undefined : previous?.role) === 'review') return 'review_pending';
+  void ticket;
   return '';
 }
 

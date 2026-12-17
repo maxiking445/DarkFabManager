@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { row, rows, run, json, parse } from '../db.ts';
 import { command, classify } from '../process.ts';
@@ -9,9 +9,9 @@ import { project, prompt } from './context.ts';
 import { blockedServers } from '../tool-catalog.ts';
 import { comment, event, publish, setting, update } from './events.ts';
 import { finishAgentAssignment } from './assignees.ts';
-import { git, keepUnfinishedWork, merging, pushBranch, setAsideLeftovers, workspace } from './git.ts';
+import { git, keepUnfinishedWork, merging, pushBranch, setAsideLeftovers, shellSafeBranch, workspace } from './git.ts';
 import { failTicket, needHuman } from './retry.ts';
-import { createPr, merge, routeConflict, routeFailedChecks } from './pull-requests.ts';
+import { approvedReviews, createPr, merge, requiredReviews, routeConflict, routeFailedChecks } from './pull-requests.ts';
 import { clearCooldown, requeueAfterQuota } from './cooldown.ts';
 import { controllers } from './run-control.ts';
 import { captureAccess, revokeCaptureGrants } from '../services/capture-grants.ts';
@@ -21,6 +21,7 @@ import { checks, structuredChecks } from './verification.ts';
 
 /** How often a tester or reviewer may send a ticket back before a human is asked. */
 const PING_PONG_LIMIT=3;
+const REVIEW_CRITERIA='security, architecture, correctness, maintainability, compliance with ticket requirements';
 async function conflictedFiles(cwd:string) {
   return (await command('git',['diff','--name-only','--diff-filter=U'],cwd)).stdout.split('\n').filter(Boolean);
 }
@@ -45,41 +46,60 @@ export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
   comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}`);
   return `\n\nMERGE CONFLICT TASK: The latest ${p.target_branch} was merged into this branch and left conflicts in: ${files.join(', ')}. First resolve every conflict so that both the ticket's changes and the changes already on ${p.target_branch} keep working, and remove all conflict markers (<<<<<<<, =======, >>>>>>>). Then run the build and tests. Do not run git commit or git push; the manager commits.`;
 }
+/** Names that mark a file as a test. A test directory alone does not: it also holds configuration and helpers. */
+const TEST_FILE=/\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(test_[^/]*\.py|[^/]+_test\.(py|go|rb)|[^/]+_spec\.rb|[^/]+Tests\.cs)$|(^|\/)src\/test\/.+\.(java|kt|scala)$|(^|\/)tests\/[^/]+\.rs$/;
+/** Paths changed (committed, staged or untracked) since the given commit. NUL separated so no path is mangled. */
+async function changedPaths(cwd:string,since:string) {
+  const list=async(args:string[])=>{
+    const result=await command('git',args,cwd,120000);
+    if(result.code) throw Error(`git ${args[0]}: ${result.stderr||result.stdout}`);
+    return result.stdout.split('\0').filter(Boolean);
+  };
+  const committed=await list(['diff','--name-only','--no-renames','-z',since,'HEAD']);
+  const working=(await list(['status','--porcelain','--no-renames','--untracked-files=all','-z'])).map(entry=>entry.slice(3));
+  return [...new Set([...committed,...working])].sort();
+}
+const existedAt=async(cwd:string,since:string,path:string)=>(await command('git',['cat-file','-e',`${since}:${path}`],cwd)).code===0;
+/** Changes since the run started that are not newly added test files; editing or deleting an existing test counts. */
+export async function nonTestChanges(cwd:string,since:string) {
+  const forbidden:string[]=[];
+  for(const path of await changedPaths(cwd,since)) if(!TEST_FILE.test(path)||await existedAt(cwd,since,path)) forbidden.push(path);
+  return forbidden;
+}
+/** Removes what a tester or reviewer may not change: everything for a reviewer, everything but new test files for a tester. */
+export async function discardForbiddenChanges(role:Role,cwd:string,since:string) {
+  const find=()=>role==='test'?nonTestChanges(cwd,since):changedPaths(cwd,since);
+  const discarded=new Set<string>();
+  // A second pass catches files that only show up once a changed .gitignore is restored.
+  for(let pass=0;pass<2;pass++) {
+    const forbidden=await find();
+    if(!forbidden.length) break;
+    // Drops commits and staging but keeps the files, so permitted tests survive.
+    await git(['reset','-q','--mixed',since],cwd);
+    const existing:string[]=[];
+    for(const path of forbidden) {
+      discarded.add(path);
+      if(await existedAt(cwd,since,path)) existing.push(path);
+      else rmSync(join(cwd,path),{recursive:true,force:true});
+    }
+    for(const path of existing) await git(['--literal-pathspecs','checkout','-q',since,'--',path],cwd);
+  }
+  return [...discarded].sort();
+}
 /**
- * Merges the target branch before testing. The tester resolves conflicts itself, with write access;
- * only if that fails the ticket goes back to the implementer. Returns false when testing cannot continue.
+ * Merges the target branch before testing. A conflict needs production code changes, which only the implementer
+ * may make, so the merge is aborted and the ticket goes back. Returns false when testing cannot continue.
  */
-export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,signal:AbortSignal,capture?:ReturnType<typeof captureAccess>) {
-  const identity=['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local'];
-  const base=await git(['rev-parse','FETCH_HEAD'],cwd);
-  const merged=await command('git',[...identity,'merge','--no-edit',base],cwd);
+export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any) {
+  const merged=await command('git',['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local','merge','--no-edit','FETCH_HEAD'],cwd);
   if(!merged.code) return true;
   const files=await conflictedFiles(cwd);
   if(!files.length) throw Error(`git merge: ${merged.stderr||merged.stdout}`);
-  const id=Number(record.id),snapshot=parse<any>(record.snapshot,{});
-  comment(ticket.id,'Manager',`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}. The tester resolves them.`);
-  const task=`\n\nMERGE CONFLICT TASK: ${p.target_branch} is being merged into this branch and left conflicts in: ${files.join(', ')}. Resolve them so that both the ticket's changes and the changes already on ${p.target_branch} keep working, remove all conflict markers, then run the build and tests. Do not run git commit, git push or git merge --abort; the manager commits.`;
-  const output=redactOutput(await executeAgent({role:'implement',blockedTools:blockedServers(record.provider),provider:record.provider,model:record.model,prompt:prompt({...snapshot,role:'implement'})+task+(capture?.prompt||''),env:capture?.env,cwd,signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null))}}));
+  await git(['merge','--abort'],cwd);
+  const message=`Merging ${p.target_branch} produced conflicts in: ${files.join(', ')}.`;
   const request=redact(`${record.role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`);
-  if(signal.aborted) throw Error('Run cancelled by user');
-  const abort=()=>command('git',['merge','--abort'],cwd);
-  if(output.outcome==='blocked') {
-    await abort();
-    if(output.errorType!=='quota'&&classify(output.summary)!=='quota') throw Error(output.summary);
-    run("UPDATE runs SET status='blocked',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({...output,request}),id);
-    event(id,'error',failureReport(request,output));
-    requeueAfterQuota(id,ticket,record.role,output.summary);
-    return false;
-  }
-  if(output.outcome==='pass'&&!(await unresolvedConflicts(cwd)).length) {
-    await git(['add','-A'],cwd);
-    if(await merging(cwd)) await git([...identity,'commit','--no-edit'],cwd);
-    if(await git(['merge-base','HEAD',base],cwd)===base) return true;
-  }
-  await abort();
-  const message=`The tester could not resolve the merge conflict in ${files.join(', ')}.`;
-  run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:redact(message),files:files.map(file=>redact(file)),request}),id);
-  event(id,'error',failureReport(request,{summary:message}));
+  run("UPDATE runs SET status='failed',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({error:redact(message),files:files.map(file=>redact(file)),request}),record.id);
+  event(Number(record.id),'error',failureReport(request,{summary:message}));
   routeConflict(ticket.id,message);
   return false;
 }
@@ -95,17 +115,35 @@ export async function perform(id:number) {
     // Local copies of open tickets stay authoritative; merged tickets follow the repository.
     const keepLocal=(file:string)=>{const match=/^\.darkfab\/tickets\/DF-(\d+)\.json$/.exec(file);return match?row('SELECT status FROM tickets WHERE id=?',Number(match[1]))?.status!=='done':file==='.darkfab/project.json';};
     if(p.github_repo)await refreshManagedBase(p.github_repo,p.target_branch,p.repo_path,keepLocal);
-    if(role!=='clarify') cwd=await workspace(ticket,p);
-    if(role==='test'||role==='review') await setAsideLeftovers(ticket.id,cwd);
+    if(role!=='clarify') {
+      cwd=await workspace(ticket,p);
+      // A restart can cut off a tester or reviewer before its changes were checked.
+      const previous=row('SELECT * FROM runs WHERE ticket_id=? AND id<? ORDER BY id DESC LIMIT 1',ticket.id,id);
+      if(previous?.status==='interrupted'&&previous.head_sha&&(previous.role==='test'||previous.role==='review')) await discardForbiddenChanges(previous.role,cwd,previous.head_sha);
+    }
+    // The target commit this run tests or reviews. Kept from the start: later fetches move FETCH_HEAD.
+    let testedBase='';
     if(role==='test'||role==='review') {
+      await setAsideLeftovers(ticket.id,cwd);
       await git(['fetch','origin',p.target_branch],cwd);
       const currentBase=await git(['rev-parse','FETCH_HEAD'],cwd);
+      testedBase=currentBase;
       const mergeBase=await git(['merge-base','HEAD','FETCH_HEAD'],cwd);
       if(currentBase!==mergeBase) {
-        if(!await mergeTargetForTest(ticket,p,cwd,record,controller.signal,capture)) return;
-        await pushBranch(cwd,ticket.branch||`darkfab/ticket-${ticket.id}`);
+        // The reviewer never changes code, so only a test run merges the target branch.
+        if(role==='review') {
+          const message=`${p.target_branch} advanced before the review; the ticket is tested again first.`;
+          run("UPDATE runs SET status='cancelled',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({summary:message}),id);
+          comment(ticket.id,'Manager',message);
+          update(ticket.id,'test');
+          return;
+        }
+        if(!await mergeTargetForTest(ticket,p,cwd,record)) return;
+        await pushBranch(cwd,ticket.branch||shellSafeBranch(ticket.id));
       }
     }
+    const headBefore=role==='test'||role==='review'?await git(['rev-parse','HEAD'],cwd):'';
+    if(headBefore) run('UPDATE runs SET head_sha=?,base_sha=? WHERE id=?',headBefore,testedBase,id);
     let extraPrompt='';
     if(role==='implement') {
       await keepUnfinishedWork(ticket.id,cwd);
@@ -120,11 +158,35 @@ export async function perform(id:number) {
     event(id,'start',`${role} via ${record.provider}${record.model?` (${record.model})`:''}`);
     const snapshot=parse<any>(record.snapshot,{});
     const overrides=Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null));
-    let output=await executeAgent({role,blockedTools:blockedServers(record.provider),provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt+capture.prompt,env:capture.env,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
+    let violations:string[]=[];
+    let output=await executeAgent({role,blockedTools:blockedServers(record.provider),provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt+capture.prompt,env:capture.env,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}}).finally(async()=>{
+      // Checked for every outcome, including failed, blocked, cancelled and crashed runs.
+      if(headBefore) violations=await discardForbiddenChanges(role,cwd,headBefore);
+      if(violations.length) event(id,'error',`Discarded changes the ${role} agent may not make: ${violations.join(', ')}`);
+    });
     if(controller.signal.aborted) throw Error('Run cancelled by user');
+    if(role==='test'&&violations.length) {
+      const remark=`Tester changed more than new test files; everything else belongs to the implementer (changes discarded): ${violations.join(', ')}`;
+      output.evidence.push(remark);
+      if(output.outcome==='pass') { output.outcome='fail'; output.summary=remark; }
+    }
+    // An approval only counts for the commit as assessed; a modified worktree invalidates it.
+    if(role==='review'&&violations.length&&output.outcome==='pass') {
+      output.outcome='blocked';
+      output.errorType=undefined;
+      output.summary=`Review invalidated because the reviewer changed files (changes discarded): ${violations.join(', ')}`;
+    }
     if(role==='test'&&output.outcome==='pass') {
-      const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
-      const checks=await structuredChecks(ticket,p,cwd,id,head,base);
+      // Tester-written tests must be part of the reviewed pull request commit.
+      await git(['add','-A'],cwd);
+      const staged=await command('git',['diff','--cached','--quiet'],cwd);
+      if(staged.code>1) throw Error(`git diff: ${staged.stderr||staged.stdout}`);
+      if(staged.code===1) await git(['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local','commit','-m',`test: DF-${ticket.id} Add missing tests (DarkFab Agent)`],cwd);
+      if((await git(['rev-parse','HEAD'],cwd))!==headBefore) await pushBranch(cwd,ticket.branch||shellSafeBranch(ticket.id));
+    }
+    if(role==='test'&&output.outcome==='pass') {
+      const head=await git(['rev-parse','HEAD'],cwd);
+      const checks=await structuredChecks(ticket,p,cwd,id,head,testedBase);
       output.evidence.push(...checks.evidence);
       if(checks.outcome!=='pass') {
         output.outcome=checks.outcome;
@@ -146,9 +208,11 @@ export async function perform(id:number) {
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',category==='cancelled'?'cancelled':'blocked',json({error:message,request}),id);
     event(id,'error',failureReport(request,{summary:message}));
     if(category==='quota') { requeueAfterQuota(id,ticket,role,message); return; }
-    failTicket(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
+    failTicket(ticket.id,roleStatus(role),category,message);
   } finally { revokeCaptureGrants(id); controllers.delete(id); publish('ticket',{ticketId:ticket.id}); void tick(); }
 }
+const ROLE_STATUS:Record<Role,string>={clarify:'ready_check',implement:'progress',test:'test',review:'review'};
+function roleStatus(role:Role) { return ROLE_STATUS[role]; }
 /** Free text from an agent is only trusted for unmistakable categories; anything else is worth a retry. */
 function reportedCategory(summary:string) { const kind=classify(summary); return kind==='quota'||kind==='prerequisite'?kind:'blocked'; }
 export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,cwd:string) {
@@ -166,7 +230,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
   if((out.questions.length&&!answered) || (role==='clarify' && out.outcome==='fail')) {
     comment(ticket.id,author,[out.summary,...out.questions.map(question=>`- ${question}`)].join('\n'),identity);
     if(role==='clarify') update(ticket.id,'draft','question','Answer questions and run Ready Check again');
-    else update(ticket.id,role==='implement'?'progress':'test','question','Answer questions, then resume the ticket');
+    else update(ticket.id,roleStatus(role),'question','Answer questions, then resume the ticket');
     return;
   }
   if(role==='implement'&&answered&&out.questions.length) comment(ticket.id,author,['Open notes, not blocking:',...out.questions.map(note=>`- ${note}`)].join('\n'),identity);
@@ -180,7 +244,7 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
     if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; }
     failTicket(ticket.id,'ready_check',reason==='failure'?'blocked':reason,out.summary); return;
   }
-  if(out.outcome==='blocked') { const reason=out.errorType||reportedCategory(out.summary); if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; } failTicket(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
+  if(out.outcome==='blocked') { const reason=out.errorType||reportedCategory(out.summary); if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; } failTicket(ticket.id,roleStatus(role),reason==='failure'?'blocked':reason,out.summary); return; }
   if(role==='implement') {
     if(out.outcome==='fail') { comment(ticket.id,author,out.summary,identity); update(ticket.id,'draft','needs_human','Implementation could not complete'); return; }
     const ticketPath=`.darkfab/tickets/DF-${ticket.id}.json`;
@@ -205,29 +269,36 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
     finishAgentAssignment(ticket.id,role);
     update(ticket.id,'test'); return;
   }
-  const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
+  const head=await git(['rev-parse','HEAD'],cwd);
+  const base=row('SELECT base_sha FROM runs WHERE id=?',id)?.base_sha||await git(['rev-parse','FETCH_HEAD'],cwd);
   run('UPDATE runs SET head_sha=?,base_sha=? WHERE id=?',head,base,id);
   run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,id,role==='review'?'review':'agent',out.outcome,out.evidence.join('\n')||out.summary,head,base);
   if(out.outcome==='fail') {
     finishAgentAssignment(ticket.id,role);
     if(role==='review') run("DELETE FROM checks WHERE ticket_id=? AND kind='review'",ticket.id);
     comment(ticket.id,author,`${out.summary}\n${out.evidence.join('\n')}`,identity);
-    // Back to Ready Check: the clarification agent looks at the findings before work continues.
+    // Straight back to the implementer; tests and reviews share one repair counter.
     if(latest.repair_count>=PING_PONG_LIMIT) needHuman(ticket.id,'draft',`Sent back ${PING_PONG_LIMIT} times and still failing. ${out.summary}`);
-    else { run('UPDATE tickets SET repair_count=repair_count+1 WHERE id=?',ticket.id); update(ticket.id,'ready_check'); }
+    else { run('UPDATE tickets SET repair_count=repair_count+1 WHERE id=?',ticket.id); update(ticket.id,'todo','repair','Repair requested'); }
     return;
   }
   finishAgentAssignment(ticket.id,role);
+  if(role==='review') comment(ticket.id,author,[`Approved commit ${head} (${p.target_branch} at ${base}).`,`Review criteria: ${REVIEW_CRITERIA}.`,out.summary,...out.evidence].join('\n'),identity);
   if(latest.revision!==latest.approved_revision) { update(ticket.id,'draft','stale','Requirements changed during work'); return; }
-  const reviewers=parse<number[]>(latest.review_agents||'[]',[]);
-  if(role==='test'&&(parse<any>(p.definition,{}).codeReview||reviewers.length)) { update(ticket.id,'test','review_pending',reviewers.length?'Waiting for review agents':'Waiting for code review'); return; }
-  if(role==='review'&&Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass'",ticket.id)?.n||0)<reviewers.length) { update(ticket.id,'test','review_pending','Waiting for the next reviewer'); return; }
+  if(role==='test') {
+    // Code review is mandatory for every ticket; the tester never merges.
+    run("DELETE FROM checks WHERE ticket_id=? AND kind='review'",ticket.id);
+    update(ticket.id,'review','','Waiting for code review'); return;
+  }
+  if(approvedReviews(ticket.id,head)<requiredReviews(latest)) { update(ticket.id,'review','','Waiting for the next reviewer'); return; }
   const state=await checks(latest,p,cwd,head,base);
   if(state==='pass') await merge(latest,p,cwd,head,base);
-  else if(state==='pending') update(ticket.id,'test','checks_pending','Waiting for GitHub checks');
+  else if(state==='pending') update(ticket.id,'review','checks_pending','Waiting for GitHub checks');
   else routeFailedChecks(ticket.id);
 }
 export function recover() {
+  // Tickets that waited for review or merge inside the Test column belong to Code Review now.
+  run("UPDATE tickets SET status='review',flag=CASE WHEN flag='review_pending' THEN '' ELSE flag END WHERE status='test' AND flag IN ('review_pending','checks_pending','checks_failed','merge_wait','stale')");
   // Work that a restart cut off goes straight back into the queue; no manual resume needed.
   const orphaned=rows("SELECT * FROM runs WHERE status='running'");
   for(const item of orphaned) {

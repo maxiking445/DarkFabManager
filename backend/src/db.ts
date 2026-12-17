@@ -292,7 +292,7 @@ export const defaults: Record<string, string> = {
   clarify: 'Check the goal, scope, acceptance criteria, prerequisites, dependencies and contradictions. Resolve open points yourself where possible and record the decisions; ask only what a human has to decide.',
   implement: 'Implement the approved ticket in the assigned worktree. Add appropriate tests and run relevant checks. Explain changes and any limitations.',
   test: 'Verify the acceptance criteria, project checks, regressions and relevant tickets. Report evidence for each finding. Do not approve unverified behavior.',
-  review: 'Review architecture, maintainability and notable security concerns. Report actionable findings.',
+  review: 'You are the code reviewer; do not change code. Review the pull request diff for security vulnerabilities, architecture, correctness, maintainability and compliance with every ticket requirement and human comment. Fail with actionable remarks for any problem; pass only when the current commit is acceptable.',
   ux: 'Check usability, information hierarchy, accessibility and interaction quality. Report concrete improvements.'
 };
 for (const [role, instructions] of Object.entries(defaults)) db.prepare('INSERT OR IGNORE INTO role_profiles(role,project_id,instructions) VALUES (?,0,?)').run(role, instructions);
@@ -305,7 +305,7 @@ for(let i=0;i<pilotNames.length;i++) db.prepare('UPDATE agent_profiles SET name=
 // Existing installations keep it closed; it can be resumed from Settings.
 db.exec("CREATE TABLE IF NOT EXISTS onboarding (id INTEGER PRIMARY KEY CHECK(id=1), status TEXT NOT NULL, step TEXT NOT NULL DEFAULT 'provider', skipped TEXT NOT NULL DEFAULT '[]', project_id INTEGER NOT NULL DEFAULT 0)");
 db.prepare('INSERT OR IGNORE INTO onboarding(id,status) VALUES (1,?)').run(db.prepare('SELECT 1 FROM settings LIMIT 1').get() ? 'dismissed' : 'pending');
-for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringify({clarify:1, implement:2, test:1}),autoRetryQuota:'false',retryMinutes:'30',agentPermissions:JSON.stringify({codexApproval:'never',claudeMode:'acceptEdits',claudeAllowedTools:'Read,Glob,Grep,Edit,Write,Bash'})})) db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)').run(key,value);
+for (const [key, value] of Object.entries({paused:'false', limits: JSON.stringify({clarify:1, implement:2, test:1, review:1}),autoRetryQuota:'false',retryMinutes:'30',agentPermissions:JSON.stringify({codexApproval:'never',claudeMode:'acceptEdits',claudeAllowedTools:'Read,Glob,Grep,Edit,Write,Bash'})})) db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)').run(key,value);
 
 export function rows(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).all(...args) as Record<string, any>[]; }
 export function row(sql: string, ...args: (string|number|null)[]) { return db.prepare(sql).get(...args) as Record<string, any>|undefined; }

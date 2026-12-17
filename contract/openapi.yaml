@@ -609,7 +609,7 @@ paths:
       responses:
         '200': { description: 'Waiting tickets', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/QueueEntry' } } } } }
   /api/queue/{status}:
-    parameters: [{ name: status, in: path, required: true, schema: { type: string, enum: [ready_check, todo, test] } }]
+    parameters: [{ name: status, in: path, required: true, schema: { type: string, enum: [ready_check, todo, test, review] } }]
     put:
       tags: [runs]
       operationId: reorderQueue
@@ -831,7 +831,7 @@ components:
         error: { type: string }
     TicketStatus:
       type: string
-      enum: [draft, ready_check, todo, progress, test, done]
+      enum: [draft, ready_check, todo, progress, test, review, done]
     BulkMoveResult:
       type: object
       required: [moved, unchanged, failed]

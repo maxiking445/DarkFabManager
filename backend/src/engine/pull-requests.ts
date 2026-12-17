@@ -21,14 +21,14 @@ export function routeConflict(ticketId:number,detail:string) {
 /** Failing GitHub checks go back to the implementer like any other test failure. */
 export function routeFailedChecks(ticketId:number) {
   const detail='Required GitHub checks failed or are missing.';
-  if(Number(row('SELECT repair_count FROM tickets WHERE id=?',ticketId)?.repair_count||0)>=CONFLICT_LIMIT) return needHuman(ticketId,'test',detail);
+  if(Number(row('SELECT repair_count FROM tickets WHERE id=?',ticketId)?.repair_count||0)>=CONFLICT_LIMIT) return needHuman(ticketId,'draft',`Sent back ${CONFLICT_LIMIT} times and still failing. ${detail}`);
   comment(ticketId,'Manager',`${detail} The implementation agent repairs the pull request.`);
   run('UPDATE tickets SET repair_count=repair_count+1 WHERE id=?',ticketId);
   update(ticketId,'todo','repair',detail);
 }
-/** Another merge attempt for an already verified ticket, without running the tester again. */
+/** Another merge attempt for an already approved ticket, without running tester or reviewer again. */
 export async function retryMerge(ticket:any) {
-  update(ticket.id,'test','merge_wait','Merging the pull request');
+  update(ticket.id,'review','merge_wait','Merging the pull request');
   try {
     const p=project(ticket),cwd=await workspace(ticket,p);
     await git(['fetch','origin',p.target_branch],cwd);
@@ -36,7 +36,7 @@ export async function retryMerge(ticket:any) {
     const verified=row("SELECT head_sha,base_sha FROM runs WHERE ticket_id=? AND head_sha!='' ORDER BY id DESC LIMIT 1",ticket.id);
     if(verified?.head_sha!==head) { update(ticket.id,'test'); return; }
     await merge(ticket,p,cwd,head,verified!.base_sha);
-  } catch(error) { failTicket(ticket.id,'test','merge_wait',String(error)); }
+  } catch(error) { failTicket(ticket.id,'review','merge_wait',String(error)); }
 }
 const mergeQueues = new Map<string,Promise<void>>();
 export async function createPr(ticket:any,p:any,cwd:string) {
@@ -60,13 +60,16 @@ export async function reconcilePullRequests() {
     try { const p=project(ticket); const data=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state,headRefOid'],p.repo_path));
       if(data.state==='MERGED') update(ticket.id,'done');
       else if(data.state==='CLOSED') update(ticket.id,ticket.status,'pr_closed','Pull request was closed outside the manager');
-      else if(ticket.status==='test'&&ticket.flag==='checks_pending') {
+      else if(ticket.status==='review'&&ticket.flag==='checks_pending') {
         const cwd=join(process.env.DATA_DIR||'./data','worktrees',`ticket-${ticket.id}`);
         if(data.headRefOid!==await git(['rev-parse','HEAD'],cwd)) update(ticket.id,'test');
       }
     } catch { /* Network and authentication problems are surfaced by active work. */ }
   }
 }
+export function requiredReviews(ticket:any) { return Math.max(1,parse<number[]>(ticket.review_agents||'[]',[]).length); }
+/** Approvals of this commit; with a base, only those given against that target branch commit. */
+export function approvedReviews(ticketId:number,head:string,base?:string) { return Number(row("SELECT COUNT(*) AS n FROM checks WHERE ticket_id=? AND kind='review' AND status='pass' AND head_sha=? AND base_sha=COALESCE(?,base_sha)",ticketId,head,base??null)?.n||0); }
 export async function merge(ticket:any,p:any,cwd:string,head:string,base:string) {
   const key=p.github_repo||p.repo_path,previous=mergeQueues.get(key);
   let release!:()=>void; const current=new Promise<void>(resolve=>{release=resolve}); mergeQueues.set(key,current);
@@ -76,17 +79,20 @@ export async function merge(ticket:any,p:any,cwd:string,head:string,base:string)
 }
 async function mergeUnlocked(ticket:any,p:any,cwd:string,head:string,base:string) {
   if(ticket.revision!==ticket.approved_revision) { update(ticket.id,'draft','stale','Requirements changed; approve again'); return; }
+  // Only a reviewer-approved current commit may be merged.
+  if(approvedReviews(ticket.id,head,base)<requiredReviews(ticket)) { update(ticket.id,'review','','Waiting for code review approval of the current commit'); return; }
   const currentHead=await git(['rev-parse','HEAD'],cwd);
   if(currentHead!==head) { update(ticket.id,'test'); return; }
   const remoteBase=await git(['ls-remote','origin',`refs/heads/${p.target_branch}`],cwd); const remoteSha=remoteBase.split(/\s/)[0];
   if(remoteSha&&remoteSha!==base) { comment(ticket.id,'Manager',`${p.target_branch} advanced while this ticket was waiting to merge; it is re-tested against the new base.`); update(ticket.id,'test'); return; }
   const data=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state,headRefOid'],cwd));
   if(data.state==='MERGED') { update(ticket.id,'done'); return; }
-  if(data.state!=='OPEN') { update(ticket.id,'test','pr_closed','Pull request was closed outside the manager'); return; }
+  if(data.state!=='OPEN') { update(ticket.id,'review','pr_closed','Pull request was closed outside the manager'); return; }
   if(data.headRefOid!==head) { update(ticket.id,'test'); return; }
   const method=parse<any>(p.definition,{}).mergeMethod==='merge'?'--merge':'--squash';
-  try { await gh(['pr','merge',String(ticket.pr_number),'--repo',p.github_repo,method],cwd); }
-  catch(error) { failTicket(ticket.id,'test','merge_wait',String(error)); return; }
+  // GitHub refuses the merge if the pull request head moved after it was read above.
+  try { await gh(['pr','merge',String(ticket.pr_number),'--repo',p.github_repo,method,'--match-head-commit',head],cwd); }
+  catch(error) { failTicket(ticket.id,'review','merge_wait',String(error)); return; }
   const after=JSON.parse(await gh(['pr','view',String(ticket.pr_number),'--repo',p.github_repo,'--json','state'],cwd));
-  if(after.state==='MERGED') update(ticket.id,'done'); else failTicket(ticket.id,'test','merge_wait','Merge awaits GitHub requirements');
+  if(after.state==='MERGED') update(ticket.id,'done'); else failTicket(ticket.id,'review','merge_wait','Merge awaits GitHub requirements');
 }

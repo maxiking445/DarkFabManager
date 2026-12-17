@@ -23,7 +23,7 @@ export function update(ticketId:number,status:string,flag='',reason='',retryAt='
     const before = row('SELECT id,status,flag FROM tickets WHERE id=?',ticketId);
     run('UPDATE tickets SET status=?,flag=?,wait_reason=?,retry_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',status,flag,waitReason,retryAt,ticketId);
     // The retry budget starts over once the ticket has really moved on.
-    const advanced=status==='done'||status==='draft'||(status==='test'&&before?.status!=='test')||(status==='todo'&&before?.status==='ready_check');
+    const advanced=status==='done'||status==='draft'||((status==='test'||status==='review')&&before?.status!==status)||(status==='todo'&&before?.status==='ready_check');
     if(advanced) run('UPDATE tickets SET retry_count=0 WHERE id=?',ticketId);
     syncAssignee(ticketId, undefined, before);
   });

@@ -1,6 +1,6 @@
 import { row, run, json, parse, transaction } from '../db.ts';
 import type { Role } from '../agents.ts';
-import { effective, missingCapabilities, project, roleSettings } from './context.ts';
+import { assignedAgent, effective, missingCapabilities, project, roleSettings } from './context.ts';
 import { pauseReason } from './cooldown.ts';
 import { publish, setting, update } from './events.ts';
 import { activeTicketRun, syncAssignee } from './assignees.ts';
@@ -31,9 +31,9 @@ function reserve(ticket:any,role:Role): number | undefined {
 }
 export function active(role:Role) { return Number(row("SELECT COUNT(*) AS n FROM runs WHERE status='running' AND role=?",role)?.n||0); }
 export function dispatchWorkers() {
-    const limits=parse<any>(setting('limits'),{clarify:1,implement:2,test:1});
+    const limits=parse<any>(setting('limits'),{clarify:1,implement:2,test:1,review:1});
     for (const [status,baseRole] of QUEUE_GROUPS) {
-      let available=Math.max(0,Number(limits[baseRole]||0)-active(baseRole)-(baseRole==='test'?active('review'):0));
+      let available=Math.max(0,Number(limits[baseRole]??(baseRole==='review'?1:0))-active(baseRole));
       if(!available) continue;
       const candidates=workerCandidates(status);
       for(const ticket of candidates) {
@@ -43,6 +43,8 @@ export function dispatchWorkers() {
         if(baseRole!=='clarify'&&row('SELECT 1 FROM spec_conflicts WHERE ticket_id=?',ticket.id)) continue;
         if(ticket.flag&&!['dependency','repair','review_pending'].includes(ticket.flag)) continue;
         const role=nextRole(ticket);
+        // Code Review waits, visibly in the queue, until a reviewer is available.
+        if(role==='review'&&!assignedAgent(ticket,role)) continue;
         const missing=missingCapabilities(ticket,role);
         if(missing.length){update(ticket.id,status,'capability',`Assign an agent with: ${missing.join(', ')}`);continue;}
         if(role==='implement'&&!requiredDone(ticket.id)) {

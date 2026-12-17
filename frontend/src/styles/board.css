@@ -1,4 +1,4 @@
-.board{display:grid;grid-template-columns:repeat(6,minmax(210px,1fr));gap:13px;overflow-x:auto;min-height:60vh}
+.board{display:grid;grid-template-columns:repeat(7,minmax(210px,1fr));gap:13px;overflow-x:auto;min-height:60vh}
 .column{background:#141620;border:1px solid #252836;border-radius:12px;padding:14px;min-width:210px}
 .column-title{font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:space-between;padding:1px 2px 15px;color:#d7d9e3}
 .column-title b{background:#282b3b;border-radius:6px;padding:3px 7px;color:#aeb3c5}

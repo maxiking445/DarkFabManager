@@ -52,7 +52,7 @@ export function TicketForm({ draft, setDraft, agents, saving, onBusyChange }: Pr
       <TextField label="Credential environment variable" value={http?.credentialEnv || ''} onChange={credentialEnv => updateHttp({ credentialEnv })} />
     </FormGrid>
     <FormGrid>
-      {['implement', 'test'].map(role => <TextField key={role} label={<span><RoleMark role={role} />Required {role} capabilities (comma separated)</span>}
+      {['implement', 'test', 'review'].map(role => <TextField key={role} label={<span><RoleMark role={role} />Required {role} capabilities (comma separated)</span>}
         value={(draft.required_capabilities?.[role] || []).join(', ')}
         onChange={value => update({ required_capabilities: { ...draft.required_capabilities, [role]: splitList(value) } })} />)}
       {ROLES.map(role => <IconSelect key={'assignment-' + role} label={<span><RoleMark role={role} />{role} profile</span>}

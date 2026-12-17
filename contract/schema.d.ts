@@ -949,7 +949,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                status: "ready_check" | "todo" | "test";
+                status: "ready_check" | "todo" | "test" | "review";
             };
             cookie?: never;
         };
@@ -1228,7 +1228,7 @@ export interface components {
             error: string;
         };
         /** @enum {string} */
-        TicketStatus: "draft" | "ready_check" | "todo" | "progress" | "test" | "done";
+        TicketStatus: "draft" | "ready_check" | "todo" | "progress" | "test" | "review" | "done";
         BulkMoveResult: {
             moved: number[];
             /** @description Tickets that were already in the destination */
@@ -3122,7 +3122,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                status: "ready_check" | "todo" | "test";
+                status: "ready_check" | "todo" | "test" | "review";
             };
             cookie?: never;
         };

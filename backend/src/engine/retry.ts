@@ -30,7 +30,7 @@ export function failTicket(ticketId: number, status: string, category: string, m
 
 /** Repairs tickets that no worker would ever pick up again, for example after a crash or from an older version. */
 export function healStuckTickets(now = new Date()) {
-  for (const ticket of rows("SELECT * FROM tickets WHERE status IN ('ready_check','todo','progress','test') AND retry_at=''")) {
+  for (const ticket of rows("SELECT * FROM tickets WHERE status IN ('ready_check','todo','progress','test','review') AND retry_at=''")) {
     if (activeTicketRun(ticket.id)) continue;
     if (RETRYABLE.includes(ticket.flag)) {
       if (PERMANENT.test(ticket.wait_reason)) needHuman(ticket.id, ticket.status, ticket.wait_reason);

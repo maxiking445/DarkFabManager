@@ -82,7 +82,7 @@ export const api = {
   updateJob: (id: number, body: Body<'JobInput'>) => unwrap(client.PUT('/api/jobs/{id}', { params: { path: { id } }, body })),
   resumeModel: (provider: string, model: string) => unwrap(client.POST('/api/providers/{provider}/resume', { params: { path: { provider } }, body: { model } })),
   queue: () => unwrap(client.GET('/api/queue')),
-  reorderQueue: (status: 'ready_check' | 'todo' | 'test', body: Body<'QueueOrderInput'>) =>
+  reorderQueue: (status: 'ready_check' | 'todo' | 'test' | 'review', body: Body<'QueueOrderInput'>) =>
     unwrap(client.PUT('/api/queue/{status}', { params: { path: { status } }, body })),
   setJobEnabled: (id: number, enabled: boolean) => unwrap(client.PATCH('/api/jobs/{id}/enabled', { params: { path: { id } }, body: { enabled } })),
   runJob: (id: number) => unwrap(client.POST('/api/jobs/{id}/run', { params: { path: { id } } })),

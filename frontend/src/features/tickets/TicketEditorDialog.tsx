@@ -14,7 +14,7 @@ type Props = {
   onSave: () => void;
 };
 
-const WORKER_ROLES = ['clarify', 'implement', 'test'];
+const WORKER_ROLES = ['clarify', 'implement', 'test', 'review'];
 
 /** Quick editor on the board: the ticket text on the left, the worker chain on the right. */
 export function TicketEditorDialog({ draft, setDraft, agents, saving, error, onSave }: Props) {

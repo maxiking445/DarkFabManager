@@ -9,7 +9,7 @@ import { RoleMark } from '../shared/RoleMark.tsx';
 import { jobHash, routeHash } from '../../lib/navigation.ts';
 import { moveItem } from './queue-order.ts';
 
-const GROUPS = [['ready_check', 'Ready Check'], ['todo', 'Todo'], ['test', 'Test']] as const;
+const GROUPS = [['ready_check', 'Ready Check'], ['todo', 'Todo'], ['test', 'Test'], ['review', 'Code Review']] as const;
 type Status = typeof GROUPS[number][0];
 
 /** Global job runs have no ticket and are named by their run. */

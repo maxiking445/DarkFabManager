@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { db, onQueueChange, row, rows, transaction } from '../db.ts';
 import type { Role } from '../agents.ts';
-import { missingCapabilities } from './context.ts';
+import { assignedAgent, missingCapabilities } from './context.ts';
 import { activeTicketRun } from './assignees.ts';
 
-export const QUEUE_GROUPS = [['ready_check', 'clarify'], ['todo', 'implement'], ['test', 'test']] as const;
+export const QUEUE_GROUPS = [['ready_check', 'clarify'], ['todo', 'implement'], ['test', 'test'], ['review', 'review']] as const;
 export type QueueStatus = typeof QUEUE_GROUPS[number][0];
 /** Global jobs run with the implement role and wait in its queue. */
 const GLOBAL_STATUS: QueueStatus = 'todo';
@@ -16,7 +16,7 @@ export function requiredDone(ticketId: number) {
 export function nextRole(ticket: Record<string, any>): Role {
   if (ticket.status === 'ready_check') return 'clarify';
   if (ticket.status === 'todo') return 'implement';
-  return ticket.flag === 'review_pending' ? 'review' : 'test';
+  return ticket.status === 'review' ? 'review' : 'test';
 }
 
 /** True when the ticket only waits for a free worker: not running, blocked or flagged. */
@@ -24,7 +24,9 @@ function isWaiting(ticket: Record<string, any>) {
   if (ticket.flag && !['dependency', 'repair', 'review_pending'].includes(ticket.flag)) return false;
   const role = nextRole(ticket);
   if (role !== 'clarify' && row('SELECT 1 FROM spec_conflicts WHERE ticket_id=?', ticket.id)) return false;
-  return !activeTicketRun(ticket.id) && !missingCapabilities(ticket, role).length && (role !== 'implement' || requiredDone(ticket.id));
+  // Without any reviewer the ticket stays listed, so the wait for one is visible.
+  const unstaffed = role === 'review' && !assignedAgent(ticket, role);
+  return !activeTicketRun(ticket.id) && (unstaffed || !missingCapabilities(ticket, role).length) && (role !== 'implement' || requiredDone(ticket.id));
 }
 
 /** All tickets of a status: first those that cannot start (the dispatcher flags them), then the waiting ones in their saved order. */
@@ -47,7 +49,7 @@ export function workerCandidates(status: string): Record<string, any>[] {
  */
 export function syncQueueOrder() {
   const saved = new Map(rows('SELECT ticket_id,status FROM queue_order').map(entry => [entry.ticket_id, entry.status]));
-  const tickets = rows(`SELECT * FROM tickets WHERE status IN ('ready_check','todo','test') OR id IN (SELECT ticket_id FROM queue_order)
+  const tickets = rows(`SELECT * FROM tickets WHERE status IN ('ready_check','todo','test','review') OR id IN (SELECT ticket_id FROM queue_order)
     ORDER BY approved_at, id`);
   for (const ticket of tickets) {
     const waiting = QUEUE_GROUPS.some(([status]) => status === ticket.status) && isWaiting(ticket);
