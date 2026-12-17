@@ -143,7 +143,7 @@ export async function perform(id:number) {
     event(id,'result',output.summary);
     if(output.outcome!=='pass') event(id,'error',failureReport(request,output));
     if(succeeded) clearCooldown(record.provider,record.model,mark);
-    else if(output.errorType!=='quota'&&classify(output.summary)!=='quota') deferTrial(record.provider,record.model,mark);
+    else if(!hitQuota(role,output)) deferTrial(record.provider,record.model,mark);
     await applyResult(ticket,p,role,output,id,cwd);
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output.outcome==='pass'?output:{...output,request}),id);
   } catch(e) {
@@ -157,9 +157,22 @@ export async function perform(id:number) {
 }
 /** Free text from an agent is only trusted for unmistakable categories; anything else is worth a retry. */
 function reportedCategory(summary:string) { const kind=classify(summary); return kind==='quota'||kind==='prerequisite'?kind:'blocked'; }
+/** Wording that reports a limit being hit, as opposed to a finding or question that is merely about quotas. */
+const LIMIT_HIT=/(?:usage|rate)[ _-]?limit (?:was |has been )?(?:reached|exceeded|hit)|(?:hit|reached|exceeded) (?:your |the )?(?:usage|rate)[ _-]?limit|(?:exceeded|exhausted) (?:your |the )?(?:current )?quota|quota (?:was |has been )?(?:exceeded|exhausted|reached)|too many requests|\b429\b/i;
+/**
+ * Whether the result says the provider refused the work. Agents answering in their output schema send no errorType,
+ * so the summary decides. A failed test, review or implementation is a finding about the work, never a limit.
+ */
+function hitQuota(role:Role,out:AgentOutput) {
+  if(out.outcome==='pass') return false;
+  if(out.errorType) return out.errorType==='quota';
+  if(classify(out.summary)!=='quota'||(out.outcome==='fail'&&role!=='clarify')) return false;
+  return LIMIT_HIT.test(out.summary)||(out.outcome==='blocked'&&!out.questions.length&&!out.conflicts.length);
+}
 export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,cwd:string) {
   // A limit error re-pauses the agent however the result is labelled; it says nothing about the ticket.
-  if(out.outcome!=='pass'&&out.errorType==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; }
+  // Checked first: a failed clarification would otherwise be taken for a question to the user.
+  if(hitQuota(role,out)) { requeueAfterQuota(id,ticket,role,out.summary); return; }
   const latest=row('SELECT * FROM tickets WHERE id=?',ticket.id)!;
   const { agent }=parse<any>(row('SELECT snapshot FROM runs WHERE id=?',id)?.snapshot||'{}',{});
   const labels: Record<string,string> = { clarify: 'Clarification', implement: 'Implementation', test: 'Test', review: 'Review' };
@@ -183,10 +196,9 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
       finishAgentAssignment(ticket.id,role); update(ticket.id,'todo'); return;
     }
     const reason=out.errorType||reportedCategory(out.summary);
-    if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; }
     failTicket(ticket.id,'ready_check',reason==='failure'?'blocked':reason,out.summary); return;
   }
-  if(out.outcome==='blocked') { const reason=out.errorType||reportedCategory(out.summary); if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; } failTicket(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
+  if(out.outcome==='blocked') { const reason=out.errorType||reportedCategory(out.summary); failTicket(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
   if(role==='implement') {
     if(out.outcome==='fail') { comment(ticket.id,author,out.summary,identity); update(ticket.id,'draft','needs_human','Implementation could not complete'); return; }
     const ticketPath=`.darkfab/tickets/DF-${ticket.id}.json`;

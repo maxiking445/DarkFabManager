@@ -109,7 +109,31 @@ esac
   }
   assert.ok(new Date(cooldowns()[0].until).getTime() - Date.now() > 175 * 60_000, 'a quota result pauses until its reported reset');
 
+  // A clarification reporting the limit as a failure, without errorType, is no question for the user.
+  run("UPDATE tickets SET status='done',flag=''");
+  for (const [outcome, extra] of [['fail', {}], ['fail', { questions: ['Retry later?'] }], ['blocked', {}]] as const) {
+    run('DELETE FROM agent_cooldowns');
+    reply(outcome, 'Usage limit reached. Try again in 2 hours.', extra);
+    const id = add();
+    await tick();
+    await settle();
+    assert.ok(new Date(cooldowns()[0]?.until).getTime() - Date.now() > 115 * 60_000, `${outcome}: paused until the reported reset`);
+    assert.deepEqual({ ...row('SELECT status,flag FROM tickets WHERE id=?', id) }, { status: 'ready_check', flag: '' }, `${outcome}: stays queued`);
+    run("UPDATE tickets SET status='done' WHERE id=?", id);
+  }
+
+  // A clarification that merely asks about quotas pauses nothing.
+  run('DELETE FROM agent_cooldowns');
+  reply('fail', 'Quota handling is unspecified', { questions: ['How long should a quota pause last?'] });
+  const unclear = add();
+  await tick();
+  await settle();
+  assert.equal(cooldowns().length, 0);
+  assert.equal(row('SELECT flag FROM tickets WHERE id=?', unclear)!.flag, 'question');
+  run("UPDATE tickets SET status='done',flag=''");
+
   reply('pass', 'Clear');
+  run("INSERT INTO agent_cooldowns(provider,model,until,reason,attempts) SELECT provider,model,?,'Usage limit reached',1 FROM runs ORDER BY id DESC LIMIT 1", new Date().toISOString());
   add();
   await call('POST', '/api/workers/resume');
   assert.equal(running().length, 1, 'still a single trial');
