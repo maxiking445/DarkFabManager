@@ -6,6 +6,8 @@ import { activeTicketRun } from './assignees.ts';
 
 export const QUEUE_GROUPS = [['ready_check', 'clarify'], ['todo', 'implement'], ['test', 'test']] as const;
 export type QueueStatus = typeof QUEUE_GROUPS[number][0];
+/** Global jobs run with the implement role and wait in its queue. */
+const GLOBAL_STATUS: QueueStatus = 'todo';
 
 export function requiredDone(ticketId: number) {
   return !row("SELECT 1 FROM dependencies d JOIN tickets t ON t.id=d.depends_on WHERE d.ticket_id=? AND t.status!='done'", ticketId);
@@ -25,10 +27,17 @@ function isWaiting(ticket: Record<string, any>) {
 }
 
 /** All tickets of a status: first those that cannot start (the dispatcher flags them), then the waiting ones in their saved order. */
-export function workerCandidates(status: string) {
+export function workerCandidates(status: string): Record<string, any>[] {
   syncQueueOrder();
-  return rows(`SELECT t.*,q.position AS queue_position FROM tickets t LEFT JOIN queue_order q ON q.ticket_id=t.id AND q.status=t.status
+  const tickets = rows(`SELECT t.*,q.position AS queue_position FROM tickets t LEFT JOIN queue_order q ON q.ticket_id=t.id AND q.status=t.status
     WHERE t.status=? ORDER BY q.position, t.approved_at, t.id`, status);
+  if (status !== GLOBAL_STATUS) return tickets;
+  // Queued global job runs have no ticket. They share the implement queue under the negated run id.
+  const globals: Record<string, any>[] = rows(`SELECT r.*,q.position AS queue_position FROM runs r LEFT JOIN queue_order q ON q.ticket_id=-r.id AND q.status=?
+    WHERE r.ticket_id=0 AND r.status='queued' ORDER BY r.id`, status)
+    .map(record => ({ id: -Number(record.id), queue_position: record.queue_position, globalRun: record }));
+  // Stable sort: tickets that cannot start have no position and stay in front.
+  return [...tickets, ...globals].sort((a, b) => (a.queue_position ?? 0) - (b.queue_position ?? 0));
 }
 
 /**
@@ -44,10 +53,17 @@ export function syncQueueOrder() {
     const current = saved.get(ticket.id);
     if (current !== undefined && (!waiting || current !== ticket.status)) db.prepare('DELETE FROM queue_order WHERE ticket_id=?').run(ticket.id);
     if (waiting && current !== ticket.status) {
-      db.prepare('INSERT INTO queue_order(ticket_id,status,position) SELECT ?,?,COALESCE(MAX(position),0)+1 FROM queue_order')
-        .run(ticket.id, ticket.status);
+      append(ticket.id, ticket.status);
     }
   }
+  db.prepare("DELETE FROM queue_order WHERE ticket_id<0 AND -ticket_id NOT IN (SELECT id FROM runs WHERE ticket_id=0 AND status='queued')").run();
+  for (const record of rows("SELECT id FROM runs WHERE ticket_id=0 AND status='queued' ORDER BY id")) {
+    if (!saved.has(-record.id)) append(-record.id, GLOBAL_STATUS);
+  }
+}
+
+function append(id: number, status: string) {
+  db.prepare('INSERT INTO queue_order(ticket_id,status,position) SELECT ?,?,COALESCE(MAX(position),0)+1 FROM queue_order').run(id, status);
 }
 onQueueChange(syncQueueOrder);
 

@@ -22,6 +22,7 @@ export type Check = Schemas['Check'];
 export type InstructionSnapshot = Schemas['InstructionSnapshot'];
 export type Run = Schemas['Run'];
 export type RunSummary = Schemas['RunSummary'];
+export type RunHistory = Schemas['RunHistory'];
 export type RunEvent = Schemas['RunEvent'];
 export type LiveEvent = Schemas['LiveEvent'];
 export type AgentProfile = Schemas['AgentProfile'];
