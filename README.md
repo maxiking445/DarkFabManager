@@ -121,11 +121,19 @@ PORT=5173 /usr/local/bin/darkfab-browser /tmp/preview.png
 
 The helper launches Playwright's bundled headless Chromium (`PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`) with a fresh Playwright context
 and filters page requests to the selected origin. Use only trusted local apps.
-Chromium's process sandbox is disabled because Docker restricts namespace creation.
+The helper first starts Chromium with its process sandbox. It falls back to `--no-sandbox` only if
+user namespaces are unavailable (the case under Docker's default restrictions) and it is not running as root.
 The browser runs with the agent's filesystem permissions. No display, additional
 capabilities or host browser is needed.
 
-Inside the container, `npm run smoke:browser` runs the same check. Repeat it from the repository root with Docker installed.
+`/usr/local/bin/darkfab-browser` (also in `$DARKFAB_BROWSER`) is the command to use. The browser binary it starts
+is below `/ms-playwright`; its directory name changes with the Playwright version, so look it up with
+`find /ms-playwright -type f -name chrome-headless-shell`. Starting that binary yourself skips the sandbox
+handling and origin filter of the helper.
+
+Inside the container, `npm run smoke:browser` checks DOM and screenshot capture. It uses the manager already
+listening on `PORT`; if there is none, it starts one with a temporary data directory and stops it afterwards.
+Repeat the check on a new image from the repository root with Docker installed.
 
 ```sh
 docker build -t darkfab-smoke .

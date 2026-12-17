@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { chromium } from 'playwright';
+import { launchChromium } from './launch-chromium.mjs';
 
 const port = process.env.PORT || '3000';
 const [screenshot] = process.argv.slice(2);
@@ -8,10 +9,7 @@ if (!/^\d+$/.test(port) || process.argv.length > 3) {
 }
 
 const origin = new URL(`http://127.0.0.1:${port}`).origin;
-// Docker's default namespace restrictions prevent Chromium's Linux sandbox.
-const browser = await chromium.launch({
-  chromiumSandbox: false,
-});
+const browser = await launchChromium(chromium);
 try {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
