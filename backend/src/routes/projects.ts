@@ -4,12 +4,13 @@ import { resolve, join } from 'node:path';
 import { row, run, json, parse, importProjectTickets } from '../db.ts';
 import { command } from '../process.ts';
 import { ensureManagedClone } from '../repositories.ts';
-import { allowedPath, bad, body, isManagedProject, params } from '../http.ts';
+import { allowedPath, bad, body, params } from '../http.ts';
 import { projectSchema } from '../schemas.ts';
 import { initializeAssignees } from '../engine/assignees.ts';
 import {
   analyzeRepository, initializeRepository, inspectRepository, projectBuildFiles, savedDefinition, writeProjectDefinition
 } from '../services/repository-files.ts';
+import { launchRuntime, normalizeLaunch, syncDeliverableTicket } from '../services/launch.ts';
 
 /** Resolves the repository folder for a create/update payload or answers with an error. */
 async function resolveRepositoryPath(b: { github_repo?: string; repo_path?: string }, reply: any): Promise<string | undefined> {
@@ -23,7 +24,22 @@ async function resolveRepositoryPath(b: { github_repo?: string; repo_path?: stri
   return resolve(b.repo_path);
 }
 
+/** Returns the definition with a normalized `launch`, or answers with an error. */
+function withLaunch(definition: Record<string, unknown>, reply: any): Record<string, unknown> | undefined {
+  if (definition.launch === undefined) return definition;
+  const launch = normalizeLaunch(definition.launch);
+  if (!launch) { bad(reply, 'Invalid launch format'); return; }
+  return { ...definition, launch };
+}
+
+/** Updates an existing `.darkfab/project.json`, also in a managed clone, whose updates keep the local copy. */
+function saveProjectFile(path: string, name: string, definition: unknown) {
+  if (existsSync(join(path, '.darkfab', 'project.json'))) writeProjectDefinition(path, name, definition);
+}
+
 export async function projectRoutes(app: FastifyInstance) {
+  app.get('/api/launch-runtime', async () => launchRuntime());
+
   app.get('/api/inspect', async (req: any, reply) => {
     const path = String(req.query.path || '');
     if (!path || !allowedPath(path)) return bad(reply, 'Invalid repository path');
@@ -92,9 +108,16 @@ export async function projectRoutes(app: FastifyInstance) {
     const b = parsed.data;
     const path = await resolveRepositoryPath(b, reply);
     if (!path) return;
-    const definition = Object.keys(b.definition || {}).length ? b.definition : savedDefinition(path);
-    const id = run('INSERT INTO projects(name,definition,repo_path,github_repo,target_branch) VALUES (?,?,?,?,?)', b.name.trim(), json(definition || {}), path, b.github_repo || '', b.target_branch || 'main').lastInsertRowid;
+    // A new project keeps the brief already stored in the repository; blank form fields do not erase it.
+    const saved = savedDefinition(path);
+    const submitted = Object.entries(b.definition || {})
+      .filter(([key, value]) => !(key in saved) || !(value === '' || (Array.isArray(value) && !value.length)));
+    const definition = withLaunch({ ...saved, ...Object.fromEntries(submitted) }, reply);
+    if (!definition) return;
+    const id = run('INSERT INTO projects(name,definition,repo_path,github_repo,target_branch) VALUES (?,?,?,?,?)', b.name.trim(), json(definition), path, b.github_repo || '', b.target_branch || 'main').lastInsertRowid;
+    saveProjectFile(path, b.name.trim(), definition);
     const imported = importProjectTickets(Number(id));
+    syncDeliverableTicket(Number(id), undefined);
     initializeAssignees();
     return reply.code(201).send({ id: Number(id), imported });
   });
@@ -106,10 +129,15 @@ export async function projectRoutes(app: FastifyInstance) {
     if (!row('SELECT 1 FROM projects WHERE id=?', id)) return bad(reply, 'Project not found', 404);
     const path = await resolveRepositoryPath(b, reply);
     if (!path) return;
-    const previous = row('SELECT repo_path FROM projects WHERE id=?', id)!;
+    const previous = row('SELECT repo_path,definition FROM projects WHERE id=?', id)!;
     if (path !== previous.repo_path && row('SELECT 1 FROM tickets WHERE project_id=?', id)) return bad(reply, 'Move ticket files before changing the repository path');
-    run('UPDATE projects SET name=?,definition=?,repo_path=?,github_repo=?,target_branch=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', b.name.trim(), json(b.definition || {}), path, b.github_repo || '', b.target_branch || 'main', id);
-    if (!isManagedProject(path, b.github_repo || '') && existsSync(join(path, '.darkfab', 'project.json'))) writeProjectDefinition(path, b.name, b.definition || {});
+    // Fields that were not submitted keep their saved values; submitted blanks clear them.
+    const definition = withLaunch({ ...savedDefinition(path), ...parse<any>(previous.definition, {}), ...b.definition }, reply);
+    if (!definition) return;
+    run('UPDATE projects SET name=?,definition=?,repo_path=?,github_repo=?,target_branch=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', b.name.trim(), json(definition), path, b.github_repo || '', b.target_branch || 'main', id);
+    saveProjectFile(path, b.name.trim(), definition);
+    syncDeliverableTicket(id, parse<any>(previous.definition, {}).launch);
+    initializeAssignees();
     return { ok: true };
   });
 }

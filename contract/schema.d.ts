@@ -255,6 +255,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/launch-runtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** System that binaries can be built for */
+        get: operations["launchRuntime"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -1134,6 +1151,21 @@ export interface components {
             provider?: string;
             model?: string;
         };
+        /** @description How the finished application is started or delivered. */
+        Launch: {
+            /** @enum {string} */
+            format: "desktop" | "web" | "cli" | "other" | "undecided";
+            /** @description Requested operating system */
+            platform?: string | null;
+            /** @description Requested CPU architecture */
+            architecture?: string | null;
+            /** @description Custom requirements, detected runtime and limitations */
+            notes?: string;
+        };
+        LaunchRuntime: {
+            platform: string;
+            architecture: string;
+        };
         /** @description Free-form project description. Known keys are listed; others are preserved. */
         ProjectDefinition: {
             purpose?: string;
@@ -1161,6 +1193,7 @@ export interface components {
             mergeAfterReview?: boolean;
             codeReview?: boolean;
             notes?: string;
+            launch?: components["schemas"]["Launch"];
             roleModels?: {
                 [key: string]: components["schemas"]["ModelChoice"];
             };
@@ -2054,6 +2087,26 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+        };
+    };
+    launchRuntime: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Native runtime */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchRuntime"];
+                };
+            };
         };
     };
     createProject: {

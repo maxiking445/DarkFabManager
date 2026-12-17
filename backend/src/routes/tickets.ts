@@ -9,6 +9,7 @@ import { update } from '../engine/events.ts';
 import { canMoveToTop, moveToTop } from '../engine/move-to-top.ts';
 import { bad, body, params } from '../http.ts';
 import { resumableFlags, ticketSchema } from '../schemas.ts';
+import { launchBlock } from '../services/launch.ts';
 import { runView } from '../serializers.ts';
 import { attachmentView, removeTicketAttachments } from '../services/attachments.ts';
 
@@ -126,6 +127,7 @@ export async function ticketRoutes(app: FastifyInstance) {
       run('DELETE FROM ticket_next_agents WHERE ticket_id=?', id);
       run('DELETE FROM ticket_assignees WHERE ticket_id=?', id);
       run('DELETE FROM queue_order WHERE ticket_id=?', id);
+      run('DELETE FROM launch_deliverables WHERE ticket_id=?', id);
       run('DELETE FROM tickets WHERE id=?', id);
     });
     // Ticket ids can be reused, but leftover files are unreachable without their rows.
@@ -179,7 +181,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     const t = ticket(params(req));
     const status = String(body(req).status || '');
     if (!t) return bad(reply, 'Invalid ticket move');
-    const reason = manualMoveError(status);
+    const reason = manualMoveError(status) || (status !== 'draft' && launchBlock(t));
     if (reason) return bad(reply, reason);
     moveTicket({ id: t.id, status: t.status }, status, String(body(req).comment || '').trim(), () => syncAssignee(t.id));
     publish('ticket', { ticketId: t.id });
@@ -202,6 +204,8 @@ export async function ticketRoutes(app: FastifyInstance) {
         result.failed.push({ id, reason: 'Ticket is unavailable on this board' });
       } else if (destinationError) {
         result.failed.push({ id, reason: destinationError });
+      } else if (status !== 'draft' && launchBlock(t)) {
+        result.failed.push({ id, reason: launchBlock(t) });
       } else {
         candidates.push({ id, status: t.status });
       }
@@ -236,6 +240,8 @@ export async function ticketRoutes(app: FastifyInstance) {
     const id = params(req), t = ticket(id);
     if (!t) return bad(reply, 'Ticket not found', 404);
     if (t.status !== 'draft') return bad(reply, 'Only draft tickets can enter Ready Check');
+    const blocked = launchBlock(t);
+    if (blocked) return bad(reply, blocked, 409);
     transaction(() => {
       run("UPDATE tickets SET status='ready_check',flag='',wait_reason='',retry_at='',retry_count=0,repair_count=0,approved_revision=revision,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
       syncAssignee(id);

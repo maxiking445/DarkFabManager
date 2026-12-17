@@ -10,7 +10,8 @@
     },
     "./ticket-status": "./ticket-status.ts",
     "./role-icons": "./role-icons.ts",
-    "./cron": "./cron.ts"
+    "./cron": "./cron.ts",
+    "./launch": "./launch.ts"
   },
   "scripts": {
     "generate": "openapi-typescript openapi.yaml -o schema.d.ts",

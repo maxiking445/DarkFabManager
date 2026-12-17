@@ -161,6 +161,13 @@ paths:
       responses:
         '200': { description: 'Inspection result', content: { application/json: { schema: { $ref: '#/components/schemas/Inspection' } } } }
         '400': { $ref: '#/components/responses/Error' }
+  /api/launch-runtime:
+    get:
+      tags: [projects]
+      operationId: launchRuntime
+      summary: System that binaries can be built for
+      responses:
+        '200': { description: 'Native runtime', content: { application/json: { schema: { $ref: '#/components/schemas/LaunchRuntime' } } } }
   /api/projects:
     post:
       tags: [projects]
@@ -786,6 +793,21 @@ components:
       properties:
         provider: { type: string, description: Empty means "use the default" }
         model: { type: string }
+    Launch:
+      type: object
+      description: How the finished application is started or delivered.
+      required: [format]
+      properties:
+        format: { type: string, enum: [desktop, web, cli, other, undecided] }
+        platform: { type: [string, 'null'], description: Requested operating system }
+        architecture: { type: [string, 'null'], description: Requested CPU architecture }
+        notes: { type: string, description: 'Custom requirements, detected runtime and limitations' }
+    LaunchRuntime:
+      type: object
+      required: [platform, architecture]
+      properties:
+        platform: { type: string }
+        architecture: { type: string }
     ProjectDefinition:
       type: object
       description: Free-form project description. Known keys are listed; others are preserved.
@@ -815,6 +837,7 @@ components:
         mergeAfterReview: { type: boolean }
         codeReview: { type: boolean }
         notes: { type: string }
+        launch: { $ref: '#/components/schemas/Launch' }
         roleModels:
           type: object
           additionalProperties: { $ref: '#/components/schemas/ModelChoice' }
