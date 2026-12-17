@@ -291,6 +291,45 @@ test('MCP management tools', async t => {
     await ok('update_settings', { paused: true });
   });
 
+  await t.test('no tool returns instructions or other configuration, whatever its content', async () => {
+    // No pattern recognises this value, so only the field allowlists can keep it out.
+    const hidden = 'opaque-sensitive-value';
+    const agentId = (await ok('create_agent', { name: 'Sweep', provider: 'codex', model: 'm', roles: ['implement'], instructions: hidden, capabilities: hidden, permissions: { raw: hidden } })).id;
+    await ok('create_role', { key: 'sweep', name: 'Sweep', instructions: hidden });
+    await ok('update_role', { key: 'sweep', project_id: projectId, instructions: hidden });
+    await ok('update_role', { key: 'implement', instructions: hidden });
+    await ok('update_role', { key: 'implement', project_id: projectId, instructions: hidden });
+    await ok('update_project', { id: projectId, definition: { purpose: hidden, notes: hidden, raw: hidden } });
+    const jobId = (await ok('create_schedule', { title: 'Sweep', instructions: hidden, utc_time: '03:00', agent_id: agentId })).id;
+    const id = (await ok('create_ticket', {
+      ...required, title: 'Sweep', instructions: hidden, test_instructions: hidden, required_capabilities: { implement: [hidden] },
+      check_config: { testCommand: hidden }, agent_assignments: { implement: agentId },
+    })).id;
+    run("UPDATE tickets SET flag='capability',wait_reason=? WHERE id=?", `Assign an agent with: ${hidden}`, id);
+    run("INSERT INTO runs(ticket_id,job_id,role,provider,model,status,snapshot,result,started_at) VALUES (?,?,'implement','codex','m','failed',?,?,CURRENT_TIMESTAMP)",
+      id, jobId, JSON.stringify({ instructions: hidden }), JSON.stringify({ outcome: hidden, summary: hidden }));
+
+    const responses = [
+      await ok('list_schedules'), await ok('list_roles'), await ok('get_role', { key: 'sweep' }), await ok('get_role', { key: 'implement' }),
+      await ok('list_agents'), await ok('get_agent', { id: agentId }), await ok('get_project', { id: projectId }), await ok('list_projects'),
+      await ok('get_ticket', { id }), await ok('list_tickets'), await ok('search_tickets', { query: 'Sweep' }), await ok('list_runs'),
+      await ok('get_settings'), await ok('get_queue'), await ok('get_profile'), await ok('analyze_project', { id: projectId }),
+    ];
+    for (const role of ['clarify', 'implement', 'test', 'review']) responses.push(await ok('get_ticket_instructions', { id, role }));
+    for (const response of responses) assert.ok(!JSON.stringify(response).includes(hidden), JSON.stringify(response));
+    const job = (await ok('list_schedules')).find((entry: any) => entry.id === jobId);
+    assert.deepEqual([job.title, job.has_instructions, job.instructions, job.last_run.outcome], ['Sweep', true, undefined, null]);
+    assert.deepEqual((await ok('get_ticket', { id })).configured_settings, ['instructions', 'test_instructions', 'required_capabilities']);
+
+    // Partial updates keep what was not shown.
+    await ok('update_schedule', { id: jobId, title: 'Swept' });
+    await ok('update_ticket', { id, title: 'Swept' });
+    const stored = async (url: string) => (await app.inject({ url })).json();
+    assert.equal((await stored('/api/state')).jobs.find((entry: any) => entry.id === jobId).instructions, hidden);
+    const ticket = await stored(`/api/tickets/${id}`);
+    assert.deepEqual([ticket.instructions, ticket.test_instructions, ticket.required_capabilities], [hidden, hidden, { implement: [hidden] }]);
+  });
+
   await t.test('credentials are redacted and protocol errors use JSON-RPC codes', async () => {
     const secret = `ghp_${'a'.repeat(36)}`;
     const id = (await ok('create_ticket', { ...required, title: 'Secrets', description: `${secret} https://user:pw@host/x API_KEY=abc123` })).id;

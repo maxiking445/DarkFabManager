@@ -7,7 +7,8 @@ import { settingsSchema } from '../schemas.ts';
 import * as integrations from './integrations.ts';
 import * as jobs from './jobs.ts';
 import {
-  configuredChecks, configuredSettings, keepHidden, safeComments, safeDefinition, safePermissions, safeQueue, safeRoleModels, safeWaitReason,
+  configuredSettings, keepHidden, safeComment, safeComments, safeDefinition, safeJob, safePermissions, safeProject, safeQueue, safeRoleModels,
+  safeRun, safeTicketFields, safeWaitReason,
 } from './mcp-views.ts';
 import * as projects from './projects.ts';
 import * as runs from './runs.ts';
@@ -83,19 +84,15 @@ function optional<S extends z.ZodRawShape>(shape: S) {
 
 const pick = (source: Record<string, any>, keys: string[]) => Object.fromEntries(keys.filter(key => key in source).map(key => [key, source[key]]));
 
-// Responses carry only these fields. Snapshots, results, check evidence and log text are raw CLI output or
-// configuration that may hold credentials no filter can recognise.
-const safeRun = (run: Record<string, any>) => ({
-  ...pick(run, ['id', 'ticket_id', 'job_id', 'role', 'provider', 'model', 'status', 'started_at', 'ended_at']),
-  ...(run.result?.outcome ? { outcome: run.result.outcome } : {}),
-});
+// Responses are built field by field (see mcp-views.ts). Stored rows and CLI results are never passed through.
 const safeCheck = (check: Record<string, any>) => pick(check, ['id', 'run_id', 'kind', 'status', 'created_at']);
 // Check settings are write-only: only the names of those that are set are returned.
 const hiddenCheckConfig = () => ({});
-function safeTicket({ check_config, ...ticket }: Record<string, any>) {
+function safeTicket(ticket: ReturnType<typeof tickets.getTicket> & Record<string, any>) {
   return {
-    ...ticket, configured_checks: configuredChecks(check_config), role_models: safeRoleModels(ticket.role_models),
-    wait_reason: safeWaitReason(ticket.flag, ticket.wait_reason), comments: safeComments(ticket.comments, ticket.checks),
+    ...safeTicketFields(ticket), role_models: safeRoleModels(ticket.role_models),
+    wait_reason: safeWaitReason(ticket.flag, ticket.wait_reason), dependencies: ticket.dependencies, links: ticket.links,
+    comments: safeComments(ticket.comments as any[], ticket.checks).map(safeComment), assignment_activity: ticket.assignment_activity,
     runs: ticket.runs.map(safeRun), checks: ticket.checks.map(safeCheck),
   };
 }
@@ -107,19 +104,16 @@ function safeSettings() {
   return shown;
 }
 
-const safeProject = <P extends { definition?: unknown }>(project: P) =>
-  ({ ...project, definition: safeDefinition(project.definition), configured_settings: configuredSettings(project.definition) });
-
-/** The instruction preview, reduced by the same rules as the other responses. */
+/** What a role would be given, without the instruction texts themselves. */
 function safeInstructions(snapshot: ReturnType<typeof tickets.ticketInstructions>) {
-  const { agent } = snapshot;
-  const { check_config, ...ticket } = snapshot.ticket;
+  const { agent, role, dependencies } = snapshot;
+  const current = tickets.getTicket(snapshot.ticket.id);
   return {
-    ...snapshot,
-    project: safeProject(snapshot.project),
+    role, project: safeProject(snapshot.project),
     agent: agent && { ...pick(agent, ['id', 'name', 'avatar', 'thinkingLevel']), permissions: safePermissions(agent.permissions) },
-    ticket: { ...ticket, configured_checks: configuredChecks(check_config) },
-    comments: safeComments(snapshot.comments as { author: string; body: string }[], tickets.getTicket(ticket.id).checks),
+    has_global_instructions: !!snapshot.global, has_project_instructions: !!snapshot.local,
+    ticket: safeTicketFields(snapshot.ticket), dependencies,
+    comments: safeComments(current.comments as any[], current.checks).slice(-20).map(safeComment),
   };
 }
 
@@ -170,13 +164,17 @@ const managementTools: Record<string, McpTool> = {
   initialize_project: tool('Create the .darkfab folder and import its tickets', { id }, { admin: true, routes: ['post /api/projects/{id}/initialize'] },
     ({ id }) => projects.initializeProject(id)),
   analyze_project: tool('Analyze the repository and create provisional draft tickets', { id }, { admin: true, routes: ['post /api/projects/{id}/analyze'] },
-    ({ id }) => safeProject(projects.analyzeProject(id))),
-  list_project_issues: tool('List open GitHub issues of a project', { id }, { routes: ['get /api/projects/{id}/issues'] },
-    ({ id }) => projects.listIssues(id)),
+    ({ id }) => {
+      const { ok, modules, created, definition } = projects.analyzeProject(id);
+      return { ok, modules, created, definition: safeDefinition(definition), configured_settings: configuredSettings(definition) };
+    }),
+  list_project_issues: tool('List number, title, URL and labels of the open GitHub issues of a project', { id }, { routes: ['get /api/projects/{id}/issues'] },
+    async ({ id }) => (await projects.listIssues(id) as Record<string, any>[]).map(issue =>
+      ({ ...pick(issue, ['number', 'title', 'url']), labels: (issue.labels || []).map((label: any) => label.name) }))),
   import_project_issues: tool('Import open GitHub issues as draft tickets', { id }, { admin: true, routes: ['post /api/projects/{id}/import-issues'] },
     ({ id }) => projects.importIssues(id)),
   list_github_repositories: tool('List GitHub repositories visible to the manager', {}, { admin: true, routes: ['get /api/github/repos'] },
-    () => integrations.githubRepositories()),
+    async () => (await integrations.githubRepositories()).map((repo: any) => pick(repo, ['nameWithOwner', 'isPrivate', 'localPath']))),
   clone_github_repository: tool('Clone a GitHub repository (owner/name) into the managed folder', { repo: text }, { admin: true, routes: ['post /api/github/clone'] },
     ({ repo }) => integrations.cloneRepository(repo)),
 
@@ -188,7 +186,7 @@ const managementTools: Record<string, McpTool> = {
     ({ query, project_id, current_project_id }) => tickets.searchTickets(query, project_id ?? 0, current_project_id ?? 0)),
   get_ticket: tool('Read a ticket with comments, dependencies, links, runs and checks', { id }, { routes: ['get /api/tickets/{id}'] },
     ({ id }) => safeTicket(tickets.getTicket(id))),
-  get_ticket_instructions: tool('Preview the instructions an agent role would receive for a ticket', { id, role: z.enum(['clarify', 'implement', 'test', 'review']) }, { routes: ['get /api/tickets/{id}/instructions/{role}'] },
+  get_ticket_instructions: tool('Preview what an agent role would be given for a ticket (instruction texts are not returned)', { id, role: z.enum(['clarify', 'implement', 'test', 'review']) }, { routes: ['get /api/tickets/{id}/instructions/{role}'] },
     ({ id, role }) => safeInstructions(tickets.ticketInstructions(id, role))),
   create_ticket: tool('Create a draft ticket for an existing project', {
     ...optional(ticketFields), project_id: id, title: text, desired_behavior: text, unacceptable_behavior: text,
@@ -238,7 +236,7 @@ const managementTools: Record<string, McpTool> = {
     ({ id }) => runs.cancelRun(id)),
 
   // Scheduled jobs
-  list_schedules: tool('List scheduled jobs with their last run', {}, { routes: ['get /api/state'] }, () => jobs.listJobs()),
+  list_schedules: tool('List scheduled jobs with their last run (instructions are not returned)', {}, { routes: ['get /api/state'] }, () => jobs.listJobs().map(safeJob)),
   create_schedule: tool('Create a project or global scheduled runner job (scope defaults to global)', {
     ...optional(jobFields), title: text, instructions: text,
   }, { admin: true, routes: ['post /api/jobs'] }, input =>

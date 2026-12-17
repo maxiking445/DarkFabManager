@@ -62,6 +62,50 @@ export function safeAgent(agent: Record<string, any>) {
   return { id, name, roles, provider, model, avatar, enabled, thinking_level, permissions: safePermissions(agent.permissions) };
 }
 
+const pick = (source: Record<string, any>, keys: string[]) => Object.fromEntries(keys.filter(key => key in source).map(key => [key, source[key]]));
+const safeOutcome = (outcome: unknown) => (['pass', 'fail', 'blocked'].includes(outcome as string) ? outcome as string : null);
+
+// Snapshots, results, check evidence and log text are raw CLI output and are never returned.
+export const safeRun = (run: Record<string, any>) => ({
+  ...pick(run, ['id', 'ticket_id', 'job_id', 'role', 'provider', 'model', 'status', 'started_at', 'ended_at']),
+  ...(safeOutcome(run.result?.outcome) ? { outcome: safeOutcome(run.result.outcome) } : {}),
+});
+
+/** A scheduled job without its instructions. */
+export const safeJob = (job: Record<string, any>) => ({
+  ...pick(job, ['id', 'project_id', 'agent_id', 'scope', 'title', 'utc_time', 'cron', 'timezone', 'enabled', 'next_run', 'queued']),
+  has_instructions: !!job.instructions,
+  last_run: job.last_run && { ...pick(job.last_run, ['id', 'status', 'started_at']), outcome: safeOutcome(job.last_run.outcome) },
+});
+
+/** A role without its instructions, in any scope. */
+export const safeRole = (role: Record<string, any>) => ({
+  ...pick(role, ['key', 'name', 'icon']),
+  has_instructions: !!role.instructions,
+  ...(role.project_overrides ? { project_overrides: role.project_overrides.map((entry: Record<string, any>) => ({ project_id: entry.project_id, has_instructions: !!entry.instructions })) } : {}),
+});
+
+export const safeProject = (project: Record<string, any>) => ({
+  ...pick(project, ['id', 'name', 'repo_path', 'github_repo', 'target_branch', 'created_at', 'updated_at']),
+  definition: safeDefinition(project.definition), configured_settings: configuredSettings(project.definition),
+});
+
+const ticketSettings = ['instructions', 'test_instructions', 'required_capabilities'];
+/** Ticket content and state. Instructions, capabilities and check settings are only named. */
+export const safeTicketFields = (ticket: Record<string, any>) => ({
+  ...pick(ticket, ['id', 'project_id', 'type', 'ticket_type', 'title', 'description', 'acceptance', 'desired_behavior', 'unacceptable_behavior',
+    'status', 'flag', 'revision', 'approved_revision', 'approved_at', 'retry_at', 'retry_count', 'repair_count', 'branch', 'pr_url',
+    'created_at', 'updated_at', 'assignee', 'needs_attention', 'assignment_locked', 'can_move_to_top', 'agent_assignments', 'review_agents']),
+  configured_settings: ticketSettings.filter(name => {
+    const value = ticket[name];
+    return typeof value === 'string' ? !!value : Object.keys(Object(value)).length > 0;
+  }),
+  configured_checks: configuredChecks(ticket.check_config),
+});
+
+export const safeComment = (comment: Record<string, any>) =>
+  pick(comment, ['id', 'ticket_id', 'author', 'author_kind', 'author_display', 'body', 'attachment', 'created_at']);
+
 /**
  * A caller cannot send back what it was not shown. When it replaces a stored object, the hidden entries are kept,
  * so that reading and writing an object does not destroy them.
@@ -82,9 +126,11 @@ const fixedReasons = new Set([
   'Required GitHub checks failed or are missing.',
 ]);
 
-export const safeWaitReason = (flagName: string, reason: string) =>
-  !reason || fixedReasons.has(reason) || (flagName === 'capability' && reason.startsWith('Assign an agent with: '))
-    ? reason : 'Technical failure; see the manager UI';
+export const safeWaitReason = (flagName: string, reason: string) => {
+  if (!reason || fixedReasons.has(reason)) return reason;
+  // The names of the missing capabilities are configuration.
+  return flagName === 'capability' ? 'Assign an agent with the required capabilities' : 'Technical failure; see the manager UI';
+};
 
 /** A pause reason quotes the provider error, so only the fact of the pause is kept. */
 export const safeQueue = <E extends { reason: string }>(entries: E[]) =>

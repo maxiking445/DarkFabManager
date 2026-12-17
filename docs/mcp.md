@@ -60,12 +60,14 @@ A comment added with the admin token is a human comment by `User`, like one writ
 - Agent profiles carry ID, name, roles, provider, model, avatar, enabled state, thinking level and permissions. Agent instructions and capabilities can be written but not read back; read them in the UI.
 - Permissions carry only `codexApproval`, `claudeMode` and `claudeAllowedTools`, each only with a recognised value. A tool list with patterns such as `Bash(...)` is left out.
 - Project definitions carry only `workerLimit`, `mergeMethod`, `mergeAfterReview`, `codeReview` and `roleModels`. `configured_settings` names the other known settings that are set, without their values.
-- Ticket `check_config` is never returned. `configured_checks` names what is set (`testCommand`, `http`). `role_models` carries provider and model.
-- These rules also apply to `get_ticket_instructions` and `analyze_project`. Commands, URLs and other configuration can be written but not read back; read them in the UI.
+- Ticket `check_config`, `instructions`, `test_instructions` and `required_capabilities` are never returned. `configured_checks` and `configured_settings` name what is set. `role_models` carries provider and model.
+- Scheduled jobs carry no instructions, and roles carry no global or project instructions; `has_instructions` says whether there are any.
+- GitHub issues carry number, title, URL and label names; GitHub repositories carry name, visibility and local path.
+- These rules also apply to `get_ticket_instructions` and `analyze_project`. Instructions, commands, URLs and other configuration can be written but not read back; read them in the UI.
 
 When `update_project`, `update_ticket`, `update_agent` or `update_settings` replaces one of these objects, stored entries that responses leave out are kept. They can be removed in the UI or through the HTTP API.
 
-Content you manage, such as ticket text, comments, role instructions, job instructions and names, is returned as written, with recognised credential formats redacted. No filter recognises every secret, so do not put secrets there. This includes agent comments that quote something in their own words.
+Ticket content (title, description, acceptance criteria, desired and unacceptable behavior, comments) and names are returned as written, with recognised credential formats redacted. No filter recognises every secret, so do not put secrets there. This includes agent comments that quote something in their own words.
 
 ## Not exposed
 
@@ -90,14 +92,14 @@ A `?` marks an optional argument.
 | `list_project_build_files` | client | `id` | Names of the build files found in a project repository (contents are not returned) |
 | `initialize_project` | admin | `id` | Create the .darkfab folder and import its tickets |
 | `analyze_project` | admin | `id` | Analyze the repository and create provisional draft tickets |
-| `list_project_issues` | client | `id` | List open GitHub issues of a project |
+| `list_project_issues` | client | `id` | List number, title, URL and labels of the open GitHub issues of a project |
 | `import_project_issues` | admin | `id` | Import open GitHub issues as draft tickets |
 | `list_github_repositories` | admin | none | List GitHub repositories visible to the manager |
 | `clone_github_repository` | admin | `repo` | Clone a GitHub repository (owner/name) into the managed folder |
 | `list_tickets` | client | `project_id?` | List tickets, optionally by project |
 | `search_tickets` | client | `query`, `project_id?`, `current_project_id?` | Search tickets across projects by ID, title or project name |
 | `get_ticket` | client | `id` | Read a ticket with comments, dependencies, links, runs and checks |
-| `get_ticket_instructions` | client | `id`, `role` | Preview the instructions an agent role would receive for a ticket |
+| `get_ticket_instructions` | client | `id`, `role` | Preview what an agent role would be given for a ticket (instruction texts are not returned) |
 | `create_ticket` | client | `title`, `description?`, `acceptance?`, `instructions?`, `test_instructions?`, `ticket_type?`, `desired_behavior`, `unacceptable_behavior`, `agent_assignments?`, `review_agents?`, `required_capabilities?`, `role_models?`, `check_config?`, `project_id` | Create a draft ticket for an existing project |
 | `update_ticket` | client | `id`, `title?`, `description?`, `acceptance?`, `instructions?`, `test_instructions?`, `ticket_type?`, `desired_behavior?`, `unacceptable_behavior?`, `agent_assignments?`, `review_agents?`, `required_capabilities?`, `role_models?`, `check_config?` | Update the supplied ticket fields. Raises the revision; a ticket past Draft becomes stale until it is resumed. |
 | `delete_ticket` | admin | `id`, `confirm` | Delete a ticket with its comments and history. Running tickets cannot be deleted. |
@@ -119,7 +121,7 @@ A `?` marks an optional argument.
 | `get_run` | client | `id` | Read the state of one run |
 | `get_run_events` | admin | `id` | Read the event timeline of a run (kind and time; log text is not returned) |
 | `cancel_run` | admin | `id`, `confirm` | Cancel an active run |
-| `list_schedules` | client | none | List scheduled jobs with their last run |
+| `list_schedules` | client | none | List scheduled jobs with their last run (instructions are not returned) |
 | `create_schedule` | admin | `project_id?`, `agent_id?`, `scope?`, `title`, `instructions`, `utc_time?`, `cron?`, `timezone?`, `enabled?` | Create a project or global scheduled runner job (scope defaults to global) |
 | `update_schedule` | admin | `id`, `project_id?`, `agent_id?`, `scope?`, `title?`, `instructions?`, `utc_time?`, `cron?`, `timezone?`, `enabled?` | Update the supplied fields of a scheduled job |
 | `set_schedule_enabled` | admin | `id`, `enabled` | Enable or disable a scheduled job |
@@ -139,8 +141,8 @@ A `?` marks an optional argument.
 | `create_agent` | admin | `name`, `roles?`, `provider`, `model?`, `avatar?`, `instructions?`, `capabilities?`, `permissions?`, `enabled?`, `thinking_level?` | Create an agent profile. Set roles using existing role catalog keys. |
 | `update_agent` | admin | `name?`, `roles?`, `provider?`, `model?`, `avatar?`, `instructions?`, `capabilities?`, `permissions?`, `enabled?`, `thinking_level?`, `id` | Update the supplied fields of an existing agent profile |
 | `delete_agent` | admin | `id`, `confirm` | Delete an agent profile. Agents referenced by tickets or schedules cannot be deleted. |
-| `list_roles` | client | none | List roles with their stable keys and global instructions |
-| `get_role` | client | `key` | Inspect a role, including global instructions and project overrides |
+| `list_roles` | client | none | List roles with their stable keys (instructions are not returned) |
+| `get_role` | client | `key` | Inspect a role and which projects override its instructions (instruction texts are not returned) |
 | `create_role` | admin | `name`, `icon?`, `instructions?`, `key` | Create a role with optional global instructions |
 | `update_role` | admin | `name?`, `icon?`, `instructions?`, `project_id?`, `key` | Update role metadata or instructions. Set project_id to edit instructions for one project. |
 | `delete_role` | admin | `key`, `confirm` | Delete a custom role and its instructions in all scopes. Roles assigned to agents cannot be deleted. |

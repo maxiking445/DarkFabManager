@@ -91,8 +91,8 @@ test('MCP manages the agent and role profiles used by the UI and REST API', asyn
     assert.deepEqual(await success('update_role', { key, name: 'Release editor', icon: 'pen', instructions: 'Edit notes' }), { key });
     await success('update_role', { key, project_id: projectId, instructions: 'Use this project template' });
     assert.deepEqual(await success('get_role', { key }), {
-      key, name: 'Release editor', icon: 'pen', instructions: 'Edit notes',
-      project_overrides: [{ project_id: projectId, instructions: 'Use this project template' }],
+      key, name: 'Release editor', icon: 'pen', has_instructions: true,
+      project_overrides: [{ project_id: projectId, has_instructions: true }],
     });
     let uiState = await state();
     assert.deepEqual(uiState.roleCatalog.find((role: any) => role.key === key), { key, name: 'Release editor', icon: 'pen' });
