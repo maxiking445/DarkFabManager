@@ -230,6 +230,30 @@ paths:
         '200': { description: 'Import result', content: { application/json: { schema: { type: object, required: [created, found, role], properties: { created: { type: array, items: { type: integer } }, found: { type: integer }, role: { type: string, enum: [writer, default] } } } } } }
         '400': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
+  /api/attachments:
+    post:
+      tags: [tickets]
+      operationId: uploadAttachment
+      summary: Store a PNG or JPEG image (max 5 MiB, 4096x4096) for use in a ticket description
+      requestBody:
+        required: true
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+      responses:
+        '201': { description: Stored image, content: { application/json: { schema: { type: object, required: [url], properties: { url: { type: string } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+  /api/attachments/{name}:
+    parameters:
+      - { name: name, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [tickets]
+      operationId: getAttachment
+      responses:
+        '200': { description: Image data, content: { image/png: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } } }
+        '404': { $ref: '#/components/responses/Error' }
   /api/tickets:
     post:
       tags: [tickets]
