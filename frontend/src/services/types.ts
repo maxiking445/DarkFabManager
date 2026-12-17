@@ -4,6 +4,7 @@ import type { components } from '@darkfab/contract/schema';
 type Schemas = components['schemas'];
 
 export type State = Schemas['State'];
+export type Onboarding = Schemas['Onboarding'];
 export type UserProfile = Schemas['UserProfile'];
 export type Assignee = Schemas['Assignee'];
 export type AssigneeInput = Schemas['AssigneeInput'];
