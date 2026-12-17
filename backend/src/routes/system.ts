@@ -8,12 +8,14 @@ import { bad, body } from '../http.ts';
 import { jobView, projectView, runView, settings, ticketListView } from '../serializers.ts';
 import { saveUserProfile, userProfile, userProfileSchema } from '../user-profile.ts';
 import { publish } from '../engine/events.ts';
+import { onboarding, onboardingSchema, saveOnboarding } from '../onboarding.ts';
 
 export async function systemRoutes(app: FastifyInstance) {
   app.get('/api/health', async () => ({ ok: true }));
 
   app.get('/api/state', async (req: any) => ({
     profile: userProfile(),
+    onboarding: onboarding(),
     projects: rows('SELECT * FROM projects ORDER BY id DESC').map(projectView),
     tickets: rows('SELECT * FROM tickets ORDER BY id').map(ticketListView),
     settings: settings(),
@@ -32,6 +34,14 @@ export async function systemRoutes(app: FastifyInstance) {
     saveUserProfile(profile);
     publish('profile', {});
     return profile;
+  });
+
+  app.put('/api/onboarding', async (req, reply) => {
+    const parsed = onboardingSchema.safeParse(body(req));
+    if (!parsed.success) return bad(reply, 'Invalid setup progress');
+    const saved = saveOnboarding(parsed.data);
+    publish('onboarding', {});
+    return saved;
   });
 
   app.get('/api/providers', async () => {

@@ -10,6 +10,7 @@ import { canMoveToTop, moveToTop } from '../engine/move-to-top.ts';
 import { bad, body, params } from '../http.ts';
 import { isResumable, ticketSchema } from '../schemas.ts';
 import { runView } from '../serializers.ts';
+import { attachmentView, removeTicketAttachments } from '../services/attachments.ts';
 
 const bulkMoveSchema = z.object({
   ids: z.array(z.number().int().positive()).nonempty(),
@@ -34,6 +35,12 @@ function ticketValues(b: ReturnType<typeof ticketSchema.parse>) {
     b.desired_behavior || '', b.unacceptable_behavior || '', json(b.agent_assignments || {}),
     json(b.review_agents || []), json(b.required_capabilities || {})
   ];
+}
+
+function commentViews(ticketId: number) {
+  const attachments = new Map(rows('SELECT * FROM attachments WHERE ticket_id=?', ticketId).map(a => [a.comment_id, attachmentView(a)]));
+  return rows('SELECT * FROM comments WHERE ticket_id=? ORDER BY id', ticketId)
+    .map(c => ({ ...c, author_display: commentAuthorDisplay(c), attachment: attachments.get(c.id) ?? null }));
 }
 
 export async function ticketRoutes(app: FastifyInstance) {
@@ -85,7 +92,7 @@ export async function ticketRoutes(app: FastifyInstance) {
       required_capabilities: parse(t.required_capabilities, {}),
       dependencies: rows('SELECT depends_on FROM dependencies WHERE ticket_id=?', id).map(x => x.depends_on),
       links: rows(`SELECT t.id,t.project_id,t.title,t.status,p.name AS project_name FROM ticket_links l JOIN tickets t ON t.id=CASE WHEN l.ticket_low=? THEN l.ticket_high ELSE l.ticket_low END JOIN projects p ON p.id=t.project_id WHERE l.ticket_low=? OR l.ticket_high=? ORDER BY p.name,t.id`, id, id, id),
-      comments: rows('SELECT * FROM comments WHERE ticket_id=? ORDER BY id', id).map(c => ({ ...c, author_display: commentAuthorDisplay(c) })),
+      comments: commentViews(id),
       assignment_activity: rows('SELECT id,description,created_at FROM assignment_activity WHERE ticket_id=? ORDER BY id DESC', id),
       runs: rows('SELECT * FROM runs WHERE ticket_id=? ORDER BY id', id).map(runView),
       checks: rows('SELECT * FROM checks WHERE ticket_id=? ORDER BY id DESC', id)
@@ -109,6 +116,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     if (!ticket(id)) return bad(reply, 'Ticket not found', 404);
     if (row("SELECT 1 FROM runs WHERE ticket_id=? AND status='running'", id)) return bad(reply, 'Cannot delete a running ticket');
     transaction(() => {
+      run('DELETE FROM attachments WHERE ticket_id=?', id);
       run('DELETE FROM comments WHERE ticket_id=?', id);
       run('DELETE FROM dependencies WHERE ticket_id=? OR depends_on=?', id, id);
       run('DELETE FROM checks WHERE ticket_id=?', id);
@@ -120,6 +128,8 @@ export async function ticketRoutes(app: FastifyInstance) {
       run('DELETE FROM queue_order WHERE ticket_id=?', id);
       run('DELETE FROM tickets WHERE id=?', id);
     });
+    // Ticket ids can be reused, but leftover files are unreachable without their rows.
+    await removeTicketAttachments(id).catch(error => req.log.error({ err: error, ticketId: id }, 'Could not remove attachment files'));
     publish('ticket', { ticketId: id });
     return { ok: true };
   });
@@ -163,14 +173,6 @@ export async function ticketRoutes(app: FastifyInstance) {
       });
     } catch (e) { return bad(reply, String(e)); }
     return { ok: true };
-  });
-
-  app.post('/api/tickets/:id/comments', async (req: any, reply) => {
-    const id = params(req), b = body(req);
-    if (!ticket(id) || !b.body?.trim()) return bad(reply, 'Ticket and comment required');
-    run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", id, 'User', b.body.trim());
-    publish('ticket', { ticketId: id });
-    return reply.code(201).send({ ok: true });
   });
 
   app.post('/api/tickets/:id/move', async (req: any, reply) => {

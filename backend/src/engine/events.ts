@@ -9,9 +9,11 @@ export function event(runId:number,kind:string,message:string) { const result=ru
 export type CommentAgent={agentId?:number|null;roleKey:string;agentName?:string;roleName?:string};
 /** Post a ticket comment. Pass `agent` for agent-authored comments so the identity is stored explicitly; others keep their plain label. */
 export function comment(ticketId:number,author:string,body:string,agent?:CommentAgent) {
-  if(agent) run("INSERT INTO comments(ticket_id,author,body,author_kind,agent_id,role_key,agent_name,role_name) VALUES (?,?,?,'agent',?,?,?,?)",ticketId,author,body,agent.agentId??null,agent.roleKey,agent.agentName??'',agent.roleName??'');
-  else run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,?)",ticketId,author,body,author==='User'?'human':'system');
+  const inserted=agent
+    ? run("INSERT INTO comments(ticket_id,author,body,author_kind,agent_id,role_key,agent_name,role_name) VALUES (?,?,?,'agent',?,?,?,?)",ticketId,author,body,agent.agentId??null,agent.roleKey,agent.agentName??'',agent.roleName??'')
+    : run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,?)",ticketId,author,body,author==='User'?'human':'system');
   publish('ticket',{ticketId});
+  return Number(inserted.lastInsertRowid);
 }
 export function update(ticketId:number,status:string,flag='',waitReason='',retryAt='') {
   transaction(() => {
