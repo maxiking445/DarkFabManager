@@ -1,6 +1,7 @@
 import { row, rows, run as execute, parse } from '../db.ts';
 import { cooldowns } from './cooldown.ts';
 import { needsAttention } from './assignees.ts';
+import { classify } from '../process.ts';
 
 export type Severity = 'red' | 'yellow';
 export type NotificationItem = {
@@ -29,12 +30,23 @@ function runError(run: any) {
   return oneLine(result.error || (failedRun.has(run.status) || run.status === 'blocked' ? result.summary : ''));
 }
 
+/**
+ * A run stopped by a quota or rate limit is a provider issue, not a failure. A reported category wins over the
+ * text, except for global runs, where the runner also pauses the provider when only the summary names the limit.
+ */
+function isQuota(run: any) {
+  if (run.status !== 'blocked') return false;
+  const { error, errorType, summary } = parse<any>(run.result, {});
+  if (errorType === 'quota') return true;
+  return (!errorType || !run.ticket_id) && classify(String(error || summary || '')) === 'quota';
+}
+
 /** A blocked run is a failure when it threw, or when its structured outcome names a technical error. */
 function isFailure(run: any) {
   if (failedRun.has(run.status)) return true;
-  if (run.status !== 'blocked') return false;
+  if (run.status !== 'blocked' || isQuota(run)) return false;
   const { error, errorType } = parse<any>(run.result, {});
-  return !!error || (!!errorType && errorType !== 'quota');
+  return !!error || !!errorType;
 }
 
 function agentName(run: any) {
@@ -102,6 +114,8 @@ export function notifications(): NotificationItem[] {
   for (const run of rows(`SELECT r.* FROM runs r WHERE r.ticket_id=0 AND r.status IN ('failed','fail','blocked') AND r.resolved_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM runs n WHERE n.ticket_id=0 AND n.job_id IS r.job_id AND n.id>r.id AND n.status IN ('done','pass'))
       ORDER BY r.id DESC`)) {
+    // Shown by the provider pause below, which also disappears once the provider accepts work again.
+    if (isQuota(run)) continue;
     items.push({
       id: `run:${run.id}`, severity: 'red', kind: 'run', type: 'run_failed', title: run.job_title || `Run ${run.id}`,
       reasons: [runError(run) || 'Scheduled run failed'], project_id: 0, project_name: '', ticket_id: 0, run_id: run.id,
@@ -111,11 +125,13 @@ export function notifications(): NotificationItem[] {
 
   // Provider pauses already shown through a quota-flagged ticket are the same issue.
   for (const pause of cooldowns()) {
-    if (quotaAgents.some(a => a.provider === pause.provider && (!a.model || !pause.model || a.model === pause.model))) continue;
+    if (quotaAgents.some(a => a.provider === pause.provider && a.model === pause.model)) continue;
+    // When the limit was last hit; `until` is the next attempt and only a fallback.
+    const hit = rows("SELECT * FROM runs WHERE provider=? AND model=? AND status='blocked' ORDER BY id DESC", pause.provider, pause.model).find(isQuota);
     items.push({
       id: `provider:${pause.provider}:${pause.model}`, severity: 'yellow', kind: 'provider', type: 'quota',
       title: `${pause.provider}${pause.model ? ` · ${pause.model}` : ''} is paused`, reasons: [pause.reason || 'Quota or rate limit reached'],
-      project_id: 0, project_name: '', ticket_id: 0, run_id: 0, agent: pause.provider, created_at: pause.until,
+      project_id: 0, project_name: '', ticket_id: 0, run_id: 0, agent: agentName(hit) || pause.provider, created_at: hit?.ended_at || pause.until,
       link: '#/settings/providers'
     });
   }

@@ -144,5 +144,32 @@ test('old failures do not revive, retries keep failures, unrelated providers sti
   update(50, 'progress', 'question', 'Again?');
   update(50, 'done');
   assert.equal(item50(), undefined);
+  // A global run stopped by a quota is one yellow provider issue, gone once the pause is cleared.
+  run('UPDATE runs SET resolved_at=CURRENT_TIMESTAMP WHERE ticket_id=0');
+  run('DELETE FROM agent_cooldowns');
+  const { pauseAgent, clearCooldown } = await import('./engine/cooldown.ts');
+  const others = notifications().length;
+  for (const result of [{ errorType: 'quota', summary: 'Limit hit' }, { errorType: 'failure', summary: '429 rate limit' }, { error: 'usage limit reached' }]) {
+    run(`INSERT INTO runs(ticket_id,role,provider,model,status,snapshot,result,job_id,ended_at)
+      VALUES (0,'implement','claude','opus','blocked',?,?,500,'2026-01-02 03:04:05')`, JSON.stringify({ agent: { name: 'Nightly agent' } }), JSON.stringify(result));
+    pauseAgent('claude', 'opus', 'rate limit');
+    assert.equal(notifications().length, others + 1);
+    assert.deepEqual(notifications().filter(i => i.kind !== 'ticket').map(i => [i.kind, i.severity, i.agent, i.created_at]),
+      [['provider', 'yellow', 'Nightly agent', '2026-01-02 03:04:05']]);
+    clearCooldown('claude', 'opus');
+    assert.equal(notifications().length, others);
+  }
+  // A ticket run that hit a quota does not turn a later blocker into a failure.
+  run("INSERT INTO tickets(id,project_id,title) VALUES (60,1,'Quota then blocker')");
+  run("INSERT INTO runs(ticket_id,role,provider,status,snapshot,result) VALUES (60,'implement','codex','blocked','{}',?)", JSON.stringify({ error: '429 rate limit' }));
+  update(60, 'progress', 'blocked', 'other');
+  assert.equal(notifications().find(i => i.ticket_id === 60)!.severity, 'yellow');
+  // A quota-flagged ticket only covers the pause of its own provider and model.
+  run("INSERT INTO tickets(id,project_id,title) VALUES (61,1,'Quota ticket')");
+  run("INSERT INTO runs(ticket_id,role,provider,model,status,snapshot,result) VALUES (61,'test','claude','','blocked','{}',?)", JSON.stringify({ errorType: 'quota' }));
+  update(61, 'test', 'quota', 'rate limit');
+  pauseAgent('claude', '', 'rate limit');
+  pauseAgent('claude', 'opus', 'rate limit');
+  assert.deepEqual(notifications().filter(i => i.kind === 'provider').map(i => i.id), ['provider:claude:opus']);
   await app.close(); db.close(); rmSync(dir, { recursive: true, force: true });
 });
