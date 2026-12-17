@@ -21,7 +21,7 @@ tags:
   - { name: runs, description: Agent runs and scheduled jobs }
   - { name: agents, description: Worker profiles }
   - { name: configuration, description: Roles and manager settings }
-  - { name: integrations, description: 'Providers, GitHub, MCP' }
+  - { name: integrations, description: 'Providers, GitHub, MCP tools' }
 paths:
   /api/health:
     get:
@@ -135,22 +135,48 @@ paths:
       responses:
         '200': { description: 'Final login state', content: { application/json: { schema: { $ref: '#/components/schemas/LoginStatus' } } } }
         '404': { $ref: '#/components/responses/Error' }
-  /api/mcp/status:
+  /api/tools:
     get:
       tags: [integrations]
-      operationId: getMcpStatus
-      summary: Whether the agents DarkFab starts have the MCP server, and whether the app runs in a container
+      operationId: listTools
+      summary: The MCP tool catalog with the verified state of every provider link
       responses:
-        '200': { description: 'MCP status', content: { application/json: { schema: { $ref: '#/components/schemas/McpStatus' } } } }
-  /api/mcp/setup:
+        '200': { description: 'Tools', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Tool' } } } } }
+  /api/tools/{tool}:
+    parameters:
+      - { name: tool, in: path, required: true, description: Tool id, schema: { type: string } }
+    put:
+      tags: [integrations]
+      operationId: setToolEnabled
+      summary: Enable or disable a tool for all providers
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } } }
+      responses:
+        '200': { description: 'Tool with verified links', content: { application/json: { schema: { $ref: '#/components/schemas/Tool' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tools/{tool}/providers/{provider}:
+    parameters:
+      - { name: tool, in: path, required: true, description: Tool id, schema: { type: string } }
+      - { name: provider, in: path, required: true, schema: { type: string, enum: [codex, claude] } }
+    put:
+      tags: [integrations]
+      operationId: setToolLink
+      summary: Link or unlink a tool and a provider
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } } }
+      responses:
+        '200': { description: 'Tool with verified links', content: { application/json: { schema: { $ref: '#/components/schemas/Tool' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/tools/{tool}/apply:
+    parameters:
+      - { name: tool, in: path, required: true, description: Tool id, schema: { type: string } }
     post:
       tags: [integrations]
-      operationId: setupMcp
-      summary: Register this manager as an MCP server in the user's own provider CLI (host setup)
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [provider], properties: { provider: { type: string, enum: [codex, claude] } } } } } }
+      operationId: applyTool
+      summary: Apply the saved links to the internal provider configuration again
       responses:
-        '200': { description: 'Setup result', content: { application/json: { schema: { $ref: '#/components/schemas/McpSetupResult' } } } }
-        '400': { $ref: '#/components/responses/Error' }
+        '200': { description: 'Tool with verified links', content: { application/json: { schema: { $ref: '#/components/schemas/Tool' } } } }
+        '404': { $ref: '#/components/responses/Error' }
   /api/inspect:
     get:
       tags: [projects]
@@ -516,6 +542,18 @@ paths:
       responses:
         '200': { description: 'Instruction snapshot', content: { application/json: { schema: { $ref: '#/components/schemas/InstructionSnapshot' } } } }
         '404': { $ref: '#/components/responses/Error' }
+  /api/runs:
+    get:
+      tags: [runs]
+      operationId: listRuns
+      summary: Persisted run history, newest first. Filters combine with AND and apply before the limit.
+      parameters:
+        - { name: source, in: query, required: false, schema: { type: string, enum: [scheduler, manual, workflow] } }
+        - { name: role, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, description: 'Newest matches to return, default 100. Older queued or running matches are always added.', schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: 'Matching runs', content: { application/json: { schema: { $ref: '#/components/schemas/RunHistory' } } } }
+        '400': { $ref: '#/components/responses/Error' }
   /api/runs/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -555,7 +593,7 @@ paths:
     get:
       tags: [runs]
       operationId: getQueue
-      summary: Tickets that wait for a free worker, in dispatch order
+      summary: Tickets and global jobs that wait for a free worker, in dispatch order
       responses:
         '200': { description: 'Waiting tickets', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/QueueEntry' } } } } }
   /api/queue/{status}:
@@ -604,7 +642,7 @@ paths:
     post:
       tags: [runs]
       operationId: runJobNow
-      summary: Start a scheduled job immediately without changing its schedule
+      summary: Queue one manual run of a scheduled job without changing its schedule
       responses:
         '202': { description: 'Run accepted', content: { application/json: { schema: { type: object, required: [runId], properties: { runId: { type: integer } } } } } }
         '404': { $ref: '#/components/responses/Error' }
@@ -1063,22 +1101,29 @@ components:
         provider: { type: string }
         model: { type: string }
         status: { type: string }
+        job_id: { type: [integer, 'null'], description: Scheduled job the run came from }
+        job_title: { type: [string, 'null'] }
+        trigger_source: { type: [string, 'null'], enum: [manual, scheduled, null], description: Null for ticket workflow runs }
+        requested_at: { type: [string, 'null'], description: When the job was triggered (UTC) }
+        result: { type: object, additionalProperties: true }
+    RunHistory:
+      type: object
+      required: [runs, has_more, roles]
+      properties:
+        runs: { type: array, items: { $ref: '#/components/schemas/RunSummary' } }
+        has_more: { type: boolean, description: Older matching runs exist }
+        roles: { type: array, items: { type: string }, description: Every role in the history }
     Run:
       allOf:
         - $ref: '#/components/schemas/RunSummary'
         - type: object
           properties:
-            job_id: { type: [integer, 'null'] }
-            job_title: { type: [string, 'null'] }
-            trigger_source: { type: [string, 'null'], enum: [manual, scheduled, null] }
-            requested_at: { type: [string, 'null'] }
             started_at: { type: [string, 'null'] }
             ended_at: { type: [string, 'null'] }
             worktree: { type: string }
             head_sha: { type: string }
             base_sha: { type: string }
             snapshot: { $ref: '#/components/schemas/InstructionSnapshot' }
-            result: { type: object, additionalProperties: true }
     RunEvent:
       type: object
       required: [id, kind, message]
@@ -1149,10 +1194,13 @@ components:
         instructions: { type: string }
     QueueEntry:
       type: object
-      required: [ticket_id, project_id, title, status, role, agent, position, reason, paused_until, version]
+      required: [ticket_id, project_id, title, status, role, agent, position, reason, paused_until, version, run_id, job_id, job_title]
       properties:
-        ticket_id: { type: integer }
-        project_id: { type: integer }
+        ticket_id: { type: integer, description: 'Queue item id: the ticket, or the negated run id of a global job' }
+        project_id: { type: integer, description: 0 for global jobs }
+        run_id: { type: [integer, 'null'], description: Queued run of a global job }
+        job_id: { type: [integer, 'null'], description: Scheduled job it came from }
+        job_title: { type: [string, 'null'] }
         title: { type: string }
         status: { type: string }
         role: { type: string, description: The role that will work on it next }
@@ -1309,34 +1357,27 @@ components:
         output: { type: string }
         url: { type: string, description: Authorization link to open in a browser (Claude) }
         acceptsCode: { type: boolean, description: True while the login waits for a pasted authorization code }
-    McpSetupResult:
+    Tool:
       type: object
-      required: [provider, url, command, target, configured, output, message]
+      required: [id, name, description, builtIn, installed, enabled, providers]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        builtIn: { type: boolean }
+        installed: { type: boolean }
+        enabled: { type: boolean, description: Global switch of the tool }
+        providers: { type: array, items: { $ref: '#/components/schemas/ToolLink' } }
+    ToolLink:
+      type: object
+      required: [provider, supported, enabled, state, message, profiles]
       properties:
         provider: { type: string }
-        url: { type: string }
-        command: { type: string }
-        configured: { type: boolean }
-        target: { type: string, enum: [internal, host] }
-        output: { type: string }
+        supported: { type: boolean }
+        enabled: { type: boolean, description: The saved provider link; it has no effect while the tool is disabled }
+        state: { type: string, enum: [configured, unverified, failed, disabled, unsupported] }
         message: { type: string }
-    McpStatus:
-      type: object
-      required: [docker, internal]
-      properties:
-        docker: { type: boolean, description: True when the app runs in a container and cannot configure the host's Claude }
-        internal:
-          type: object
-          required: [codex, claude]
-          properties:
-            codex: { $ref: '#/components/schemas/InternalMcp' }
-            claude: { $ref: '#/components/schemas/InternalMcp' }
-    InternalMcp:
-      type: object
-      required: [configured, message]
-      properties:
-        configured: { type: boolean }
-        message: { type: string }
+        profiles: { type: array, items: { type: string }, description: Names of the agent profiles using this provider }
     GithubRepo:
       type: object
       required: [nameWithOwner, isPrivate, localPath]

@@ -204,15 +204,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/mcp/status": {
+    "/api/tools": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Whether the agents DarkFab starts have the MCP server, and whether the app runs in a container */
-        get: operations["getMcpStatus"];
+        /** The MCP tool catalog with the verified state of every provider link */
+        get: operations["listTools"];
         put?: never;
         post?: never;
         delete?: never;
@@ -221,17 +221,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/mcp/setup": {
+    "/api/tools/{tool}": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description Tool id */
+                tool: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Enable or disable a tool for all providers */
+        put: operations["setToolEnabled"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/{tool}/providers/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tool id */
+                tool: string;
+                provider: "codex" | "claude";
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Link or unlink a tool and a provider */
+        put: operations["setToolLink"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/{tool}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tool id */
+                tool: string;
+            };
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Register this manager as an MCP server in the user's own provider CLI (host setup) */
-        post: operations["setupMcp"];
+        /** Apply the saved links to the internal provider configuration again */
+        post: operations["applyTool"];
         delete?: never;
         options?: never;
         head?: never;
@@ -772,6 +816,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Persisted run history, newest first. Filters combine with AND and apply before the limit. */
+        get: operations["listRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{id}": {
         parameters: {
             query?: never;
@@ -854,7 +915,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tickets that wait for a free worker, in dispatch order */
+        /** Tickets and global jobs that wait for a free worker, in dispatch order */
         get: operations["getQueue"];
         put?: never;
         post?: never;
@@ -947,7 +1008,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start a scheduled job immediately without changing its schedule */
+        /** Queue one manual run of a scheduled job without changing its schedule */
         post: operations["runJobNow"];
         delete?: never;
         options?: never;
@@ -1395,22 +1456,34 @@ export interface components {
             provider: string;
             model: string;
             status: string;
-        };
-        Run: components["schemas"]["RunSummary"] & {
+            /** @description Scheduled job the run came from */
             job_id?: number | null;
             job_title?: string | null;
-            /** @enum {string|null} */
+            /**
+             * @description Null for ticket workflow runs
+             * @enum {string|null}
+             */
             trigger_source?: "manual" | "scheduled" | null;
+            /** @description When the job was triggered (UTC) */
             requested_at?: string | null;
+            result?: {
+                [key: string]: unknown;
+            };
+        };
+        RunHistory: {
+            runs: components["schemas"]["RunSummary"][];
+            /** @description Older matching runs exist */
+            has_more: boolean;
+            /** @description Every role in the history */
+            roles: string[];
+        };
+        Run: components["schemas"]["RunSummary"] & {
             started_at?: string | null;
             ended_at?: string | null;
             worktree?: string;
             head_sha?: string;
             base_sha?: string;
             snapshot?: components["schemas"]["InstructionSnapshot"];
-            result?: {
-                [key: string]: unknown;
-            };
         };
         RunEvent: {
             id: number;
@@ -1485,8 +1558,15 @@ export interface components {
             instructions: string;
         };
         QueueEntry: {
+            /** @description Queue item id: the ticket, or the negated run id of a global job */
             ticket_id: number;
+            /** @description 0 for global jobs */
             project_id: number;
+            /** @description Queued run of a global job */
+            run_id: number | null;
+            /** @description Scheduled job it came from */
+            job_id: number | null;
+            job_title: string | null;
             title: string;
             status: string;
             /** @description The role that will work on it next */
@@ -1660,27 +1740,26 @@ export interface components {
             /** @description True while the login waits for a pasted authorization code */
             acceptsCode?: boolean;
         };
-        McpSetupResult: {
+        Tool: {
+            id: string;
+            name: string;
+            description: string;
+            builtIn: boolean;
+            installed: boolean;
+            /** @description Global switch of the tool */
+            enabled: boolean;
+            providers: components["schemas"]["ToolLink"][];
+        };
+        ToolLink: {
             provider: string;
-            url: string;
-            command: string;
-            configured: boolean;
+            supported: boolean;
+            /** @description The saved provider link; it has no effect while the tool is disabled */
+            enabled: boolean;
             /** @enum {string} */
-            target: "internal" | "host";
-            output: string;
+            state: "configured" | "unverified" | "failed" | "disabled" | "unsupported";
             message: string;
-        };
-        McpStatus: {
-            /** @description True when the app runs in a container and cannot configure the host's Claude */
-            docker: boolean;
-            internal: {
-                codex: components["schemas"]["InternalMcp"];
-                claude: components["schemas"]["InternalMcp"];
-            };
-        };
-        InternalMcp: {
-            configured: boolean;
-            message: string;
+            /** @description Names of the agent profiles using this provider */
+            profiles: string[];
         };
         GithubRepo: {
             nameWithOwner: string;
@@ -2020,7 +2099,7 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
-    getMcpStatus: {
+    listTools: {
         parameters: {
             query?: never;
             header?: never;
@@ -2029,43 +2108,102 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description MCP status */
+            /** @description Tools */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["McpStatus"];
+                    "application/json": components["schemas"]["Tool"][];
                 };
             };
         };
     };
-    setupMcp: {
+    setToolEnabled: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description Tool id */
+                tool: string;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
                 "application/json": {
-                    /** @enum {string} */
-                    provider: "codex" | "claude";
+                    enabled: boolean;
                 };
             };
         };
         responses: {
-            /** @description Setup result */
+            /** @description Tool with verified links */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["McpSetupResult"];
+                    "application/json": components["schemas"]["Tool"];
                 };
             };
             400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    setToolLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tool id */
+                tool: string;
+                provider: "codex" | "claude";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Tool with verified links */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tool"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    applyTool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tool id */
+                tool: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tool with verified links */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tool"];
+                };
+            };
+            404: components["responses"]["Error"];
         };
     };
     inspectPath: {
@@ -2781,6 +2919,32 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+        };
+    };
+    listRuns: {
+        parameters: {
+            query?: {
+                source?: "scheduler" | "manual" | "workflow";
+                role?: string;
+                /** @description Newest matches to return, default 100. Older queued or running matches are always added. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunHistory"];
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
     getRun: {

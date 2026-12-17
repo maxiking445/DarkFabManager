@@ -2,14 +2,21 @@ import { Fragment } from 'react';
 import type { RunEvent, RunSummary } from '../../services/types.ts';
 import { Badge } from '../../components/ui/index.ts';
 import { RoleMark } from '../shared/RoleMark.tsx';
-import { routeHash } from '../../lib/navigation.ts';
+import { jobHash, routeHash } from '../../lib/navigation.ts';
 
-/** A run as listed: the summary plus the job it came from, if any. */
-export type RunListItem = RunSummary & {
-  result?: { [key: string]: unknown };
-  job_title?: string | null;
-  trigger_source?: 'manual' | 'scheduled' | null;
-};
+export type RunListItem = RunSummary;
+
+export type RunSource = 'scheduler' | 'manual' | 'workflow';
+export const RUN_SOURCES: Record<RunSource, string> = { scheduler: 'Scheduler', manual: 'Manual', workflow: 'Ticket workflow' };
+
+/** Mirrors the server's source filter; old global runs without a recorded trigger have no source. */
+export function runSource(run: RunListItem): RunSource | null {
+  if (run.trigger_source) return run.trigger_source === 'manual' ? 'manual' : 'scheduler';
+  return run.ticket_id ? 'workflow' : null;
+}
+
+/** Database times are UTC without a zone marker. */
+const localTime = (utc: string) => new Date(utc.replace(' ', 'T') + 'Z').toLocaleString();
 
 /** Run statuses are stored as agent outcomes; "fail" is shown as "failed". */
 export function runStatusLabel(status: string) { return status === 'fail' ? 'failed' : status; }
@@ -41,18 +48,20 @@ type Props = {
   events: RunEvent[];
   placeholder: string;
   cancel: (id: number) => void;
+  /** False keeps a selected run out of the list, because the active filters exclude it. */
+  pinSelected?: boolean;
 };
 
-export function RunList({ projectId, runs, selected, events, placeholder, cancel }: Props) {
-  // Work history can link to runs outside the latest 100 returned by /state.
-  const entries = selected && !runs.some(run => run.id === selected.id) ? [selected, ...runs] : runs;
+export function RunList({ projectId, runs, selected, events, placeholder, cancel, pinSelected = true }: Props) {
+  // Work history can link to runs outside the loaded part of the history.
+  const entries = pinSelected && selected && !runs.some(run => run.id === selected.id) ? [selected, ...runs] : runs;
   return <div className="list">{entries.map(run => {
     const expanded = run.id === selected?.id;
     return <Fragment key={run.id}>
       <div className="run-row">
         <a aria-expanded={expanded} href={routeHash('runs', projectId, expanded ? 0 : run.id)}>
-          <strong>#{run.id} · {run.ticket_id ? `DF-${run.ticket_id}` : 'Global'}{run.trigger_source && ` · ${run.trigger_source === 'manual' ? 'Manual' : 'Scheduled'} · ${run.job_title}`} · <RoleMark role={run.role} />{run.role}</strong>
-          <span>{run.provider} {run.model}</span><Badge status={runStatusLabel(run.status)} />
+          <strong>#{run.id} · {run.ticket_id ? `DF-${run.ticket_id}` : 'Global'}{run.trigger_source && ` · ${RUN_SOURCES[runSource(run)!]} · ${run.job_title}`} · <RoleMark role={run.role} />{run.role}</strong>
+          <span>{run.provider} {run.model}{run.requested_at && ` · Requested ${localTime(run.requested_at)}`}</span><Badge status={runStatusLabel(run.status)} />
         </a>
         {run.status === 'running' && <button className="danger" onClick={() => cancel(run.id)}>Cancel</button>}
       </div>
@@ -61,6 +70,7 @@ export function RunList({ projectId, runs, selected, events, placeholder, cancel
           <strong>Error summary</strong> <span>{error.summary}</span>
           {error.details.length > 0 && <pre className="log">{error.details.join('\n')}</pre>}
         </div>; })()}
+        {!!run.job_id && <p>Scheduled job: <a href={jobHash(projectId, run.job_id)}>{run.job_title}</a></p>}
         <h2>Live console · Run #{run.id}</h2>
         <pre className="log live-console">{events.map(e => `[${e.created_at}] ${e.kind}: ${e.message}`).join('\n') || placeholder}</pre>
       </div>}

@@ -12,10 +12,11 @@ const ticket = { id: 9, project_id: project.id, title: 'Linked ticket', status: 
 const run = { id: 13, ticket_id: ticket.id, status: 'done', role: 'implement', provider: 'codex', model: 'example' };
 const state = {
   projects: [{ id: 1, name: 'Default Workspace' }, project],
-  tickets: [ticket], runs: [run], settings: {}, roles: [], agents: [], jobs: [],
+  tickets: [ticket], runs: [run], settings: {}, roles: [], roleCatalog: [], agents: [], jobs: [],
 };
 const fixtures = {
   '/api/state': state,
+  '/api/runs': { runs: [run], has_more: false, roles: ['implement'] },
   '/api/providers': {},
   '/api/tickets/9': { ...ticket, runs: [run] },
   '/api/runs/13/events': [{ id: 1, kind: 'log', message: 'Example output', created_at: '2026-01-01' }],
