@@ -1,9 +1,11 @@
-import { useId, type MouseEvent } from 'react';
+import { useId, useMemo, type MouseEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { parseRoute } from '../../lib/navigation.ts';
+import { createResolver } from '../../lib/references.ts';
+import { TicketPreview } from '../tickets/TicketPreview.tsx';
 import { remarkTicketLinks, safeImageUrl, safeLinkUrl } from './rules.ts';
 
 export type OpenTicket = (event: MouseEvent<HTMLAnchorElement>, target: { id: number; project_id: number }) => void;
@@ -21,9 +23,10 @@ type Props = {
 export function Markdown({ source, onOpenTicket }: Props) {
   const { state } = useWorkspace();
   const prefix = useId().replace(/\W/g, '') + '-';
+  const resolve = useMemo(() => createResolver(state.projects, state.tickets), [state.projects, state.tickets]);
   return <div className="markdown">
     <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkBreaks, remarkTicketLinks(state.tickets)]}
+      remarkPlugins={[remarkGfm, remarkBreaks, remarkTicketLinks(resolve)]}
       remarkRehypeOptions={{ clobberPrefix: prefix }}
       urlTransform={(url, key) => key === 'src' ? safeImageUrl(url) : safeLinkUrl(url)}
       components={{
@@ -35,6 +38,10 @@ export function Markdown({ source, onOpenTicket }: Props) {
             document.getElementById(href.slice(1))?.scrollIntoView({ block: 'nearest' });
           }}>{children}</a>;
           const route = parseRoute(href);
+          // Set only on detected references; authors cannot add attributes through Markdown.
+          const key = (props as { 'data-ticket-key'?: string })['data-ticket-key'];
+          const ticket = key && route.view === 'ticket' ? state.tickets.find(item => item.id === route.selected) : undefined;
+          if (ticket) children = <>{children}<TicketPreview ticketKey={key!} ticket={ticket} /></>;
           if (route.view === 'ticket' && !route.invalid && onOpenTicket) {
             return <a {...props} href={href} onClick={event => onOpenTicket(event, { id: route.selected, project_id: route.projectId })}>{children}</a>;
           }

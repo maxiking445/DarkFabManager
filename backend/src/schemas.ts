@@ -4,6 +4,7 @@ import { cronError } from '@darkfab/contract/cron';
 
 export const projectSchema = z.object({
   name: z.string().trim().min(1),
+  key: z.string().optional(),
   repo_path: z.string().optional(),
   github_repo: z.string().optional(),
   target_branch: z.string().optional(),

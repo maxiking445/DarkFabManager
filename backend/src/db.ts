@@ -261,6 +261,10 @@ if(!db.prepare('SELECT 1 FROM schema_migrations WHERE version=5').get()) {
     COMMIT;`);
 }
 
+if(!(db.prepare('PRAGMA table_info(projects)').all() as any[]).some(x=>x.name==='key'))db.exec("ALTER TABLE projects ADD COLUMN key TEXT NOT NULL DEFAULT ''");
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS projects_key ON projects(key) WHERE key<>'';
+  CREATE TABLE IF NOT EXISTS project_key_aliases (key TEXT PRIMARY KEY, project_id INTEGER NOT NULL);`);
+
 let inTransaction=false,pendingFlush=false,pendingQueueSync=false;
 let syncQueue=()=>{};
 /** Registers the engine's queue bookkeeping; it runs after committed ticket, dependency or run changes. */

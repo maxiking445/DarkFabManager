@@ -4,3 +4,9 @@
 .linked-ticket-list { margin-top: 12px; }
 .linked-ticket-open { padding: 0; text-align: left; background: none; border: 0; color: #d9dce7; text-decoration: none; }
 .linked-ticket-open:hover { color: #c1a8ff; }
+.ticket-ref { position: relative; color: #c1a8ff; text-decoration: underline dotted; }
+.ticket-ref:hover, .ticket-ref:focus-visible { color: #d9c9ff; }
+.ticket-ref-preview { display: none; position: absolute; left: 0; bottom: 100%; z-index: 20; min-width: 200px; max-width: 320px; padding: 8px 10px; margin-bottom: 4px; background: #1c1e2a; border: 1px solid #303342; border-radius: 6px; color: #d9dce7; font-size: 12px; line-height: 1.4; white-space: normal; text-decoration: none; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+.ticket-ref-preview > * { display: block; }
+.ticket-ref-preview small { margin-top: 4px; color: #8f95a8; text-transform: capitalize; }
+.ticket-ref:hover > .ticket-ref-preview, .ticket-ref:focus-visible > .ticket-ref-preview { display: block; }

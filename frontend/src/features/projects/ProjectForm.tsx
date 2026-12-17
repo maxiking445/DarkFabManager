@@ -48,6 +48,12 @@ export function ProjectForm({ draft, setDraft, onSave }: Props) {
       <label className="field"><span>Project name</span>
         <input value={draft.name} onChange={e => update({ name: e.target.value })} placeholder="My project" />
       </label>
+      <label className="field"><span>Project key</span>
+        <input value={draft.key} maxLength={5} onChange={e => update({ key: e.target.value.toUpperCase() })}
+          placeholder={draft.id ? 'DF' : 'Generated from the name'} />
+        <small className="muted">2-5 letters used in ticket references such as {draft.key || 'KEY'}-10.
+          {draft.key_aliases?.length > 0 && ` Former keys that still resolve: ${draft.key_aliases.join(', ')}.`}</small>
+      </label>
       <SelectField label="Repository" value={draft.github_repo || ''} onChange={e => selectRepository(e.target.value)}>
         <option value="">Local repository / no GitHub</option>
         {githubRepos.map(repo => <option key={repo.nameWithOwner} value={repo.nameWithOwner}>{repo.nameWithOwner}{repo.isPrivate ? ' · private' : ''}</option>)}

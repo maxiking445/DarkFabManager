@@ -207,6 +207,7 @@ paths:
       responses:
         '201': { description: 'Created', content: { application/json: { schema: { type: object, required: [id, imported], properties: { id: { type: integer }, imported: { type: integer, description: Tickets imported from the repository } } } } } }
         '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
   /api/projects/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -218,6 +219,7 @@ paths:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
   /api/projects/{id}/inspect:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -894,10 +896,12 @@ components:
           additionalProperties: { $ref: '#/components/schemas/ModelChoice' }
     Project:
       type: object
-      required: [id, name, repo_path, github_repo, target_branch, definition]
+      required: [id, name, key, key_aliases, repo_path, github_repo, target_branch, definition]
       properties:
         id: { type: integer }
         name: { type: string }
+        key: { type: string, pattern: '^[A-Z]{2,5}$', description: 'Ticket reference prefix such as DF. Ticket ids stay global.' }
+        key_aliases: { type: array, items: { type: string }, description: 'Former keys that stay reserved so stored references keep resolving.' }
         repo_path: { type: string }
         github_repo: { type: string }
         target_branch: { type: string }
@@ -909,6 +913,7 @@ components:
       required: [name]
       properties:
         name: { type: string, minLength: 1 }
+        key: { type: string, description: 'Optional 2-5 letter key; generated from the name when omitted on create.' }
         repo_path: { type: string }
         github_repo: { type: string }
         target_branch: { type: string }

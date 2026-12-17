@@ -2,6 +2,7 @@
 import type { components } from '@darkfab/contract/schema';
 import { row, rows, parse } from './db.ts';
 import { assigneeView } from './engine/assignees.ts';
+import { aliasesOf } from './project-keys.ts';
 
 type Schemas = components['schemas'];
 
@@ -10,7 +11,7 @@ export function settings(): Schemas['Settings'] {
 }
 
 export function projectView(p: any): Schemas['Project'] {
-  return { ...p, definition: parse(p.definition, {}) };
+  return { ...p, definition: parse(p.definition, {}), key_aliases: aliasesOf(p.id) };
 }
 
 /** Ticket as listed in GET /state (check_config stays a JSON string there). */

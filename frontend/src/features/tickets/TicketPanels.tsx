@@ -9,23 +9,25 @@ import { ROLES } from '../../lib/labels.ts';
 import { Avatar } from '../../components/ui/Avatar.tsx';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import { Screenshot } from './Screenshot.tsx';
+import { RichText } from './RichText.tsx';
 
 /** Read-only description of the work. */
 export function DescriptionPanel({ ticket, onOpenTicket }: { ticket: TicketDetail; onOpenTicket: OpenTicket }) {
   const capabilities = Object.entries(ticket.required_capabilities || {});
+  const rich = (value: string) => <RichText text={value} onOpen={onOpenTicket} />;
   return <Panel>
     <h2>Description</h2>
     {ticket.description
       ? <Markdown source={ticket.description} onOpenTicket={onOpenTicket} />
       : <p className="prose">No description.</p>}
-    <h2>Desired behavior</h2><p className="prose">{ticket.desired_behavior || 'Not specified.'}</p>
-    <h2>Unacceptable behavior</h2><p className="prose">{ticket.unacceptable_behavior || 'Not specified.'}</p>
+    <h2>Desired behavior</h2><p className="prose">{ticket.desired_behavior ? rich(ticket.desired_behavior) : 'Not specified.'}</p>
+    <h2>Unacceptable behavior</h2><p className="prose">{ticket.unacceptable_behavior ? rich(ticket.unacceptable_behavior) : 'Not specified.'}</p>
     <h2>Required capabilities</h2><p className="prose">{capabilities.length
       ? capabilities.map(([role, skills], index) => <span key={role}>{index > 0 && ' · '}<RoleMark role={role} />{role}: {skills.join(', ')}</span>)
       : 'None.'}</p>
-    <h2>Acceptance criteria</h2><p className="prose">{ticket.acceptance || 'No criteria.'}</p>
-    <h2>Instructions</h2><p className="prose">{ticket.instructions || 'Use project defaults.'}</p>
-    <h2>Test instructions</h2><p className="prose">{ticket.test_instructions || 'Use project defaults.'}</p>
+    <h2>Acceptance criteria</h2><p className="prose">{ticket.acceptance ? rich(ticket.acceptance) : 'No criteria.'}</p>
+    <h2>Instructions</h2><p className="prose">{ticket.instructions ? rich(ticket.instructions) : 'Use project defaults.'}</p>
+    <h2>Test instructions</h2><p className="prose">{ticket.test_instructions ? rich(ticket.test_instructions) : 'Use project defaults.'}</p>
   </Panel>;
 }
 

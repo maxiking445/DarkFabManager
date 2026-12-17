@@ -1,5 +1,6 @@
-// What rendered Markdown may link to, and how DF-<id> references become links.
+// What rendered Markdown may link to, and how KEY-<id> references become links.
 import { routeHash } from '../../lib/navigation.ts';
+import { linkRanges, splitTokens, type Range, type Resolver } from '../../lib/references.ts';
 
 const ATTACHMENT = /^\/api\/attachments\/[0-9a-f-]{36}\.(png|jpg)$/;
 
@@ -10,38 +11,49 @@ export const safeImageUrl = (url: string) => ATTACHMENT.test(url) ? url : '';
 export const safeLinkUrl = (url: string) =>
   /^https?:\/\//i.test(url) || url.startsWith('#') || /^\/(?![/\\])/.test(url) ? url : '';
 
-export type LinkableTicket = { id: number; project_id: number };
-
-type Node = { type: string; value?: string; url?: string; children?: Node[] };
+type Node = { type: string; value?: string; url?: string; data?: object; children?: Node[] };
 
 /** Text inside these nodes is never turned into a ticket link. */
 const OPAQUE = new Set(['link', 'linkReference', 'code', 'inlineCode']);
 
-/** Remark plugin: links standalone `DF-<id>` references to tickets that exist. */
-export function remarkTicketLinks(tickets: LinkableTicket[]) {
-  const byId = new Map(tickets.map(ticket => [ticket.id, ticket]));
-  const split = (value: string): Node[] => {
-    const nodes: Node[] = [];
-    let done = 0;
-    for (const match of value.matchAll(/(?<![\w/-])DF-([1-9]\d*)(?![\w-])/g)) {
-      const ticket = byId.get(Number(match[1]));
-      if (!ticket) continue;
-      if (match.index > done) nodes.push({ type: 'text', value: value.slice(done, match.index) });
-      nodes.push({ type: 'link', url: routeHash('ticket', ticket.project_id, ticket.id), children: [{ type: 'text', value: match[0] }] });
-      done = match.index + match[0].length;
+/** Nodes whose text does not run on into their neighbours'. */
+const BLOCK = new Set(['paragraph', 'heading', 'tableCell', 'code', 'html', 'break']);
+
+/** Remark plugin: links `KEY-<id>` references that resolve to an existing ticket. */
+export function remarkTicketLinks(resolve: Resolver) {
+  const split = (value: string, ranges: Range[]): Node[] => splitTokens(value, resolve, ranges).map(segment => {
+    const text = { type: 'text', value: segment.text };
+    if (!('reference' in segment)) return text;
+    const { ticket, key } = segment.reference;
+    return {
+      type: 'link', url: routeHash('ticket', ticket.project_id, ticket.id), children: [text],
+      data: { hProperties: {
+        className: 'ticket-ref', dataTicketKey: key,
+        ariaLabel: `${key}-${ticket.id}: ${ticket.title} (${ticket.status.replaceAll('_', ' ')})`
+      } }
+    };
+  });
+  return () => (tree: unknown) => {
+    // URLs are matched against the visible text of the whole document, because formatting such as
+    // `_a_` splits one address into several text nodes.
+    let visible = '';
+    const found: { parent: Node; node: Node; start: number }[] = [];
+    const walk = (node: Node, opaque: boolean) => {
+      if (BLOCK.has(node.type)) visible += '\n';
+      if (node.value !== undefined) visible += node.value;
+      for (const child of node.children || []) {
+        if (child.type === 'text' && !opaque) found.push({ parent: node, node: child, start: visible.length });
+        walk(child, opaque || OPAQUE.has(child.type));
+      }
+      if (BLOCK.has(node.type)) visible += '\n';
+    };
+    walk(tree as Node, false);
+    const ranges = linkRanges(visible);
+    for (const { parent, node, start } of found) {
+      const local = ranges.map(([from, to]): Range => [from - start, to - start]);
+      parent.children!.splice(parent.children!.indexOf(node), 1, ...split(node.value || '', local));
     }
-    if (done < value.length) nodes.push({ type: 'text', value: value.slice(done) });
-    return nodes;
   };
-  const walk = (node: Node) => {
-    if (!node.children || OPAQUE.has(node.type)) return;
-    node.children = node.children.flatMap(child => {
-      if (child.type === 'text') return split(child.value || '');
-      walk(child);
-      return [child];
-    });
-  };
-  return () => (tree: unknown) => walk(tree as Node);
 }
 
 /** Card excerpt: images are shown by their alternative text instead of their URL. */
