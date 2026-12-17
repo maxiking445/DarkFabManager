@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 62,
+  "project_id": 1,
+  "title": "Show available provider usage and daily or weekly limits",
+  "description": "Request 10 from the user's feature list. The Providers view currently shows authentication and cooldowns, but no usage overview.",
+  "acceptance": "Supported providers show sourced usage and reset information. Unsupported or failed queries show a clear unavailable state. Expanding one provider does not change others.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Add an expandable usage section per provider showing consumed and remaining daily/weekly allowance as percentages when the provider exposes trustworthy data, with reset time and last update. For providers without an official usage source, display 'Usage unavailable' and avoid estimating from local runs.",
+  "unacceptable_behavior": "Invented percentages, presenting local token counts as account quota, or silently showing stale data as current.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

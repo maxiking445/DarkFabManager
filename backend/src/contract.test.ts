@@ -71,3 +71,10 @@ test('responses of the running server match the contract', async () => {
   assert.equal(state.tickets.find((t: any) => t.id === ticket.json.id).status, 'ready_check');
   assert.ok(agent.json.id && job.json.id);
 });
+
+test('provider usage matches the contract', async () => {
+  const response = await app.inject({ method: 'GET', url: '/api/providers/ollama/usage' });
+  const validate = new Ajv2020({ strict: false, validateFormats: false }).compile({ $ref: '#/components/schemas/ProviderUsage', components: spec.components });
+  assert.ok(validate(response.json()), JSON.stringify(validate.errors));
+  assert.equal((await app.inject({ method: 'GET', url: '/api/providers/nope/usage' })).statusCode, 404);
+});
