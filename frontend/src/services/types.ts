@@ -58,3 +58,4 @@ export type RoleDraft = {
 };
 export type QueueEntry = Schemas['QueueEntry'];
 export type McpStatus = Schemas['McpStatus'];
+export type ChatProposal = Schemas['ChatProposal'];

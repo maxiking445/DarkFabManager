@@ -1,0 +1,25 @@
+.chat-launcher{position:fixed;right:16px;bottom:16px;z-index:20;width:48px;height:48px;border-radius:50%;border:1px solid #926ef0;background:#7c56e8;color:#fff;font-size:19px;box-shadow:0 8px 24px #0006}
+.chat-panel{position:fixed;right:16px;bottom:74px;z-index:20;width:min(420px,calc(100vw - 32px));height:min(640px,calc(100dvh - 92px));display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:12px;box-shadow:0 20px 60px #0007;font-size:13px}
+.chat-heading{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.chat-heading small{display:block;color:var(--muted)}
+.chat-choice{display:grid;grid-template-columns:1fr 2fr;gap:8px}
+.chat-choice .field{margin:0;min-width:0}
+.chat-log{flex:1;min-height:0;overflow:auto;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:8px}
+.chat-empty{color:var(--muted);margin:0}
+.chat-message{padding:8px 10px;border-radius:8px;background:var(--subtle)}
+.chat-message.user{background:var(--highlight);align-self:flex-end;max-width:90%}
+.chat-message p,.chat-preview dd{white-space:pre-wrap;margin:0}
+.chat-preview{margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.chat-preview dt{margin-top:8px;color:var(--muted);font-size:11px;font-weight:700}
+.chat-preview .button-group{margin-top:10px}
+.chat-preview small{display:block;margin-top:8px;color:var(--muted)}
+.chat-input{display:flex;gap:8px;align-items:flex-end}
+.chat-input textarea{min-height:56px;max-height:160px;margin:0}
+.chat-panel .alert{margin:0}
+/* Keeps the launcher clear of the last row of a page and of dialog buttons. */
+.content{padding-bottom:80px}
+@media(max-width:1250px){.editor-dialog .dialog-actions{padding-right:72px}}
+.chat-panel textarea,.chat-panel select{background:var(--input);color:var(--text);border-color:var(--control)}
+.chat-panel .ghost{background:var(--subtle);color:var(--text);border-color:var(--line)}
+.chat-panel a{color:var(--accent)}
+.chat-panel button:disabled{opacity:.55;cursor:default}

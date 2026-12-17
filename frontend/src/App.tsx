@@ -4,6 +4,7 @@ import { Header } from './components/layout/Header.tsx';
 import { Notices } from './components/layout/Notices.tsx';
 import { Sidebar } from './components/layout/Sidebar.tsx';
 import { WorkspaceProvider } from './context/WorkspaceContext.tsx';
+import { ChatAssistant } from './features/chat/ChatAssistant.tsx';
 import { BoardView } from './features/board/BoardView.tsx';
 import { DecisionsView } from './features/decisions/DecisionsView.tsx';
 import { ProjectsView } from './features/projects/ProjectsView.tsx';
@@ -86,6 +87,7 @@ export function App() {
             void refresh();
           }} />}
       </main>
+      {loaded && <ChatAssistant projectId={projectId} projectName={project?.name} onSaved={refresh} />}
     </div>
   </WorkspaceProvider>;
 }

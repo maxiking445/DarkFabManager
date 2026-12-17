@@ -31,6 +31,12 @@ The app listens on `127.0.0.1:3000` by default. `npm run dev` starts the API and
 Run `npm test` for API, persistence and a complete simulated workflow using local Git and fake provider/GitHub CLIs. Run `npm run build` for TypeScript and frontend checks.
 Run `npx playwright install chromium` to install the test browser, then run `npm run test:dialogs` to check dialog placement and dismissal at desktop and narrow widths.
 
+## Assistant chat
+
+The button at the bottom right opens a chat in every view and dialog. Choose a signed-in Codex or Claude CLI, or an Ollama model. The assistant reads projects and tickets through the DarkFab MCP server and can create draft tickets or edit them. Each write is shown as a preview and runs only after you confirm it. Desired behavior, unacceptable behavior, acceptance criteria and description must be passages you wrote yourself (at least two words, one passage per field); the assistant asks for them instead of writing them and may only word the title. It cannot approve, move, merge or delete anything.
+
+The chat model itself has no tools: Claude runs without built-in tools or MCP servers, Codex runs in its read-only sandbox without shell or user configuration (so "provider default" is the CLI's built-in default model, not one set in `config.toml`). The conversation is kept in the browser tab per user and project. DarkFab has no sign-in or logout: it serves one local user, so the conversation ends with the tab or **New chat**. Previews are held in memory and expire when DarkFab restarts.
+
 ## Continuous integration
 
 CI runs on pull requests and pushes to `main`. Open the **verify** check in the pull request to see the first failing step and its logs.

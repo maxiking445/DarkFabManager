@@ -591,6 +591,37 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Ok' }
         '400': { $ref: '#/components/responses/Error' }
+  /api/chat/messages:
+    post:
+      tags: [integrations]
+      operationId: sendChatMessage
+      summary: Ask the chat assistant
+      description: Reads run through MCP at once. A write is only returned as a preview (`proposal`).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ChatRequest' } } } }
+      responses:
+        '200': { description: 'Answer of the assistant', content: { application/json: { schema: { $ref: '#/components/schemas/ChatResponse' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/chat/proposals/{id}/confirm:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [integrations]
+      operationId: confirmChatProposal
+      summary: Run a previewed write once
+      description: Confirming a preview again returns the first result, so an uncertain request can be repeated.
+      responses:
+        '200': { description: 'Saved ticket', content: { application/json: { schema: { $ref: '#/components/schemas/ChatResult' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/chat/proposals/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    delete:
+      tags: [integrations]
+      operationId: cancelChatProposal
+      summary: Discard a preview
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
   /mcp:
     get:
       tags: [integrations]
@@ -1140,6 +1171,51 @@ components:
         agents: { type: array, items: { $ref: '#/components/schemas/AgentProfile' } }
         jobs: { type: array, items: { $ref: '#/components/schemas/ScheduledJob' } }
         runs: { type: array, description: The latest 100 runs, items: { $ref: '#/components/schemas/Run' } }
+    ChatMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string, minLength: 1, maxLength: 8000 }
+    ChatRequest:
+      type: object
+      required: [provider, model, project_id, messages]
+      properties:
+        provider: { type: string, enum: [codex, claude, ollama] }
+        model: { type: string, maxLength: 100, description: Empty for the provider's default model }
+        project_id: { type: integer, minimum: 0, description: 'Selected project, 0 when there is none' }
+        messages: { type: array, minItems: 1, maxItems: 40, items: { $ref: '#/components/schemas/ChatMessage' } }
+    ChatProposal:
+      type: object
+      required: [id, tool, project_id, project_name, fields, changed]
+      properties:
+        id: { type: string }
+        tool: { type: string, enum: [create_ticket, update_ticket] }
+        project_id: { type: integer }
+        project_name: { type: string }
+        ticket_id: { type: integer, description: The edited ticket }
+        fields:
+          type: object
+          required: [title, description, desired_behavior, unacceptable_behavior, acceptance]
+          properties:
+            title: { type: string }
+            description: { type: string }
+            desired_behavior: { type: string }
+            unacceptable_behavior: { type: string }
+            acceptance: { type: string }
+        changed: { type: array, items: { type: string, enum: [title, description, desired_behavior, unacceptable_behavior, acceptance] } }
+    ChatResponse:
+      type: object
+      required: [reply]
+      properties:
+        reply: { type: string }
+        proposal: { $ref: '#/components/schemas/ChatProposal' }
+    ChatResult:
+      type: object
+      required: [ticket_id, project_id]
+      properties:
+        ticket_id: { type: integer }
+        project_id: { type: integer }
     ProviderStatus:
       type: object
       required: [available, detail, models]

@@ -91,6 +91,11 @@ export const api = {
     unwrap(client.POST('/api/roles/{role}/{project}/reset', { params: { path: { role, project } } })),
   saveSettings: (body: Body<'SettingsPatch'>) => unwrap(client.PUT('/api/settings', { body })),
 
+  // chat assistant
+  chat: (body: Body<'ChatRequest'>, signal: AbortSignal) => unwrap(client.POST('/api/chat/messages', { body, signal })),
+  confirmChatProposal: (id: string) => unwrap(client.POST('/api/chat/proposals/{id}/confirm', { params: { path: { id } } })),
+  cancelChatProposal: (id: string) => unwrap(client.DELETE('/api/chat/proposals/{id}', { params: { path: { id } } })),
+
   // integrations
   startLogin: (provider: string) => unwrap(client.POST('/api/login/{session}', { params: { path: { session: provider } } })),
   mcpStatus: () => unwrap(client.GET('/api/mcp/status')),
