@@ -36,6 +36,7 @@ export function useTicketSession(options: Options) {
   const [dialogNotice, setDialogNotice] = useState('');
   const [saving, setSaving] = useState(false);
   const [createdTicketId, setCreatedTicketId] = useState<number | null>(null);
+  const [pendingNavigation, setPendingNavigation] = useState<(() => void) | null>(null);
   const original = useRef<TicketDetail | null>(null);
   /** Element to focus when the dialog closes. */
   const trigger = useRef<HTMLElement | null>(null);
@@ -46,7 +47,19 @@ export function useTicketSession(options: Options) {
   const dirty = !!draft?.id && JSON.stringify(original.current) !== JSON.stringify(draft);
   const hasUnsavedTicket = !!selected && (dirty || !!comment);
   const isNewlyCreated = selected === createdTicketId;
-  const confirmNavigation = () => !saving && (!hasUnsavedTicket || window.confirm('Discard unsaved changes and comments?'));
+  const requestNavigation = (proceed: () => void) => {
+    if (saving) return false;
+    if (!hasUnsavedTicket) { proceed(); return true; }
+    setPendingNavigation(() => proceed);
+    return false;
+  };
+
+  const cancelNavigation = () => setPendingNavigation(null);
+  const discardNavigation = () => {
+    const proceed = pendingNavigation;
+    setPendingNavigation(null);
+    proceed?.();
+  };
 
   const ticketProject = ticket?.project_id ?? (parseRoute(hash).projectId || projectId);
 
@@ -67,8 +80,16 @@ export function useTicketSession(options: Options) {
     const restore = () => {
       const next = readLocation();
       const same = sameDestination(hash, next.hash, defaultProject);
-      if (!same && selected && !navigating.current && saving) {
-        history.pushState({ ticketOrigin: origin }, '', hash || location.pathname + location.search);
+      if (!same && selected && !navigating.current && (saving || hasUnsavedTicket)) {
+        // The hashchange has already moved to the destination. Replace that entry with the
+        // ticket so canceling does not destroy the browser's forward history.
+        history.replaceState({ ticketOrigin: origin }, '', hash || location.pathname + location.search);
+        if (hasUnsavedTicket && !saving) {
+          setPendingNavigation(() => () => {
+            navigating.current = true;
+            history.forward();
+          });
+        }
         return;
       }
       navigating.current = false;
@@ -80,7 +101,7 @@ export function useTicketSession(options: Options) {
     };
     window.addEventListener('hashchange', restore);
     return () => window.removeEventListener('hashchange', restore);
-  }, [hash, origin, selected, defaultProject, saving]);
+  }, [hash, origin, selected, defaultProject, saving, hasUnsavedTicket]);
 
   useEffect(() => {
     if (!hasUnsavedTicket && !(selected && saving)) return;
@@ -132,21 +153,29 @@ export function useTicketSession(options: Options) {
 
   function closeTicket() {
     if (navigating.current || saving) return;
-    if (origin !== null) {
-      navigating.current = true;
-      history.back();
-    } else {
-      history.replaceState(null, '', routeHash('board', projectId));
-      resetTicket();
-      setLocation(readLocation());
-    }
+    requestNavigation(() => {
+      if (origin !== null) {
+        navigating.current = true;
+        history.back();
+      } else {
+        history.replaceState(null, '', routeHash('board', projectId));
+        resetTicket();
+        setLocation(readLocation());
+      }
+    });
   }
 
   /** Click handler for links leaving the dialog (work history): confirms unsaved work first. */
   function followRun(event: MouseEvent<HTMLAnchorElement>) {
     if (!isPlainClick(event)) return;
-    if (navigating.current || !confirmNavigation()) {
+    if (navigating.current || saving) {
       event.preventDefault();
+      return;
+    }
+    if (hasUnsavedTicket) {
+      event.preventDefault();
+      const href = event.currentTarget.href;
+      requestNavigation(() => { navigating.current = true; window.location.assign(href); });
       return;
     }
     navigating.current = true;
@@ -185,7 +214,8 @@ export function useTicketSession(options: Options) {
   return {
     act, detail, draft, setDraft, preview, setPreview, comment, setComment,
     dialogError, setDialogError, dialogNotice, saving, dirty, original, trigger, sessionId,
-    ticketProject, isNewlyCreated, openTicket, showTicket, closeTicket, followRun, saveTicket
+    ticketProject, isNewlyCreated, pendingNavigation, cancelNavigation, discardNavigation,
+    openTicket, showTicket, closeTicket, followRun, saveTicket
   };
 }
 

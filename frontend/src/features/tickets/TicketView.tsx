@@ -24,7 +24,8 @@ export function TicketView({ id, loaded, session }: Props) {
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const {
     act, detail, draft, setDraft, preview, setPreview, comment, setComment, dialogError, setDialogError, dialogNotice,
-    saving, original, trigger, sessionId, ticketProject, isNewlyCreated, closeTicket, followRun, showTicket, saveTicket
+    saving, original, trigger, sessionId, ticketProject, isNewlyCreated, pendingNavigation, cancelNavigation,
+    discardNavigation, closeTicket, followRun, showTicket, saveTicket
   } = session;
   const ticketExists = state.tickets.some(t => t.id === id);
   const sessionAtRender = sessionId.current;
@@ -80,6 +81,10 @@ export function TicketView({ id, loaded, session }: Props) {
       }}>Delete</Button>}>
       <p>This permanently deletes the ticket, including its comments, run history, checks, links and dependencies. This cannot be undone.</p>
       {comment && <p>The unsent comment will be discarded.</p>}
+    </Dialog>}
+    {pendingNavigation && <Dialog title="Discard unsaved work?" description="Your unsaved ticket edits or comment will be discarded." onDismiss={cancelNavigation}
+      dismissLabel="Stay" actions={<Button variant="danger" onClick={discardNavigation}>Discard</Button>}>
+      <p>Stay to keep working, or discard the changes and continue navigating.</p>
     </Dialog>}
   </TicketDialog>;
 }

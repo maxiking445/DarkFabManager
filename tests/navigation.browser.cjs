@@ -93,14 +93,16 @@ test('workspace links open independent tabs and ticket history preserves the boa
   const comment = dialog.getByPlaceholder('Add a comment or answer a question…');
   await comment.fill('Unsaved comment');
   const workLink = dialog.getByRole('link', { name: /#13/ });
-  page.once('dialog', prompt => prompt.dismiss());
   await workLink.click();
+  const discardPrompt = page.getByRole('dialog', { name: 'Discard unsaved work?' });
+  await discardPrompt.getByRole('button', { name: 'Stay', exact: true }).click();
   assert.equal(page.url(), workspace + ticketHash);
   const workTab = await openInNewTab(context, workLink, '#/runs/13?project=2');
   await workTab.getByText('Example output', { exact: false }).waitFor();
   assert.equal(await comment.inputValue(), 'Unsaved comment');
   await workTab.close();
   await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('dialog', { name: 'Discard unsaved work?' }).getByRole('button', { name: 'Discard', exact: true }).click();
   await page.waitForURL(workspace + '#/board?project=2');
   await runs.getByRole('heading', { name: 'Runs', exact: true }).waitFor();
   await page.goForward();
