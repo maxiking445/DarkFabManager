@@ -3,12 +3,8 @@ import type { AgentDraft, JobDraft, ProjectDraft, TicketDraft } from '../service
 export function emptyProject(): ProjectDraft {
   return {
     id: 0, name: '', repo_path: '', github_repo: '', target_branch: 'main',
-    definition: {
-      purpose: '', audience: '', behavior: '', scope: '', boundaries: '', languages: '', frameworks: '', runtime: '',
-      packageManager: '', database: '', architecture: '', conventions: '', installCommand: '', startCommand: '',
-      buildCommand: '', testCommand: '', testEnvironment: '', qualityRules: '', requiredChecks: [], workerLimit: 2,
-      mergeMethod: 'squash', codeReview: false, notes: ''
-    }
+    // Only values the user enters are sent, so that a brief saved in the repository is not overwritten.
+    definition: {}
   };
 }
 

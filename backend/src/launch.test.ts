@@ -1,6 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -102,4 +102,57 @@ test('an unsupported target keeps the ticket in draft until the target changes',
 test('an unknown launch format is rejected', async () => {
   const response = await call('POST', '/api/projects', { name: 'Bad', repo_path: repository('bad'), definition: { launch: { format: 'exe' } } });
   assert.equal(response.status, 400);
+});
+
+test('a submitted definition merges with the saved brief and updates the repository file', async () => {
+  const repo_path = repository('saved');
+  const file = join(repo_path, '.darkfab', 'project.json');
+  mkdirSync(join(repo_path, '.darkfab'), { recursive: true });
+  writeFileSync(file, JSON.stringify({ definition: { purpose: 'Saved purpose', workerLimit: 5, requiredChecks: ['verify'], custom: 1 } }));
+  const created = await call('POST', '/api/projects', {
+    name: 'Saved', repo_path, definition: { purpose: '', requiredChecks: [], notes: 'New', launch: { format: 'cli' } }
+  });
+  const expected = async (notes: string, format: string) => {
+    for (const definition of [await brief(created.json.id), JSON.parse(readFileSync(file, 'utf8')).definition]) {
+      assert.deepEqual([definition.purpose, definition.workerLimit, definition.requiredChecks, definition.custom, definition.notes, definition.launch.format],
+        ['Saved purpose', 5, ['verify'], 1, notes, format]);
+    }
+  };
+  await expected('New', 'cli');
+  await call('PUT', `/api/projects/${created.json.id}`, { name: 'Saved', repo_path, definition: { notes: '', launch: { format: 'web' } } });
+  await expected('', 'web');
+});
+
+test('edited drafts follow a changed target and deleted deliverables are recreated', async () => {
+  const repo_path = repository('edited');
+  const created = await call('POST', '/api/projects', { name: 'Edited', repo_path, definition: { launch: { format: 'desktop' } } });
+  const id = created.json.id;
+  const save = (launch: Record<string, unknown>) => call('PUT', `/api/projects/${id}`, { name: 'Edited', repo_path, definition: { launch } });
+  const [ticket] = tickets(id);
+  const edit = await call('PUT', `/api/tickets/${ticket.id}`, {
+    title: ticket.title, description: `${ticket.description}\n\nMy extra step`, desired_behavior: ticket.desired_behavior,
+    unacceptable_behavior: ticket.unacceptable_behavior, acceptance: ticket.acceptance, instructions: ticket.instructions
+  });
+  assert.equal(edit.status, 200);
+  assert.ok(tickets(id)[0].revision > 1);
+
+  await save({ format: 'desktop', platform: 'windows' });
+  let [changed] = tickets(id);
+  assert.match(changed.description, /^Limitation: A build for windows/);
+  for (const field of ['description', 'acceptance', 'unacceptable_behavior']) {
+    assert.ok(changed[field].includes(`windows ${runtime.architecture}`), field);
+  }
+  assert.match(changed.description, /My extra step/);
+  assert.equal((await call('POST', `/api/tickets/${ticket.id}/approve`)).status, 409);
+
+  await save({ format: 'desktop', platform: 'linux' });
+  [changed] = tickets(id);
+  assert.doesNotMatch(changed.description + changed.acceptance + changed.instructions, /windows|Limitation|launch-limitation/i);
+  assert.match(changed.description, /My extra step/);
+
+  assert.equal((await call('DELETE', `/api/tickets/${ticket.id}`)).status, 200);
+  assert.equal(tickets(id).length, 0);
+  await save({ format: 'desktop', platform: 'linux' });
+  await save({ format: 'desktop', platform: 'linux' });
+  assert.equal(tickets(id).length, 1);
 });

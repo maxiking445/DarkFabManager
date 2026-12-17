@@ -1,5 +1,4 @@
 // Records the launch format in the project brief and creates the matching draft deliverable ticket.
-import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {
   launchFormats, launchLimitation, normalizeArchitecture, type Launch, type LaunchFormat, type LaunchRuntime
@@ -45,10 +44,13 @@ export function normalizeLaunch(input: unknown, runtime = launchRuntime()): Laun
   return launch;
 }
 
+const targetOf = (launch: Launch, runtime: LaunchRuntime) =>
+  `${launch.platform || runtime.platform} ${launch.architecture || runtime.architecture}`;
+
 function deliverable(launch: Launch, definition: Record<string, any>, runtime: LaunchRuntime) {
   const format = launch.format as Exclude<LaunchFormat, 'undecided'>;
   const limitation = launchLimitation(launch, runtime);
-  const requestedTarget = `${launch.platform || runtime.platform} ${launch.architecture || runtime.architecture}`;
+  const requestedTarget = targetOf(launch, runtime);
   const known = (command: unknown, fallback: string) => typeof command === 'string' && command.trim() ? `\`${command.trim()}\`` : fallback;
   const install = known(definition.installCommand, 'choose and document the dependency install command');
   const build = known(definition.buildCommand, 'choose and document the build command');
@@ -100,34 +102,64 @@ function deliverable(launch: Launch, definition: Record<string, any>, runtime: L
   return {
     title: kind.title,
     description,
-    desired: kind.goal,
-    unacceptable: `Delivering a different launch format or target than requested (${format}, ${requestedTarget}), or claiming support for a binary format that was not built and tested.`,
+    desired_behavior: kind.goal,
+    unacceptable_behavior: `Delivering a different launch format or target than requested (${format}, ${requestedTarget}), or claiming support for a binary format that was not built and tested.`,
     acceptance: [`Build for ${requestedTarget} succeeds and the artifact is at the documented location.`, kind.delivery, `Smoke test passes: ${kind.smoke}`].join('\n'),
     instructions: [marker(format), limitation ? `${LIMITATION_MARKER} Keep this ticket in Draft until the target is supported or changed.` : '']
       .filter(Boolean).join('\n')
   };
 }
 
+/** Brings target and limitation of an edited draft up to date while keeping every other edit. */
+function retarget(ticket: Record<string, any>, launch: Launch, previous: Launch | undefined, runtime: LaunchRuntime) {
+  const target = targetOf(launch, runtime);
+  const limitation = launchLimitation(launch, runtime);
+  const written = /^Target: (.+?)\.?$/m.exec(ticket.description)?.[1];
+  const stale = written ?? targetOf(previous ?? launch, runtime);
+  const replace = (text: string) => text.replaceAll(stale, () => target);
+  let description = replace(ticket.description.split('\n')
+    .filter((line: string) => !line.startsWith(LIMITATION_NOTE)).join('\n').trim());
+  if (!written) description = `Target: ${target}.\n\n${description}`;
+  const instructions = ticket.instructions.split('\n').filter((line: string) => !line.includes(LIMITATION_MARKER));
+  if (limitation) instructions.push(`${LIMITATION_MARKER} Keep this ticket in Draft until the target is supported or changed.`);
+  return {
+    title: ticket.title,
+    description: [limitation && LIMITATION_NOTE + limitation, description].filter(Boolean).join('\n\n'),
+    desired_behavior: replace(ticket.desired_behavior),
+    unacceptable_behavior: replace(ticket.unacceptable_behavior),
+    acceptance: replace(ticket.acceptance),
+    instructions: instructions.join('\n')
+  };
+}
+
 /**
- * Creates the draft deliverable ticket when a launch format is newly selected and none exists yet.
- * An untouched generated draft follows later changes of the brief.
+ * Keeps one deliverable ticket for the selected launch format: creates the draft when none exists (also after it was
+ * deleted), regenerates an untouched draft and moves an edited draft to a changed target.
  */
 export function syncDeliverableTicket(projectId: number, previous: Launch | undefined) {
   const project = row('SELECT * FROM projects WHERE id=?', projectId)!;
   const definition = parse<Record<string, any>>(project.definition, {});
   const launch: Launch | undefined = definition.launch;
-  if (!launch || launch.format === 'undecided' || isDeepStrictEqual(previous, launch)) return;
-  const spec = deliverable(launch, definition, launchRuntime());
+  if (!launch || launch.format === 'undecided') return;
+  const runtime = launchRuntime();
+  const spec = deliverable(launch, definition, runtime);
   const existing = row('SELECT * FROM tickets WHERE project_id=? AND (instr(instructions,?)>0 OR title=?) ORDER BY id LIMIT 1',
     projectId, marker(launch.format), spec.title);
-  const values = [spec.title, spec.description, spec.desired, spec.unacceptable, spec.acceptance, spec.instructions];
-  if (existing) {
-    const untouched = existing.status === 'draft' && existing.revision === 1 && existing.instructions.includes(marker(launch.format));
-    if (untouched) run('UPDATE tickets SET title=?,description=?,desired_behavior=?,unacceptable_behavior=?,acceptance=?,instructions=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', ...values, existing.id);
-  } else if (previous?.format !== launch.format) {
+  if (!existing) {
     excludeTicketFiles(project.repo_path);
-    run('INSERT INTO tickets(title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,project_id) VALUES (?,?,?,?,?,?,?)', ...values, projectId);
+    run('INSERT INTO tickets(title,description,desired_behavior,unacceptable_behavior,acceptance,instructions,project_id) VALUES (?,?,?,?,?,?,?)',
+      ...Object.values(spec), projectId);
+    return;
   }
+  const marked = existing.instructions.includes(marker(launch.format));
+  // Tickets without the marker or a target line were written by hand and are never rewritten.
+  if (existing.status !== 'draft' || !(marked || /^Target: /m.test(existing.description))) return;
+  const targetChanged = previous?.format !== launch.format || targetOf(previous, runtime) !== targetOf(launch, runtime);
+  const next = marked && existing.revision === 1 ? spec
+    : targetChanged ? retarget(existing, launch, previous, runtime) : null;
+  if (!next || Object.entries(next).every(([column, value]) => existing[column] === value)) return;
+  run('UPDATE tickets SET title=?,description=?,desired_behavior=?,unacceptable_behavior=?,acceptance=?,instructions=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',
+    ...Object.values(next), existing.id);
 }
 
 /** Why a draft deliverable ticket may not be approved yet; '' when nothing blocks it. */

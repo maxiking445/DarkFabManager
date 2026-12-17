@@ -77,7 +77,7 @@ Create named agent profiles with animal avatars and assign them by role in the t
 
 ### Launch format
 
-The project form asks how the finished application should be started or delivered: desktop executable, web app, CLI, a custom format or undecided. The answer is stored as `launch` (`format`, `platform`, `architecture`, `notes`) in the project brief. Each newly selected format gets one draft deliverable ticket. Binaries can only be built for the system DarkFab runs on (Linux x86_64 or arm64; no cross-builds, Windows or macOS). A ticket for another target stays in Draft until the target is changed, or the ticket is edited to resolve the limitation.
+The project form asks how the finished application should be started or delivered: desktop executable, web app, CLI, a custom format or undecided. The answer is stored as `launch` (`format`, `platform`, `architecture`, `notes`) in the project brief. Saving the project creates one draft deliverable ticket for the selected format if it has none (also after deleting it). Changing the target updates the target and limitation of a draft ticket, including an edited one. Binaries can only be built for the system DarkFab runs on (Linux x86_64 or arm64; no cross-builds, Windows or macOS). A ticket for another target stays in Draft until the target is changed, or the ticket is edited to resolve the limitation.
 
 ## Self-repair and retries
 
