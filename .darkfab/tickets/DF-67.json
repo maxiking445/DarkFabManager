@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 67,
+  "project_id": 1,
+  "title": "Download a project archive without GitHub",
+  "description": "Request 15 from the user's feature list. Projects created inside Docker need a way to deliver files without a GitHub repository; complements DF-13.",
+  "acceptance": "A project without GitHub can be downloaded as a ZIP and opened locally. The archive contains its project files and excludes internal/secret files. Errors are shown if no checkout exists.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Add Download project to Projects. Produce a ZIP of the project's current working files from its managed Docker checkout and stream it to the browser. Exclude credentials, Git internals and DarkFab private state; show the export source and time.",
+  "unacceptable_behavior": "Requiring a GitHub repository, archiving files outside the selected project, or exposing credentials/private state.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}
