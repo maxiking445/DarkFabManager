@@ -50,6 +50,18 @@ paths:
       summary: Availability, login state and models of every provider
       responses:
         '200': { description: 'Providers by name (codex, claude, ollama, github)', content: { application/json: { schema: { $ref: '#/components/schemas/Providers' } } } }
+  /api/providers/{provider}/usage:
+    parameters:
+      - { name: provider, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [integrations]
+      operationId: getProviderUsage
+      summary: Daily and weekly allowance of the signed-in plan, cached for five minutes
+      parameters:
+        - { name: refresh, in: query, required: false, description: Query the provider even when the cached reading is fresh, schema: { type: boolean } }
+      responses:
+        '200': { description: 'Usage, or why it is unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ProviderUsage' } } } }
+        '404': { $ref: '#/components/responses/Error' }
   /api/profile:
     put:
       tags: [system]
@@ -1387,6 +1399,29 @@ components:
               until: { type: string, description: ISO time when one probe run is allowed again }
               reason: { type: string }
               attempts: { type: integer, description: Consecutive limit errors; the pause grows with it }
+    ProviderUsage:
+      type: object
+      required: [provider, status, windows, updatedAt, stale, source, reason]
+      properties:
+        provider: { type: string }
+        status: { type: string, enum: [available, unavailable], description: Result of the latest query }
+        windows:
+          type: array
+          description: 'Reported windows. With status unavailable these are the previous reading and `stale` is true.'
+          items:
+            type: object
+            required: [period, scope, usedPercent, remainingPercent, resetsAt]
+            properties:
+              period: { type: string, enum: [daily, weekly] }
+              scope: { type: string, description: 'Model or limit the window applies to, empty when not named' }
+              usedPercent: { type: number, minimum: 0 }
+              remainingPercent: { type: number, minimum: 0, maximum: 100 }
+              resetsAt: { type: [string, 'null'], format: date-time }
+        updatedAt: { type: [string, 'null'], format: date-time }
+        stale: { type: boolean }
+        source: { type: [string, 'null'] }
+        reason: { type: [string, 'null'], description: Sanitized explanation when unavailable }
+
     Providers:
       type: object
       description: Keyed by provider name (codex, claude, ollama, github)
