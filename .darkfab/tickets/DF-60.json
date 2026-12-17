@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 60,
+  "project_id": 1,
+  "title": "Attach agent browser screenshots to ticket comments",
+  "description": "Request 8 from the user's feature list. DF-16 provides Headless Chromium; this ticket adds evidence sharing from agent runs.",
+  "acceptance": "An agent can post a screenshot from a browser run and the user can view it in the ticket. The image survives a restart. Unsupported or oversized files fail with a clear error.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Let an agent capture a screenshot with the container's headless Chromium and attach it to a ticket comment. Store the image in DarkFab's persistent Docker data and render a thumbnail with full-size view in ticket comments. Associate the file with the ticket and run.",
+  "unacceptable_behavior": "Host filesystem paths in comments, broken images after container restart, unbounded file uploads, or exposing unrelated local files.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

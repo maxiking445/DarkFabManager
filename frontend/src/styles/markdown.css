@@ -13,6 +13,7 @@
 .markdown .task-list-item { list-style: none; }
 .markdown-blocked { color: var(--muted); font-style: italic; }
 .comment .markdown { margin: 8px 0 0; font-size: 12px; }
+.comment .markdown p { white-space: normal; }
 .markdown-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .markdown-toolbar [role="group"] { display: flex; gap: 4px; }
 .markdown-toolbar button[aria-pressed="true"] { background: var(--highlight); }
