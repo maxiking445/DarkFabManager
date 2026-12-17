@@ -45,26 +45,30 @@ const SECRET_CONTENT = [
 const PASSWORD_NAME = '(?:passw(?:or)?d|passphrase|pwd)';
 const TOKEN_NAME = '(?:secret(?:[_-]?(?:access[_-]?)?key)?|token|api[_-]?key)';
 // A type that may stand between the name and the sign, such as `Optional[bytes]` or Go's `string`.
-const ANNOTATION = `(?:\\s*[?!]?\\s*:\\s*[A-Za-z_&*\\[][\\w.\\[\\]<>|&*' \\t]{0,80}?(?=\\s*=)|[ \\t]+(?:string|\\[\\]byte)(?=\\s*=))?`;
+const ANNOTATION = `(?:\\s*[?!]?\\s*:\\s*[A-Za-z_&*\\[][\\w.\\[\\]<>|&*' \\t]{0,80}?(?=\\s*=)|[ \\t]+(?:string|\\[\\]byte|u?int(?:8|16|32|64)?|float(?:32|64))(?=\\s*=))?`;
 /** The name, an optional closing quote or bracket and type annotation, then the assignment sign. */
 const assigned = (name: string) => `${name}["'\`]?\\]?(?:\\[\\w*\\])?${ANNOTATION}\\s*(?::=|=>|[:=])\\s*`;
 // What may stand between the sign and a literal: brackets, calls that only convert it, or an environment fallback.
-const WRAPPER = '(?:(?:(?:new\\s+)?(?:bytes|bytearray|str|String(?:::from)?|SecretStr|SecretBytes|Buffer\\.from|\\[\\]byte)\\s*)?\\(\\s*' +
+const WRAPPER = '(?:(?:(?:new\\s+)?(?:bytes|bytearray|str|String(?:::from)?|u?int(?:8|16|32|64)?|float|Number|BigInt|Decimal|SecretStr|SecretBytes|Buffer\\.from|\\[\\]byte)\\s*)?\\(\\s*' +
   '|(?:os\\.)?(?:getenv|environ\\.get)\\(\\s*["\'][^"\'\\r\\n]{0,100}["\']\\s*,\\s*' +
   '|[\\w.\\[\\]()"\']{1,100}?\\s*(?:\\|\\||\\?\\?|\\bor\\b)\\s*){0,4}';
 // String prefixes such as Python's b"" and rb"", C's L"" and u8"", C#'s @"" and $"", and Rust's r#"".
 const PREFIX = '(?:(?:u8|rb|br|rf|fr|[rbufln])(?=["\'#])|@\\$?|\\$@?)?#{0,5}';
 const quoted = (min: number) => `${WRAPPER}${PREFIX}("""|'''|["'\`])((?:(?!\\1)[^\\r\\n]){${min},10000})\\1`;
-// Any quoted password counts; tokens and keys need 8 characters, to leave short labels alone.
-const QUOTED_ASSIGNMENTS = [
+// A number is a literal even without quotes: decimal, hex, octal or binary, with separators and type suffixes.
+const numeric = (min: number) => `${WRAPPER}[+-]?(?=[\\w.']{${min}})((?:0[xob][\\da-f_']+|\\.?\\d[\\d_']*(?:\\.\\d*)?(?:e[+-]?\\d+)?)[a-z]{0,3})(?![\\w.])`;
+// Any quoted or numeric password counts; tokens and keys need 8 characters, to leave short labels and limits alone.
+const LITERAL_ASSIGNMENTS = [
   new RegExp(assigned(PASSWORD_NAME) + quoted(1), 'gi'),
   new RegExp(assigned(TOKEN_NAME) + quoted(8), 'gi'),
+  new RegExp(assigned(PASSWORD_NAME) + numeric(1), 'gi'),
+  new RegExp(assigned(TOKEN_NAME) + numeric(8), 'gi'),
   new RegExp(`<(?:${PASSWORD_NAME}|${TOKEN_NAME})>([^<\\r\\n]{1,10000})</`, 'gi')
 ];
 // Without quotes: "name=value" to the end of the line, or "name: value" as a single word.
 const UNQUOTED_ASSIGNMENTS = [PASSWORD_NAME, TOKEN_NAME].map(name =>
-  new RegExp(`${name}(?:[ \\t]*=[ \\t]*|[ \\t]*:[ \\t]+(?=\\S+[ \\t]*$))([^\\s"'\`=>].{0,500})`, 'gim'));
-// In source code an unquoted value is a variable or a type, not a literal.
+  new RegExp(`${name}(?:[ \\t]*=[ \\t]*|[ \\t]*:[ \\t]+(?=\\S+(?:[ \\t]+#.*|[ \\t]*)$))([^\\s"'\`=>].{0,500})`, 'gim'));
+// In source code an unquoted word is a variable or a type, not a literal; numbers are matched above.
 const SOURCE_FILE = /\.([cm]?[jt]sx?|py|rb|go|java|kt|rs|c|h|cc|cpp|hpp|cs|php|swift|scala|vue|svelte|html?|s?css)$/i;
 // References and blanks that stand in for a value.
 const PLACEHOLDER = /^(\$\{[^}]*\}|\$[A-Za-z_]\w*|\{\{[^}]*\}\}|<[^>]*>|\*+|null|none|true|false|~)[,;]?$/i;
@@ -72,7 +76,7 @@ const PLACEHOLDER = /^(\$\{[^}]*\}|\$[A-Za-z_]\w*|\{\{[^}]*\}\}|<[^>]*>|\*+|null
 export function containsSecret(content: Buffer, path: string) {
   // Dropping NUL bytes also reveals UTF-16 encoded text.
   const text = content.toString('latin1').replaceAll('\0', '');
-  const assignments = SOURCE_FILE.test(path) ? QUOTED_ASSIGNMENTS : [...QUOTED_ASSIGNMENTS, ...UNQUOTED_ASSIGNMENTS];
+  const assignments = SOURCE_FILE.test(path) ? LITERAL_ASSIGNMENTS : [...LITERAL_ASSIGNMENTS, ...UNQUOTED_ASSIGNMENTS];
   return SECRET_CONTENT.some(rule => rule.test(text)) || assignments.some(rule => {
     for (const match of text.matchAll(rule)) if (!PLACEHOLDER.test(match.at(-1)!.trim())) return true;
     return false;

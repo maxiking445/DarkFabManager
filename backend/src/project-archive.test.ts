@@ -116,7 +116,13 @@ test('detects password and token assignments, but not references or placeholders
     ['settings.py', `config = {b"password": b"${password}"}`], ['a.ts', `const password = process.env.DB_PASSWORD || '${password}';`],
     ['a.c', `const char password[] = L"${password}";`], ['a.cs', `var password = @"${password}";`],
     ['a.rs', `const PASSWORD: &str = r#"${password}"#;`], ['a.go', `var password string = "${password}"`],
-    ['a.go', `password := []byte("${password}")`], ['a.java', `String password = new String("${password}");`]
+    ['a.go', `password := []byte("${password}")`], ['a.java', `String password = new String("${password}");`],
+    ...['12345678901234567890', '1234', '-12345678', '0xDEADBEEF', '1_234_567', '123456789n', '12345678L', '(12345678)',
+      'int("12345678")', 'int(12345678)', 'os.getenv("DB_PASSWORD", 12345678)'].map(value => ['settings.py', `password = ${value}`]),
+    ['settings.py', 'password: int = 12345678901234567890'], ['settings.py', 'connect(password=12345678)'],
+    ['a.ts', 'const config = { password: 12345678901234567890 };'], ['a.go', 'var password int64 = 12345678'],
+    ['a.json', '{"password": 12345678901234567890}'], ['a.py', 'API_KEY = 12345678901234567890'],
+    ['a.yml', 'password: hunter2 # production']
   ]) assert.ok(containsSecret(Buffer.from(content), file), `${file}: ${content}`);
   assert.ok(containsSecret(Buffer.from(`password="${password}"`, 'utf16le'), 'settings.txt'), 'UTF-16');
   for (const [file, content] of [
@@ -126,19 +132,21 @@ test('detects password and token assignments, but not references or placeholders
     ['README.md', 'Password: enter the one you chose.\n'], ['a.json', '{"password": ""}'],
     ['a.py', 'password = os.getenv("DB_PASSWORD")\npassword = os.environ["DB_PASSWORD"]\npassword = b""\npassword = input("Password: ")'],
     ['a.ts', 'const password = process.env.DB_PASSWORD || "";\nif (typeof password === "string") use(password);'],
-['a.txt', 'https://example.com:8080/@user']
+['a.txt', 'https://example.com:8080/@user'],
+    ['a.py', 'password_min_length = 12\nif password == 1234: pass\ntoken = 0\nmax_token = 4096'],
+    ['a.ts', 'const password = passwords[0];\nconst token = tokens.at(12345678);']
   ]) assert.ok(!containsSecret(Buffer.from(content), file), `${file}: ${content}`);
 });
 
 test('refuses to export a plain password in a settings file', async () => {
   const root = join(dir, 'data', 'repos', 'password');
   const id = await createProject(root);
-  for (const [file, content] of [['settings.txt', 'password="correcthorsebatterystaple"\n'], ['settings.py', 'password = b"correcthorsebatterystaple"\n']]) {
+  for (const [file, content] of [['settings.txt', 'password="correcthorsebatterystaple"\n'], ['settings.py', 'password = b"correcthorsebatterystaple"\n'], ['settings.py', 'password = 12345678901234567890\n']]) {
     write(root, file, content);
     const response = await download(id);
     assert.equal(response.statusCode, 422);
     assert.ok(response.json().error.includes(`${file} appears to contain a secret`), response.body);
-    assert.ok(!response.body.includes('correcthorse'));
+    assert.ok(!/correcthorse|1234567890/.test(response.body));
     rmSync(join(root, file));
   }
 });
