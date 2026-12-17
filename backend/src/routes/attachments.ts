@@ -4,11 +4,12 @@ import { createReadStream, existsSync, mkdirSync, renameSync, writeFileSync } fr
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { bad } from '../http.ts';
-import { imageInfo, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE } from '../services/images.ts';
+import { decodes, imageInfo, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE } from '../services/images.ts';
 
 const NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg)$/;
 const TOO_LARGE = 'Image is larger than 5 MiB';
 const UNSUPPORTED = 'Only PNG and JPEG images are supported';
+const INVALID = 'The file is not a valid PNG or JPEG image';
 
 const directory = () => resolve(process.env.DATA_DIR || './data', 'attachments');
 
@@ -25,11 +26,12 @@ export async function attachmentRoutes(app: FastifyInstance) {
   app.post('/api/attachments', { bodyLimit: MAX_IMAGE_BYTES }, async (req, reply) => {
     const data = req.body;
     if (!Buffer.isBuffer(data)) return bad(reply, UNSUPPORTED, 415);
-    const image = imageInfo(data);
-    if (!image || image.type !== req.headers['content-type']) return bad(reply, 'The file is not a valid PNG or JPEG image');
+    const image = await imageInfo(data);
+    if (!image || image.type !== req.headers['content-type']) return bad(reply, INVALID);
     if (image.width > MAX_IMAGE_SIDE || image.height > MAX_IMAGE_SIDE) {
       return bad(reply, `Image dimensions exceed ${MAX_IMAGE_SIDE}x${MAX_IMAGE_SIDE}`);
     }
+    if (!await decodes(data)) return bad(reply, INVALID);
     const name = `${randomUUID()}.${image.type === 'image/png' ? 'png' : 'jpg'}`;
     const path = join(directory(), name);
     mkdirSync(directory(), { recursive: true });
