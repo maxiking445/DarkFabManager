@@ -139,3 +139,32 @@ test('blocks tokens in commit messages and allows ordinary references to secrets
   git(repo, '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '--allow-empty', '-m', `use ghp_${'b'.repeat(36)}`);
   assert.match((await preview(id)).blockers.join(), /messages of commits/);
 });
+
+test('blocks committed database passwords by file name and by content', async () => {
+  const { repo, id } = await project('database');
+  // Assembled at run time so that no password-shaped text is stored in this repository.
+  const value = ['hunter', '2x'].join('');
+  commit(repo, 'config/database.yml', `production:\n  password: ${value}\n`);
+  const found = ['docker-compose.yml', 'app.properties', 'settings.py', 'config.json', 'notes.md'];
+  commit(repo, found[0], `environment:\n  - POSTGRES_PASSWORD=${value}\n`);
+  commit(repo, found[1], `spring.datasource.password=${value} # main\n`);
+  commit(repo, found[2], `DB = {'PASSWORD': '${value}'}\n`);
+  commit(repo, found[3], `{"dbPassword": "${value}"}\n`);
+  commit(repo, found[4], `postgres://app:${value}@db:5432/app\n`);
+  git(repo, 'rm', '-q', found[0]);
+  git(repo, '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-m', 'remove');
+  const view = await preview(id);
+  const [files, passwords] = view.blockers;
+  assert.match(files, /hold credentials.*config\/database\.yml/);
+  for (const file of ['config/database.yml', ...found]) assert.ok(passwords.includes(file), file);
+  assert.equal((await publish(id, 'database', view.commit)).statusCode, 409);
+  assert.ok(!existsSync(join(hub, 'me', 'database.git')));
+});
+
+test('allows password fields that hold no literal password', async () => {
+  const { repo, id } = await project('no-passwords');
+  commit(repo, 'login.ts', "const password = req.body.password;\nconst user = { password: '', kind: 'password' };\nif (password === 'abc') {}\n");
+  commit(repo, 'compose.yml', 'POSTGRES_PASSWORD: ${DB_PASSWORD}\npassword: <%= ENV["DB"] %>\npassword: null\nPOSTGRES_PASSWORD_FILE: /run/secrets/db\n');
+  commit(repo, 'README.md', 'Set postgres://user:<password>@host/db\n');
+  assert.deepEqual((await preview(id)).blockers, []);
+});

@@ -21,7 +21,7 @@ const CREDENTIAL = new RegExp('(^|/)(' + [
   '\\.env(\\.[^/]*)?', '[^/]*\\.env', '\\.envrc', '\\.npmrc', '\\.netrc', '_netrc', '\\.pypirc', '\\.git-credentials', '\\.pgpass', '\\.my\\.cnf', '\\.htpasswd',
   '\\.aws/(credentials|config)', '\\.azure/(accessTokens|msal_token_cache)\\.json', '\\.docker/config\\.json', '\\.dockercfg', '\\.kube/config', 'kubeconfig',
   'id_(rsa|dsa|ecdsa|ed25519)(_sk)?', 'credentials', '\\.?credentials\\.(json|ya?ml|xml|csv|ini)', 'secrets?\\.(json|ya?ml|toml|ini|env)',
-  'application_default_credentials\\.json', 'service[-_]?account[^/]*\\.json', 'client_secret[^/]*\\.json', 'auth\\.json', 'hosts\\.yml',
+  'config/database\\.ya?ml', 'application_default_credentials\\.json', 'service[-_]?account[^/]*\\.json', 'client_secret[^/]*\\.json', 'auth\\.json', 'hosts\\.yml',
   '[^/]*\\.(pem|key|p12|pfx|ppk|jks|keystore|kdbx|tfstate|tfvars)(\\.backup)?'
 ].join('|') + ')$', 'i');
 const TEMPLATE = /\.(example|sample|template|dist)$/i;
@@ -33,6 +33,23 @@ const SECRET_TOKEN = [
 ].join('|');
 /** Credential settings with a literal value (matched ignoring case). */
 const SECRET_SETTING = '(aws_?secret_?access_?key|secret_?access_?key|aws_?session_?token|client_?secret|accountkey)["\']?[[:space:]]*[:=][[:space:]]*["\']?[A-Za-z0-9/+_~-]{32,}';
+
+// Passwords have no fixed shape: git finds candidate lines, which are then checked for a literal value.
+/** POSIX extended regular expression for `git log -G`, matched ignoring case. */
+const PASSWORD_CANDIDATE = '(password|passwd|pwd)["\'`]?[[:space:]]*[:=]|://[^/[:space:]]*:[^/[:space:]]+@';
+/** `password = "value"` in any file, also with a type annotation. */
+const QUOTED_PASSWORD = /(?:password|passwd|pwd)["'`]?\]?(?:\s*:\s*\w+(?=\s*=))?\s*(?:=>|:=|[:=])\s*(["'`])((?:(?!\1)\S){3,})\1/i;
+/** `password: value` without quotes, which is only a literal in configuration files. */
+const PLAIN_PASSWORD = /^\s*(?:-\s+)?(?:export\s+|ENV\s+)?[\w.-]*(?:password|passwd|pwd)\s*[:=]\s*([^\s"'`#]{3,})\s*(?:#.*)?$/i;
+const CONFIG_FILE = /(\.(ya?ml|ini|properties|conf|cfg|cnf|toml|env)|(^|\/)(\.env|Dockerfile)[^/]*)$/i;
+const URL_PASSWORD = /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|amqps?)(?:\+\w+)?:\/\/[^/\s:@"']*:([^/\s@"']+)@/i;
+/** References to a value stored elsewhere and obvious placeholders. */
+const PLACEHOLDER = /^([$<{%!*&|>[]|\/run\/secrets\/|(null|nil|none|true|false|string|undefined|change[-_]?me|x+|~)[,;]?$)/i;
+
+function hasPassword(file: string, line: string) {
+  const values = [QUOTED_PASSWORD.exec(line)?.[2], URL_PASSWORD.exec(line)?.[1], CONFIG_FILE.test(file) ? PLAIN_PASSWORD.exec(line)?.[1] : undefined];
+  return values.some(value => value !== undefined && !PLACEHOLDER.test(value));
+}
 
 async function exec(bin: string, args: string[], cwd: string, timeout = 120000) {
   const result = await command(bin, args, cwd, timeout);
@@ -79,6 +96,12 @@ async function inspect(p: any) {
     const search = async (...pattern: string[]) => paths(await git(cwd, ...log, '--text', ...pattern, commit));
     const secrets = [...new Set([...await search(`-G${SECRET_TOKEN}`), ...await search('--regexp-ignore-case', `-G${SECRET_SETTING}`)])];
     if (secrets.length) blockers.push(`Possible access tokens or private keys were found in the history of: ${list(secrets)}. Remove them from the history before publishing.`);
+    const passwords: string[] = [];
+    for (const file of await search('--regexp-ignore-case', `-G${PASSWORD_CANDIDATE}`)) {
+      const patch = await git(cwd, 'log', '-m', '--root', '--no-renames', '--no-textconv', '--no-ext-diff', '--no-color', '--text', '--format=', '-p', '--unified=0', commit, '--', `:(literal)${file}`);
+      if (patch.split('\n').some(line => line.startsWith('+') && !line.startsWith('+++ ') && hasPassword(file, line.slice(1)))) passwords.push(file);
+    }
+    if (passwords.length) blockers.push(`Possible passwords were found in the history of: ${list(passwords)}. Remove them from the history before publishing.`);
     // Commit messages are pushed as well.
     const messages = (await git(cwd, 'log', '-E', `--grep=${SECRET_TOKEN}`, '--format=%h', commit)).split('\n').filter(Boolean);
     if (messages.length) blockers.push(`Possible access tokens or private keys were found in the messages of commits: ${list(messages)}. Remove them from the history before publishing.`);
