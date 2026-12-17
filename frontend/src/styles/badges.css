@@ -6,3 +6,5 @@
 .muted{color:#7d8295!important}
 .run-error{border-left:3px solid #ffadad;background:#4b2930;color:#ffadad;padding:8px 10px;margin-bottom:10px;border-radius:5px}
 .run-error pre{margin:6px 0 0;color:#ffd0d0}
+.badge.disabled{color:#c4c8d6;background:#353849}
+.badge.unverified{color:#ffd299;background:#4c3a2a}

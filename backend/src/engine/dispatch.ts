@@ -3,6 +3,7 @@ import type { Role } from '../agents.ts';
 import { effective, missingCapabilities, project, roleSettings } from './context.ts';
 import { pauseReason } from './cooldown.ts';
 import { publish, setting, update } from './events.ts';
+import { providerDisabled } from './providers.ts';
 import { activeTicketRun, syncAssignee } from './assignees.ts';
 import { perform } from './runner.ts';
 import { nextRole, QUEUE_GROUPS, requiredDone, workerCandidates } from './queue-order.ts';
@@ -48,7 +49,7 @@ export function dispatchWorkers() {
         const projectLimit=Number(parse<any>(project(ticket).definition,{}).workerLimit||2);
         if(role==='implement'&&Number(row("SELECT COUNT(*) AS n FROM runs r JOIN tickets t ON t.id=r.ticket_id WHERE r.status='running' AND r.role='implement' AND t.project_id=?",ticket.project_id)?.n||0)>=projectLimit) continue;
         const { provider, model }=roleSettings(ticket,role);
-        if(pauseReason(provider,model)) continue;
+        if(providerDisabled(provider)||pauseReason(provider,model)) continue;
         const providerLimits=parse<any>(setting('providerLimits'),{});
         if(providerLimits[provider]&&Number(row("SELECT COUNT(*) AS n FROM runs WHERE status='running' AND provider=?",provider)?.n||0)>=Number(providerLimits[provider])) continue;
         if(role==='implement'&&ticket.flag==='dependency') update(ticket.id,status);

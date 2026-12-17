@@ -2,8 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { rows } from '../db.ts';
 import { listAgents } from '../profiles.ts';
 import { availability } from '../agents.ts';
-import { listeners, tick } from '../engine/index.ts';
-import { clearCooldown, cooldowns } from '../engine/cooldown.ts';
+import { listeners, resumeAll, tick } from '../engine/index.ts';
+import { cooldowns, retryCooldown } from '../engine/cooldown.ts';
+import { AGENT_PROVIDERS, providerDisabled, setProviderEnabled } from '../engine/providers.ts';
 import { bad, body } from '../http.ts';
 import { jobView, projectView, runView, settings, ticketListView } from '../serializers.ts';
 import { saveUserProfile, userProfile, userProfileSchema } from '../user-profile.ts';
@@ -49,13 +50,35 @@ export async function systemRoutes(app: FastifyInstance) {
     for (const { provider, ...pause } of cooldowns()) {
       if (result[provider]) (result[provider].paused ??= []).push(pause);
     }
+    for (const provider of AGENT_PROVIDERS) {
+      if (result[provider]) result[provider].enabled = !providerDisabled(provider);
+    }
     return result;
   });
 
-  app.post('/api/providers/:provider/resume', async (req: any) => {
-    clearCooldown(String(req.params.provider), String(body(req).model ?? ''));
+  app.put('/api/providers/:provider/enabled', async (req: any, reply) => {
+    const provider = String(req.params.provider), { enabled } = body(req);
+    if (!AGENT_PROVIDERS.includes(provider)) return bad(reply, 'This provider cannot be switched', 404);
+    if (typeof enabled !== 'boolean') return bad(reply, 'enabled must be true or false');
+    setProviderEnabled(provider, enabled);
+    publish('ticket', {});
+    if (enabled) void tick();
+    return { ok: true };
+  });
+
+  app.post('/api/providers/:provider/resume', async (req: any, reply) => {
+    const provider = String(req.params.provider);
+    if (providerDisabled(provider)) return bad(reply, 'Enable the provider before retrying', 409);
+    retryCooldown(provider, String(body(req).model ?? ''));
+    publish('ticket', {});
     void tick();
     return { ok: true };
+  });
+
+  app.post('/api/workers/resume', async () => {
+    const result = resumeAll();
+    publish('ticket', {});
+    return result;
   });
 
   // Server-sent events: live run output and "something changed" pings.

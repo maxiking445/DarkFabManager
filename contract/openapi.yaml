@@ -547,10 +547,39 @@ paths:
     post:
       tags: [integrations]
       operationId: resumeProviderModel
-      summary: End a quota pause early so the model is used again
+      summary: Allow one trial run now; the quota pause is only removed when it succeeds
       requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { model: { type: string } } } } } }
       responses:
         '200': { $ref: '#/components/responses/Ok' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/providers/{provider}/enabled:
+    parameters:
+      - { name: provider, in: path, required: true, schema: { type: string, enum: [codex, claude, ollama] } }
+    put:
+      tags: [integrations]
+      operationId: setProviderEnabled
+      summary: Manually allow or block new work for a provider; running work finishes
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/workers/resume:
+    post:
+      tags: [runs]
+      operationId: resumeAllWorkers
+      summary: Retry every paused model of the enabled providers once and dispatch eligible tickets
+      responses:
+        '200':
+          description: What was retried
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [retried, schedulerPaused]
+                properties:
+                  retried: { type: integer, description: Paused models that may run one trial now }
+                  schedulerPaused: { type: boolean, description: True when nothing starts until the scheduler is resumed }
   /api/queue:
     get:
       tags: [runs]
@@ -1284,17 +1313,19 @@ components:
         authenticated: { type: boolean }
         detail: { type: string }
         models: { type: array, items: { type: string } }
+        enabled: { type: boolean, description: Manual dispatch switch; absent for GitHub }
         paused:
           type: array
           description: Models the dispatcher does not use right now because the provider reported a quota or rate limit
           items:
             type: object
-            required: [model, until, reason, attempts]
+            required: [model, until, reason, attempts, unverified]
             properties:
               model: { type: string, description: Empty for the provider's default model }
               until: { type: string, description: ISO time when one probe run is allowed again }
               reason: { type: string }
-              attempts: { type: integer, description: Consecutive limit errors; the pause grows with it }
+              attempts: { type: integer, description: Consecutive limit errors or inconclusive trials; the pause grows with it }
+              unverified: { type: boolean, description: True when no result has shown yet whether the provider accepts work again }
     Providers:
       type: object
       description: Keyed by provider name (codex, claude, ollama, github)

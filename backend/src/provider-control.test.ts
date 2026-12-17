@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+test('provider switches block new work, and only a successful trial ends a quota pause', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'darkfab-providers-'));
+  // A stand-in for the Codex CLI whose behaviour is chosen per step.
+  const answer = JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify({ outcome: 'pass', summary: 'Clear', evidence: [], questions: [], conflicts: [] }) } });
+  writeFileSync(join(dir, 'answer'), answer + '\n');
+  writeFileSync(join(dir, 'codex'), `#!/bin/sh
+cat >/dev/null
+sleep 0.3
+case "$(cat '${dir}/mode')" in
+  quota) echo 'Usage limit reached. Try again in 2 hours.' >&2; exit 1 ;;
+  broken) echo 'segmentation fault' >&2; exit 1 ;;
+  *) cat '${dir}/answer' ;;
+esac
+`);
+  chmodSync(join(dir, 'codex'), 0o755);
+  const path = process.env.PATH;
+  Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test', PATH: `${dir}:${path}` });
+  const mode = (value: string) => writeFileSync(join(dir, 'mode'), value);
+
+  const { app } = await import('./index.ts');
+  const { run, row, rows, setting } = await import('./db.ts');
+  const { queue, tick } = await import('./engine/index.ts');
+  const { cooldowns } = await import('./engine/cooldown.ts');
+  t.after(async () => { process.env.PATH = path; await app.close(); rmSync(dir, { recursive: true, force: true }); });
+
+  const call = async (method: 'PUT' | 'POST', url: string, payload?: object) => app.inject({ method, url, payload });
+  const running = () => rows("SELECT * FROM runs WHERE status='running'");
+  const runs = () => Number(row('SELECT COUNT(*) AS n FROM runs')!.n);
+  const settle = async () => { while (running().length) await new Promise(resolve => setTimeout(resolve, 20)); };
+
+  run("INSERT INTO projects(name,repo_path) VALUES ('Example',?)", dir);
+  run("UPDATE settings SET value=? WHERE key='limits'", JSON.stringify({ clarify: 3, implement: 0, test: 0 }));
+  const add = () => Number(run("INSERT INTO tickets(project_id,title,status) VALUES (1,'T','ready_check')").lastInsertRowid);
+
+  assert.equal((await call('PUT', '/api/providers/github/enabled', { enabled: false })).statusCode, 404);
+  assert.equal((await call('PUT', '/api/providers/codex/enabled', {})).statusCode, 400);
+  assert.equal((await call('PUT', '/api/providers/codex/enabled', { enabled: false })).statusCode, 200);
+  assert.deepEqual(JSON.parse(setting('disabledProviders')), ['codex'], 'the switch is persisted');
+  const first = add();
+  mode('quota');
+  await tick();
+  await call('POST', '/api/workers/resume');
+  assert.equal(runs(), 0, 'a disabled provider gets no work');
+  assert.match(queue()[0].reason, /Provider codex is disabled/);
+  assert.equal((await call('POST', '/api/providers/codex/resume', { model: '' })).statusCode, 409);
+
+  // Enabling dispatches at once; running work survives disabling and its quota error is still recorded.
+  await call('PUT', '/api/providers/codex/enabled', { enabled: true });
+  assert.equal(running().length, 1);
+  await call('PUT', '/api/providers/codex/enabled', { enabled: false });
+  assert.equal(running().length, 1, 'the active run is not cleared');
+  await settle();
+  const [pause] = cooldowns();
+  assert.match(pause.reason, /Usage limit reached/);
+  assert.ok(new Date(pause.until).getTime() - Date.now() > 115 * 60_000, 'paused until the reported reset');
+  assert.equal(pause.unverified, false);
+
+  assert.equal((await call('POST', '/api/workers/resume')).json().retried, 0, 'disabled providers are skipped');
+  assert.equal(cooldowns()[0].until, pause.until);
+  await call('PUT', '/api/providers/codex/enabled', { enabled: true });
+  assert.equal(runs(), 1, 'enabling respects the cooldown');
+
+  // Resume all allows exactly one trial, also when pressed twice. A failed trial proves nothing.
+  add(); add();
+  mode('broken');
+  assert.equal((await call('POST', '/api/workers/resume')).json().retried, 1);
+  await call('POST', '/api/workers/resume');
+  assert.equal(running().length, 1);
+  await settle();
+  assert.equal(runs(), 2, 'no retry loop after an inconclusive trial');
+  assert.equal(cooldowns()[0].unverified, true);
+  assert.ok(new Date(cooldowns()[0].until) > new Date());
+
+  // A renewed quota error pauses again.
+  mode('quota');
+  await call('POST', '/api/workers/resume');
+  await settle();
+  assert.equal(runs(), 3);
+  assert.equal(cooldowns()[0].unverified, false);
+  assert.ok(row('SELECT 1 FROM tickets WHERE id=?', first));
+
+  mode('ok');
+  await call('POST', '/api/workers/resume');
+  assert.equal(running().length, 1, 'still a single trial');
+  assert.equal(cooldowns().length, 1, 'not recovered before the trial has succeeded');
+  await settle();
+  assert.equal(cooldowns().length, 0);
+});

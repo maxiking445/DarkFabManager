@@ -11,7 +11,7 @@ import { finishAgentAssignment } from './assignees.ts';
 import { git, keepUnfinishedWork, merging, pushBranch, setAsideLeftovers, workspace } from './git.ts';
 import { failTicket, needHuman } from './retry.ts';
 import { createPr, merge, routeConflict, routeFailedChecks } from './pull-requests.ts';
-import { clearCooldown, requeueAfterQuota } from './cooldown.ts';
+import { clearCooldown, deferTrial, providerAnswered, requeueAfterQuota } from './cooldown.ts';
 import { controllers } from './run-control.ts';
 import { captureAccess, revokeCaptureGrants } from '../services/capture-grants.ts';
 import { tick } from './scheduler.ts';
@@ -69,6 +69,7 @@ export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,
     requeueAfterQuota(id,ticket,record.role,output.summary);
     return false;
   }
+  if(providerAnswered(output)) clearCooldown(record.provider,record.model);
   if(output.outcome==='pass'&&!(await unresolvedConflicts(cwd)).length) {
     await git(['add','-A'],cwd);
     if(await merging(cwd)) await git([...identity,'commit','--no-edit'],cwd);
@@ -120,6 +121,8 @@ export async function perform(id:number) {
     const overrides=Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null));
     let output=await executeAgent({role,provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt+capture.prompt,env:capture.env,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
     if(controller.signal.aborted) throw Error('Run cancelled by user');
+    // Judged before the manager's own checks below, which say nothing about the provider.
+    const answered=providerAnswered(output);
     if(role==='test'&&output.outcome==='pass') {
       const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
       const checks=await structuredChecks(ticket,p,cwd,id,head,base);
@@ -136,7 +139,8 @@ export async function perform(id:number) {
     output=redactOutput(output);
     event(id,'result',output.summary);
     if(output.outcome!=='pass') event(id,'error',failureReport(request,output));
-    if(output.errorType!=='quota'&&classify(output.summary)!=='quota') clearCooldown(record.provider,record.model);
+    if(answered) clearCooldown(record.provider,record.model);
+    else if(output.errorType!=='quota'&&classify(output.summary)!=='quota') deferTrial(record.provider,record.model);
     await applyResult(ticket,p,role,output,id,cwd);
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output.outcome==='pass'?output:{...output,request}),id);
   } catch(e) {
@@ -144,6 +148,7 @@ export async function perform(id:number) {
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',category==='cancelled'?'cancelled':'blocked',json({error:message,request}),id);
     event(id,'error',failureReport(request,{summary:message}));
     if(category==='quota') { requeueAfterQuota(id,ticket,role,message); return; }
+    if(category!=='cancelled') deferTrial(record.provider,record.model);
     failTicket(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
   } finally { revokeCaptureGrants(id); controllers.delete(id); publish('ticket',{ticketId:ticket.id}); void tick(); }
 }

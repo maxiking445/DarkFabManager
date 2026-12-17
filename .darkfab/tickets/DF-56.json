@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 56,
+  "project_id": 1,
+  "title": "Resume workers after quota limits and manage provider availability",
+  "description": "Request 4 from the user's feature list. Quota recovery currently leaves work stalled. Keep the existing per-model cooldown behavior but make recovery and provider control explicit.",
+  "acceptance": "Manual disable persists and blocks new dispatch; enabling resumes eligibility. Resume all triggers a safe dispatch attempt without duplicating runs. A renewed quota error pauses that provider/model again and shows the reason and retry time.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "Add a Resume all workers action in Runs that rechecks paused providers and dispatches eligible queued tickets. Allow each provider to be manually enabled or disabled in Providers; disabled providers receive no new work. On a new quota error, pause the affected provider/model again until its reported reset time or an explicit retry. If the provider exposes no reliable quota probe, use a bounded retry and report that availability is unverified.",
+  "unacceptable_behavior": "Starting work on a manually disabled provider, infinite retry loops, clearing an active run, or claiming quota has recovered without a successful check.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

@@ -1,10 +1,14 @@
 import { row, rows, run } from '../db.ts';
 import type { Role } from '../agents.ts';
+import { classify } from '../process.ts';
 import { update } from './events.ts';
 
-export type Cooldown = { provider: string; model: string; until: string; reason: string; attempts: number };
+export type Cooldown = { provider: string; model: string; until: string; reason: string; attempts: number; unverified: boolean };
 
 const MIN = 60_000;
+const backoffMs = (attempts: number) => Math.min(120, 5 * 2 ** (attempts - 1)) * MIN;
+/** Upper bound for a reported reset time; long enough for weekly limits. */
+const MAX_REPORTED_WAIT = 7 * 24 * 60 * MIN;
 const UNIT_MS: Record<string, number> = { s: 1000, m: MIN, h: 60 * MIN };
 const unitOf = (text: string) => UNIT_MS[text[0].toLowerCase()];
 
@@ -34,19 +38,42 @@ export function parseResetTime(message: string, now = new Date()): Date | undefi
 export function pauseAgent(provider: string, model: string, message: string, now = new Date()): Cooldown {
   const attempts = Number(row('SELECT attempts FROM agent_cooldowns WHERE provider=? AND model=?', provider, model)?.attempts || 0) + 1;
   const reported = parseResetTime(message, now);
-  const backoff = Math.min(120, 5 * 2 ** (attempts - 1)) * MIN;
-  // A reported reset time is trusted but kept within one minute and six hours.
-  const wait = reported ? Math.min(6 * 60 * MIN, Math.max(MIN, reported.getTime() - now.getTime())) : backoff;
-  const cooldown = { provider, model, until: new Date(now.getTime() + wait).toISOString(), reason: message.replace(/\s+/g, ' ').trim().slice(0, 240), attempts };
-  run('INSERT OR REPLACE INTO agent_cooldowns(provider,model,until,reason,attempts) VALUES (?,?,?,?,?)', cooldown.provider, cooldown.model, cooldown.until, cooldown.reason, cooldown.attempts);
+  // A reported reset time is trusted but kept within one minute and seven days.
+  const wait = reported ? Math.min(MAX_REPORTED_WAIT, Math.max(MIN, reported.getTime() - now.getTime())) : backoffMs(attempts);
+  const cooldown = { provider, model, until: new Date(now.getTime() + wait).toISOString(), reason: message.replace(/\s+/g, ' ').trim().slice(0, 240), attempts, unverified: false };
+  run('INSERT OR REPLACE INTO agent_cooldowns(provider,model,until,reason,attempts,unverified) VALUES (?,?,?,?,?,0)', cooldown.provider, cooldown.model, cooldown.until, cooldown.reason, cooldown.attempts);
   return cooldown;
 }
 
+/** An explicit retry ends the waiting time, not the pause: one trial run decides what happens next. */
+export function retryCooldown(provider: string, model: string, now = new Date()) {
+  run('UPDATE agent_cooldowns SET until=?,unverified=1 WHERE provider=? AND model=?', now.toISOString(), provider, model);
+}
+
+/** A trial that neither succeeded nor hit the limit proves nothing: wait longer before the next one. */
+export function deferTrial(provider: string, model: string, now = new Date()) {
+  const cooldown = row('SELECT until,attempts FROM agent_cooldowns WHERE provider=? AND model=?', provider, model);
+  if (!cooldown || new Date(cooldown.until) > now) return;
+  const attempts = Number(cooldown.attempts) + 1;
+  run('UPDATE agent_cooldowns SET until=?,attempts=?,unverified=1 WHERE provider=? AND model=?', new Date(now.getTime() + backoffMs(attempts)).toISOString(), attempts, provider, model);
+}
+
+/**
+ * Whether the provider demonstrably accepted the work. A provider that cannot be probed is only
+ * known to be available again after such a result; failed CLI calls and limit errors do not count.
+ */
+export function providerAnswered(output: { outcome: string; summary: string; errorType?: string; diagnostics?: string }) {
+  return output.outcome !== 'blocked' || (!output.errorType && !output.diagnostics && classify(output.summary) !== 'quota');
+}
+
+/** Only call after a confirmed success. */
 export function clearCooldown(provider: string, model: string) {
   run('DELETE FROM agent_cooldowns WHERE provider=? AND model=?', provider, model);
 }
 
-export const cooldowns = () => rows('SELECT provider,model,until,reason,attempts FROM agent_cooldowns ORDER BY provider,model') as Cooldown[];
+/** Current pauses. After the waiting time is over, availability stays unverified until a trial succeeds. */
+export const cooldowns = (now = new Date()) => rows('SELECT provider,model,until,reason,attempts,unverified FROM agent_cooldowns ORDER BY provider,model')
+  .map(entry => ({ ...entry, unverified: !!entry.unverified || new Date(entry.until) <= now }) as Cooldown);
 
 /**
  * Why work for this agent must not start now, or undefined when it may.

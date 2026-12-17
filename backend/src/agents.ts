@@ -32,7 +32,7 @@ const schema = { type:'object', properties:{outcome:{type:'string',enum:['pass',
 export function valid(value: any): value is AgentOutput { return value && ['pass','fail','blocked'].includes(value.outcome) && typeof value.summary==='string' && ['evidence','questions','conflicts'].every(k=>Array.isArray(value[k])&&value[k].every((x:any)=>typeof x==='string')); }
 function parseOutput(text: string): AgentOutput | undefined { const match=text.match(/\{[\s\S]*\}/); if(!match) return; try { const obj=JSON.parse(match[0]); return valid(obj)?obj:undefined; } catch { return; } }
 export async function availability() {
-  const result: Record<string,{available:boolean; authenticated?:boolean; detail:string; models:string[]; paused?:{model:string;until:string;reason:string;attempts:number}[]}> = {};
+  const result: Record<string,{available:boolean; authenticated?:boolean; detail:string; models:string[]; enabled?:boolean; paused?:{model:string;until:string;reason:string;attempts:number;unverified:boolean}[]}> = {};
   for (const [name,args] of Object.entries({codex:['--version'],claude:['--version']})) {
     try { const r=await command(name,args,process.cwd(),10000); result[name]={available:r.code===0,detail:(r.stdout||r.stderr).trim().split('\n')[0],models:[]};
       if(r.code===0) { const status=await command(name,name==='codex'?['login','status']:['auth','status'],process.cwd(),10000);

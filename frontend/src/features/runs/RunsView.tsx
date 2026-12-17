@@ -20,9 +20,14 @@ export function RunsView({ queue, expandedRun, events, placeholder }: Props) {
   const paused = !!state.settings.paused;
   return <Page>
     <PageTitle eyebrow="AUTOMATION" title="Runs" description="Live agent activity and saved results."
-      actions={<Button onClick={() => act(() => api.saveSettings({ paused: !paused }), paused ? 'Scheduler resumed' : 'Scheduler paused')}>
-        {paused ? 'Resume scheduler' : 'Pause scheduler'}
-      </Button>} />
+      actions={<>
+        <Button onClick={() => act(() => api.resumeAllWorkers(), paused
+          ? 'Retry requested. The scheduler is paused, so nothing starts until you resume it.'
+          : 'Paused providers are being retried and eligible tickets dispatched')}>Resume all workers</Button>
+        <Button onClick={() => act(() => api.saveSettings({ paused: !paused }), paused ? 'Scheduler resumed' : 'Scheduler paused')}>
+          {paused ? 'Resume scheduler' : 'Pause scheduler'}
+        </Button>
+      </>} />
     <Tabs active={queue ? 'queue' : 'runs'} tabs={[
       { id: 'runs', label: 'Runs', href: routeHash('runs', projectId) },
       { id: 'queue', label: 'Waiting for a worker', href: routeHash('runs', projectId, 'queue') }
