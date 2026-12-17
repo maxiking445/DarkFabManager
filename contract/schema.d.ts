@@ -526,7 +526,72 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * @description JSON adds a human text comment. Multipart attaches one screenshot from a running agent run and
+         *     needs an upload token (`Authorization: Bearer`), which only the manager's capture helper receives.
+         *     The image must be a single-frame PNG or JPEG of at most 5 MiB, 4096 pixels per side and 16777216 pixels.
+         */
         post: operations["addTicketComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/screenshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Used by a running agent run. The manager captures the page with headless Chromium and attaches it
+         *     to a ticket comment. Needs the run's request token (`Authorization: Bearer`); it cannot upload images.
+         */
+        post: operations["requestTicketScreenshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        get: operations["getTicketAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/attachments/{attachmentId}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        get: operations["getTicketAttachmentThumbnail"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1238,6 +1303,17 @@ export interface components {
             role_name?: string;
             body: string;
             created_at: string;
+            attachment?: components["schemas"]["Attachment"] | null;
+        };
+        Attachment: {
+            id: number;
+            run_id: number;
+            width: number;
+            height: number;
+            url: string;
+            thumbnail_url: string;
+            /** @description False when a stored file is missing */
+            available: boolean;
         };
         Check: {
             id: number;
@@ -2363,11 +2439,105 @@ export interface operations {
                 "application/json": {
                     body: string;
                 };
+                "multipart/form-data": {
+                    body: string;
+                    runId: number;
+                    /** Format: binary */
+                    screenshot: string;
+                };
             };
         };
         responses: {
             201: components["responses"]["Ok"];
             400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    requestTicketScreenshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description http or https only */
+                    url: string;
+                    body: string;
+                    width?: number;
+                    height?: number;
+                    fullPage?: boolean;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getTicketAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Full-size screenshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getTicketAttachmentThumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Thumbnail fitted within 320x180 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            404: components["responses"]["Error"];
         };
     };
     moveTicket: {
