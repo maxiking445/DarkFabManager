@@ -4,27 +4,17 @@
   "project_id": 1,
   "title": "Remove Priority form Ticket as field",
   "description": "Remove Priority form Ticket as field",
-  "acceptance": "SUPERSEDING DECISION (DF-44, owner, 2026-12-15): Priority is removed entirely from UI, API and scheduling. Accept when the Priority field is absent from UI, API and scheduling, and waiting tickets are ordered by approval time, then ID, until the explicit queue ordering of DF-51 supersedes that order.\n\nOriginal acceptance (historical, superseded, no longer applies): Remove Priority form Ticket as field",
+  "acceptance": "Remove Priority form Ticket as field",
   "instructions": "",
   "test_instructions": "",
   "priority": 2,
   "role_models": {},
   "check_config": {},
   "ticket_type": "feature",
-  "desired_behavior": "SUPERSEDING DECISION (DF-44, owner, 2026-12-15): Priority is removed entirely from UI, API and scheduling. Remove the Priority field from UI, API and scheduling. Order by approval time, then ID, until DF-51 adds persisted queue order. DF-48 means moving a ticket to the front of its current status queue, without any P1 field.\n\nOriginal desired_behavior (historical, superseded, no longer applies): Remove Priority form Ticket as field",
-  "unacceptable_behavior": "SUPERSEDING DECISION (DF-44, owner, 2026-12-15): Priority is removed entirely from UI, API and scheduling. Reject any remaining Priority field, input or API property, any scheduling by priority, and any order other than approval time then ID unless it is the explicit queue order of DF-51 (including moves made under DF-48).\n\nOriginal unacceptable_behavior (historical, superseded, no longer applies): Remove Priority form Ticket as field",
+  "desired_behavior": "Remove Priority form Ticket as field",
+  "unacceptable_behavior": "Remove Priority form Ticket as field",
   "agent_assignments": {},
   "review_agents": [],
   "required_capabilities": {},
-  "dependencies": [],
-  "amendments": [
-    {
-      "date": "2026-12-15",
-      "source": "DF-44",
-      "decision": "Owner decision (recorded under explicit delegation): Priority is removed entirely from UI, API and scheduling. Baseline queue order is approval time, then ID, until explicit queue ordering exists (DF-51 controls persisted queue order). DF-48 means move to front of the current status queue, without any P1 field.",
-      "supersedes": "The original acceptance, desired_behavior and unacceptable_behavior (kept unchanged as historical record) both require and forbid removing Priority; they are superseded: removing Priority is required, and retaining it in UI, API or scheduling is unacceptable.",
-      "acceptance": "Priority field absent from UI, API and scheduling; runner orders by approved_at then id.",
-      "rejection": "Any remaining Priority field, input, API property or scheduling ordering by priority; any ordering other than approval time then ID before DF-51."
-    }
-  ]
+  "dependencies": []
 }
