@@ -1,5 +1,6 @@
 // Display helpers for the scheduler table. All dates are shown in the job's timezone.
 import { cronError, describeCron, nextCron } from '@darkfab/contract/cron';
+import { runBadge } from '@darkfab/contract/run-state';
 import type { ScheduledJob } from '../services/types.ts';
 
 type Timing = Pick<ScheduledJob, 'utc_time' | 'timezone' | 'last_date' | 'cron' | 'next_run'>;
@@ -87,13 +88,5 @@ export function previewSchedule(draft: Timing, mode: 'daily' | 'cron', now = new
   return { error: '', description: describeSchedule(job), next: nextOccurrence(job, now), offset: zoneOffset(job, now) };
 }
 
-const STATUS_LABELS: Record<string, string> = {
-  pass: 'Passed', fail: 'Failed', failed: 'Failed', blocked: 'Blocked', cancelled: 'Cancelled',
-  running: 'Running', queued: 'Queued', interrupted: 'Interrupted'
-};
-
-/** Badge class and label of a run. Generic completed statuses are described by their outcome. */
-export function runOutcome(run: { status: string; outcome?: string | null }) {
-  const key = (run.status === 'completed' || run.status === 'done') && run.outcome ? run.outcome : run.status;
-  return { key, label: STATUS_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replaceAll('_', ' ') };
-}
+/** Badge class and label of a job's last run, using the run taxonomy. */
+export const runOutcome = (run: { status: string; verdict?: string | null }) => runBadge(run);

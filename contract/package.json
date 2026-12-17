@@ -9,6 +9,7 @@
       "types": "./schema.d.ts"
     },
     "./ticket-status": "./ticket-status.ts",
+    "./run-state": "./run-state.ts",
     "./role-icons": "./role-icons.ts",
     "./cron": "./cron.ts"
   },

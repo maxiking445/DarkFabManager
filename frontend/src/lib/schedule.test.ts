@@ -25,8 +25,11 @@ test('start times are converted from UTC to the job timezone', () => {
 });
 
 test('run statuses are humanized', () => {
-  assert.equal(runOutcome({ status: 'pass' }).label, 'Passed');
-  assert.equal(runOutcome({ status: 'completed', outcome: 'fail' }).label, 'Failed');
+  assert.equal(runOutcome({ status: 'complete', verdict: 'pass' }).label, 'Complete');
+  assert.equal(runOutcome({ status: 'complete', verdict: 'test_failed' }).label, 'Test failed');
+  assert.equal(runOutcome({ status: 'complete', verdict: 'review_rejected' }).label, 'Review rejected');
+  assert.equal(runOutcome({ status: 'complete', verdict: 'repair_requested' }).label, 'Repair requested');
+  assert.equal(runOutcome({ status: 'failed' }).label, 'Failed');
   assert.equal(runOutcome({ status: 'running' }).label, 'Running');
 });
 

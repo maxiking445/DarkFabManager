@@ -6,6 +6,8 @@ import { event, publish, setting } from './events.ts';
 import { controllers } from './run-control.ts';
 import { syncAssignee } from './assignees.ts';
 import { nextRun } from './cron-jobs.ts';
+import { classify } from '../process.ts';
+import { errorStatus, executionStatus, finishRun, verdict } from './run-state.ts';
 
 async function performGlobalJob(job:any,id:number) {
   const agent=job.agent_id?row('SELECT * FROM agent_profiles WHERE id=?',job.agent_id):undefined;
@@ -14,11 +16,12 @@ async function performGlobalJob(job:any,id:number) {
   controllers.set(id,controller);
   try {
     const result=await executeAgent({role:'implement',provider:agent?.provider||'codex',model:agent?.model||'',cwd:resolve(process.env.PROJECT_ROOT||process.cwd()),signal:controller.signal,timeout:60*60*1000,permissions,prompt:`You are running the scheduled global runner job "${job.title}". ${job.instructions}\n\nYou have no single project context. Use the DarkFab Manager MCP endpoint at http://127.0.0.1:${process.env.PORT||3000}/mcp (JSON-RPC over POST) to list projects and tickets, then inspect the relevant GitHub repositories with the available tools. Follow the requested policy for comments, drafts, merges and approvals. Do not merge unless the job explicitly allows it. Return a structured report with every repository and action.`,log:message=>{event(id,'log',message);publish('runner',{jobId:job.id,message})}});
-    run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',controller.signal.aborted?'cancelled':result.outcome,json(result),id);
+    if(controller.signal.aborted) finishRun(id,'cancelled',result);
+    else finishRun(id,executionStatus(result),result,verdict('implement',result));
     event(id,'result',result.summary);
     publish('runner',{jobId:job.id,result});
   } catch(error) {
-    run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',controller.signal.aborted?'cancelled':'blocked',json({error:String(error)}),id);
+    finishRun(id,errorStatus(controller.signal.aborted?'cancelled':classify(String(error))),{error:String(error)});
     event(id,'error',String(error));
     publish('runner',{jobId:job.id,error:String(error)});
   } finally { controllers.delete(id); }

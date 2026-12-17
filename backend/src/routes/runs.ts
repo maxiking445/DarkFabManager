@@ -1,12 +1,14 @@
 import type { FastifyInstance } from 'fastify';
-import { row, rows } from '../db.ts';
+import { row, rows, parse } from '../db.ts';
 import { cancel, publish, queue, triggerJob } from '../engine/index.ts';
 import { QUEUE_GROUPS, reorderQueue } from '../engine/queue-order.ts';
 import { bad, body, params } from '../http.ts';
 
 export async function runRoutes(app: FastifyInstance) {
-  app.get('/api/runs/:id', async (req: any, reply) =>
-    row('SELECT id,ticket_id,role,provider,model,status FROM runs WHERE id=?', params(req)) ?? bad(reply, 'Run unavailable', 404));
+  app.get('/api/runs/:id', async (req: any, reply) => {
+    const found = row('SELECT id,ticket_id,role,provider,model,status,verdict,result FROM runs WHERE id=?', params(req));
+    return found ? { ...found, result: parse(found.result, {}) } : bad(reply, 'Run unavailable', 404);
+  });
 
   app.get('/api/queue', async () => queue());
 

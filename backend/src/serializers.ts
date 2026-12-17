@@ -27,10 +27,10 @@ export function ticketListView(t: any): Schemas['Ticket'] {
 
 /** Scheduled job with its latest actual run, read from the whole run history. */
 export function jobView(j: any): Schemas['ScheduledJob'] {
-  const last = row('SELECT id,status,result,started_at FROM runs WHERE job_id=? AND started_at IS NOT NULL ORDER BY started_at DESC,id DESC LIMIT 1', j.id);
+  const last = row('SELECT id,status,verdict,result,started_at FROM runs WHERE job_id=? AND started_at IS NOT NULL ORDER BY started_at DESC,id DESC LIMIT 1', j.id);
   return {
     ...j,
-    last_run: last ? { id: last.id, status: last.status, outcome: parse<any>(last.result, {}).outcome ?? null, started_at: last.started_at } : null,
+    last_run: last ? { id: last.id, status: last.status, verdict: last.verdict, outcome: parse<any>(last.result, {}).outcome ?? null, started_at: last.started_at } : null,
     queued: !!row("SELECT 1 FROM runs WHERE job_id=? AND status='queued'", j.id)
   };
 }

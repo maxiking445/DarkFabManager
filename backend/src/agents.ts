@@ -5,7 +5,7 @@ import { resolve, relative, isAbsolute, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
 
 export type Role = 'clarify'|'implement'|'test'|'review';
-export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string };
+export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string; executionError?: boolean };
 export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string;thinkingLevel?:string} };
 export function codexExecArgs(input:Pick<AgentInput,'role'|'cwd'|'model'|'permissions'>,externalSandbox:boolean) {
   const approval=input.permissions?.codexApproval||'never';
@@ -76,7 +76,7 @@ async function ollama(input:AgentInput): Promise<AgentOutput> {
       input.log(`${name}: ${output.slice(0,500)}`); messages.push({role:'tool',content:output});
     }
   }
-  return {outcome:'blocked',summary:'Tool cycle limit reached',evidence:[],questions:[],conflicts:[]};
+  return {outcome:'blocked',summary:'Tool cycle limit reached',evidence:[],questions:[],conflicts:[],executionError:true};
 }
 export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
   if(input.provider==='ollama') return ollama(input);
@@ -100,5 +100,5 @@ export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
     try { const response=JSON.parse(result.stdout); const parsed=response.structured_output&&valid(response.structured_output)?response.structured_output:parseOutput(response.result||''); if(parsed) return parsed; } catch { /* classified below */ }
   } else throw Error(`Unknown provider: ${input.provider}`);
   const message=(result.stderr||result.stdout).slice(-2000);
-  return {outcome:'blocked',summary:result.code===0?'Agent returned an invalid result':message||'Agent failed',evidence:[],questions:[],conflicts:[],errorType:classify(message)};
+  return {outcome:'blocked',summary:result.code===0?'Agent returned an invalid result':message||'Agent failed',evidence:[],questions:[],conflicts:[],errorType:classify(message),...(result.code===0?{executionError:true}:{})};
 }

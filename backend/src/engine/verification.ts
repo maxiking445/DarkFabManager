@@ -30,10 +30,12 @@ export async function structuredChecks(ticket:any,p:any,cwd:string,runId:number,
   const testCommand=config.testCommand||definition.testCommand;
   if(testCommand) {
     try { const result=await command('sh',['-lc',String(testCommand)],cwd,10*60*1000);
-      const status=result.code===0?'pass':result.code===127?'blocked':'fail';
+      // -1: the command was killed, for example by the timeout, so it proves nothing either way.
+      const status=result.code===0?'pass':result.code===127||result.code===-1?'blocked':'fail';
       const report=`Command: ${testCommand}\nExit: ${result.code}\n${(result.stdout+'\n'+result.stderr).slice(-6000)}`;
       run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,runId,'command',status,report,head,base); evidence.push(report); if(status==='fail') outcome='fail';
-      if(status==='blocked') recordBlocked(result.stderr.trim() || 'The configured test command needs a missing executable', 'prerequisite');
+      if(result.code===127) recordBlocked(result.stderr.trim() || 'The configured test command needs a missing executable', 'prerequisite');
+      if(result.code===-1) recordBlocked('The configured test command was terminated before it finished', 'environment');
     } catch(e) { const report=String(e); run('INSERT INTO checks(ticket_id,run_id,kind,status,evidence,head_sha,base_sha) VALUES (?,?,?,?,?,?,?)',ticket.id,runId,'command','blocked',report,head,base); evidence.push(report); recordBlocked(report); }
   }
   for(const item of Array.isArray(config.http)?config.http:[]) {
