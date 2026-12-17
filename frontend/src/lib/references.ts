@@ -32,10 +32,6 @@ function protectedRanges(text: string): Range[] {
   };
   walk(parser.parse(text) as Node);
   for (const match of text.matchAll(LINK_LIKE)) ranges.push([match.index, match.index + match[0].length]);
-  // A code fence opened in the middle of a line, outside any recognised code, protects the rest.
-  for (const match of text.matchAll(/```|~~~/g)) {
-    if (!ranges.some(([start, end]) => match.index >= start && match.index < end)) ranges.push([match.index, text.length]);
-  }
   return ranges;
 }
 

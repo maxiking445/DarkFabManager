@@ -41,7 +41,14 @@ test('code, links and URLs are left alone', () => {
 });
 
 test('an unclosed code fence protects the rest of the text', () => {
-  assert.deepEqual(refs('x ```\nDF-10'), []);
+  for (const text of ['```\nDF-10', 'x\n~~~\nDF-10', '> ```\n> DF-10', '- ~~~\n  DF-10']) assert.deepEqual(refs(text), [], text);
+});
+
+test('fence characters in the middle of a line do not hide later references', () => {
+  for (const text of ['Intro ~~~ emphasis ~~~ DF-10', 'x ~~~\nDF-10', 'x ```\nDF-10', 'a ``` b\n\nDF-10', '> quote ~~~ DF-10', '- item ~~~\n- DF-10']) {
+    assert.deepEqual(refs(text), ['DF-10'], text);
+    assert.equal(joined(text), text);
+  }
 });
 
 test('display text is never altered', () => {
