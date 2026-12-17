@@ -190,6 +190,21 @@ paths:
       responses:
         '200': { description: 'Map of file name to parsed content or `{present:true}`', content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         '404': { $ref: '#/components/responses/Error' }
+  /api/projects/{id}/archive:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [projects]
+      operationId: downloadProjectArchive
+      summary: ZIP of the working files of the managed checkout, without ignored files, private state and credentials
+      responses:
+        '200':
+          description: ZIP archive
+          headers:
+            X-Export-Time: { description: UTC ISO 8601 time of the export, schema: { type: string } }
+          content: { application/zip: { schema: { type: string, format: binary } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /api/projects/{id}/initialize:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:

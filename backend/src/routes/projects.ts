@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { Readable } from 'node:stream';
 import { row, run, json, parse, importProjectTickets } from '../db.ts';
 import { command } from '../process.ts';
 import { ensureManagedClone } from '../repositories.ts';
@@ -10,6 +11,7 @@ import { initializeAssignees } from '../engine/assignees.ts';
 import {
   analyzeRepository, initializeRepository, inspectRepository, projectBuildFiles, savedDefinition, writeProjectDefinition
 } from '../services/repository-files.ts';
+import { ArchiveError, buildProjectArchive } from '../services/project-archive.ts';
 
 /** Resolves the repository folder for a create/update payload or answers with an error. */
 async function resolveRepositoryPath(b: { github_repo?: string; repo_path?: string }, reply: any): Promise<string | undefined> {
@@ -34,6 +36,25 @@ export async function projectRoutes(app: FastifyInstance) {
     const p = row('SELECT * FROM projects WHERE id=?', params(req));
     if (!p) return bad(reply, 'Project not found', 404);
     return projectBuildFiles(p.repo_path);
+  });
+
+  app.get('/api/projects/:id/archive', async (req: any, reply) => {
+    const p = row('SELECT * FROM projects WHERE id=?', params(req));
+    if (!p) return bad(reply, 'Project not found', 404);
+    const time = new Date().toISOString();
+    let chunks: Buffer[];
+    try { chunks = await buildProjectArchive(p.repo_path, `${p.name} · Managed Docker checkout · ${time}`); }
+    catch (e) {
+      if (e instanceof ArchiveError) return bad(reply, e.message, e.status);
+      throw e;
+    }
+    const slug = String(p.name).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '') || 'project';
+    return reply
+      .header('content-type', 'application/zip')
+      .header('content-disposition', `attachment; filename="${slug}-${time.replace(/[:.]/g, '-')}.zip"`)
+      .header('cache-control', 'no-store')
+      .header('x-export-time', time)
+      .send(Readable.from(chunks, { objectMode: false }));
   });
 
   app.post('/api/projects/:id/initialize', async (req: any, reply) => {

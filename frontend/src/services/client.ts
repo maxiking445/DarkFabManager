@@ -36,6 +36,16 @@ export const api = {
   initializeProject: (id: number) => unwrap(client.POST('/api/projects/{id}/initialize', { params: { path: { id } } })),
   analyzeProject: (id: number) => unwrap(client.POST('/api/projects/{id}/analyze', { params: { path: { id } } })),
   importIssues: (id: number) => unwrap(client.POST('/api/projects/{id}/import-issues', { params: { path: { id } } })),
+  downloadProject: async (id: number) => {
+    const request = client.GET('/api/projects/{id}/archive', { params: { path: { id } }, parseAs: 'blob' });
+    const blob = await unwrap(request) as Blob;
+    const { headers } = (await request).response;
+    return {
+      blob,
+      time: headers.get('x-export-time') || '',
+      filename: headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] || 'project.zip'
+    };
+  },
   inspectPath: (path: string) => unwrap(client.GET('/api/inspect', { params: { query: { path } } })),
   githubRepos: () => unwrap(client.GET('/api/github/repos')),
 
