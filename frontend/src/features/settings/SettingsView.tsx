@@ -13,10 +13,11 @@ import { ProvidersTab } from './ProvidersTab.tsx';
 import { RoleDialog } from './RoleDialog.tsx';
 import { RolesTab } from './RolesTab.tsx';
 import { SchedulerTab } from './SchedulerTab.tsx';
+import { ToolsTab } from './ToolsTab.tsx';
 
 type Tab = typeof settingsTabs[number];
 
-const TAB_LABELS: Record<Tab, string> = { providers: 'Providers', agents: 'Agents', roles: 'Roles', scheduler: 'Scheduler' };
+const TAB_LABELS: Record<Tab, string> = { providers: 'Providers', tools: 'Tools', agents: 'Agents', roles: 'Roles', scheduler: 'Scheduler' };
 
 type Props = {
   /** Selected tab, taken from the URL. */
@@ -32,9 +33,10 @@ export function SettingsView({ tab, session, job }: Props) {
   const [roleDraft, setRoleDraft] = useState<RoleDraft | null>(null);
 
   return <Page>
-    <PageTitle eyebrow="CONFIGURATION" title="Settings" description="Configure providers, worker profiles, roles and scheduled jobs." />
+    <PageTitle eyebrow="CONFIGURATION" title="Settings" description="Configure providers, tools, worker profiles, roles and scheduled jobs." />
     <Tabs active={tab} tabs={settingsTabs.map(id => ({ id, label: TAB_LABELS[id], href: routeHash('settings', projectId, id) }))} />
     {tab === 'providers' && <ProvidersTab session={session} />}
+    {tab === 'tools' && <ToolsTab />}
     {(tab === 'agents' || tab === 'roles') && <div className="creation-actions">
       <Button type="button" variant="primary"
         aria-label={tab === 'agents' ? 'Create agent' : 'Create role'}

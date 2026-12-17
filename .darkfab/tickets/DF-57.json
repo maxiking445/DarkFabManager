@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": 57,
+  "project_id": 1,
+  "title": "Manage internal MCP tools and provider links in Settings",
+  "description": "Request 5 from the user's feature list. Add Settings > Tools as the extensible catalog for MCP integrations used by agents inside Docker. Move the current DarkFab MCP panel out of Providers (DF-12/DF-13).",
+  "acceptance": "Settings has a Tools tab with DarkFab and provider links. Changing an enabled link updates the corresponding internal provider configuration and survives restart. Host DarkFab access offers a working HTTP setup command/button separately.",
+  "instructions": "",
+  "test_instructions": "",
+  "role_models": {},
+  "check_config": {},
+  "ticket_type": "story",
+  "desired_behavior": "List installed/available tools, installation state, and which provider profiles can use each MCP. Let the user enable, disable and link a tool to supported providers. Show DarkFab as a built-in tool. Internal tools execute only inside Docker; retain a separate Set up host access action for DarkFab's HTTP MCP, without mounting host configuration.",
+  "unacceptable_behavior": "MCP setup hidden in Providers, host filesystem mounts for internal tools, or showing a provider-tool link that is not actually configured.",
+  "agent_assignments": {},
+  "review_agents": [],
+  "required_capabilities": {},
+  "dependencies": []
+}

@@ -33,6 +33,6 @@ export function deriveLocation({ hash, origin }: WorkspaceLocation) {
     requested: underlying.projectId,
     queue: 'queue' in underlying && !!underlying.queue,
     job: 'job' in underlying ? underlying.job ?? 0 : 0,
-    tab: ('tab' in underlying ? underlying.tab : 'providers') as 'providers' | 'agents' | 'roles' | 'scheduler'
+    tab: ('tab' in underlying ? underlying.tab : 'providers') as 'providers' | 'tools' | 'agents' | 'roles' | 'scheduler'
   };
 }

@@ -10,6 +10,7 @@ import { agentRoutes } from './routes/agents.ts';
 import { jobRoutes } from './routes/jobs.ts';
 import { configurationRoutes } from './routes/roles.ts';
 import { mcpRoutes } from './routes/mcp.ts';
+import { toolRoutes } from './routes/tools.ts';
 import { attachmentRoutes } from './routes/attachments.ts';
 import { staticRoutes } from './routes/static.ts';
 
@@ -33,5 +34,6 @@ await app.register(agentRoutes);
 await app.register(jobRoutes);
 await app.register(configurationRoutes);
 await app.register(mcpRoutes);
+await app.register(toolRoutes);
 await app.register(attachmentRoutes);
 await app.register(staticRoutes);

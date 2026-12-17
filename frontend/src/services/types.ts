@@ -33,7 +33,7 @@ export type ScheduledJob = Schemas['ScheduledJob'];
 export type Settings = Schemas['Settings'];
 export type Providers = Schemas['Providers'];
 export type LoginStatus = Schemas['LoginStatus'];
-export type McpSetupResult = Schemas['McpSetupResult'];
+export type Tool = Schemas['Tool'];
 export type GithubRepo = Schemas['GithubRepo'];
 export type Inspection = Schemas['Inspection'];
 
@@ -59,4 +59,3 @@ export type RoleDraft = {
   instructions: string;
 };
 export type QueueEntry = Schemas['QueueEntry'];
-export type McpStatus = Schemas['McpStatus'];
