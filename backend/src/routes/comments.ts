@@ -3,7 +3,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import multipart from '@fastify/multipart';
 import { createReadStream, existsSync } from 'node:fs';
 import { row, run, parse, transaction } from '../db.ts';
-import { comment, publish } from '../engine/events.ts';
+import { comment, publish, update } from '../engine/events.ts';
+import { tick } from '../engine/scheduler.ts';
 import { bad, body, params } from '../http.ts';
 import { attachmentPath, removeScreenshot, storeScreenshot, MAX_BYTES, TYPES, UploadError, type ImageType } from '../services/attachments.ts';
 import { captureScreenshot } from '../services/capture.ts';
@@ -116,6 +117,12 @@ export async function commentRoutes(app: FastifyInstance) {
     if (!ticketExists(id) || !b.body?.trim()) return bad(reply, 'Ticket and comment required');
     run("INSERT INTO comments(ticket_id,author,body,author_kind) VALUES (?,?,?,'human')", id, 'User', b.body.trim());
     publish('ticket', { ticketId: id });
+    // A human reply to a specification conflict requeues clarification; the gate stays until a run passes.
+    const t = row('SELECT status,flag FROM tickets WHERE id=?', id)!;
+    if (t.status === 'ready_check' && t.flag === 'needs_human' && row('SELECT 1 FROM spec_conflicts WHERE ticket_id=?', id)) {
+      update(id, 'ready_check');
+      void tick();
+    }
     return reply.code(201).send({ ok: true });
   });
 

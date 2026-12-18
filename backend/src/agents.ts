@@ -6,10 +6,13 @@ import { resolve, relative, isAbsolute, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
 
 export type Role = 'clarify'|'implement'|'test'|'review';
-export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string; diagnostics?: string };
+export type AgentOutput = { outcome:'pass'|'fail'|'blocked'; summary:string; evidence:string[]; questions:string[]; conflicts:string[]; errorType?: string; diagnostics?: string; related?:number[]; specConflicts?:string[]; overrides?:SpecOverride[] };
+export type SpecOverride = { ticket_id:number; previous:string; new_behavior:string; scope:string; reason:string; unchanged:string };
 export function redactOutput(output:AgentOutput,env?:NodeJS.ProcessEnv):AgentOutput {
   const clean=(text:string)=>redact(text,env);
-  return {...output,summary:clean(output.summary),evidence:output.evidence.map(clean),questions:output.questions.map(clean),conflicts:output.conflicts.map(clean),...(output.diagnostics?{diagnostics:clean(output.diagnostics)}:{})};
+  // Specification fields arrive unvalidated from the agent, so only their strings are rewritten.
+  const deep=(value:any):any=>typeof value==='string'?clean(value):Array.isArray(value)?value.map(deep):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([key,entry])=>[key,deep(entry)])):value;
+  return {...output,summary:clean(output.summary),evidence:output.evidence.map(clean),questions:output.questions.map(clean),conflicts:output.conflicts.map(clean),...(output.diagnostics?{diagnostics:clean(output.diagnostics)}:{}),...(output.specConflicts?{specConflicts:deep(output.specConflicts)}:{}),...(output.overrides?{overrides:deep(output.overrides)}:{})};
 }
 export type AgentInput = { role:Role; provider:string; model:string; prompt:string; cwd:string; signal:AbortSignal; log:(message:string)=>void; timeout:number; permissions?:{codexApproval?:string;claudeMode?:string;claudeAllowedTools?:string;thinkingLevel?:string}; env?:NodeJS.ProcessEnv; /** MCP server names this run must not use. */ blockedTools?:string[] };
 export function codexExecArgs(input:Pick<AgentInput,'role'|'cwd'|'model'|'permissions'>,externalSandbox:boolean) {
@@ -34,7 +37,7 @@ export function disabledToolArgs(provider:'codex'|'claude',servers:string[]=[],e
     ? ['--disallowedTools',`mcp__${server}`]
     : ['--config',`mcp_servers.${server}={url="http://127.0.0.1:${env.PORT||3000}/mcp",enabled=false}`]);
 }
-const schema = { type:'object', properties:{outcome:{type:'string',enum:['pass','fail','blocked']},summary:{type:'string'},evidence:{type:'array',items:{type:'string'}},questions:{type:'array',items:{type:'string'}},conflicts:{type:'array',items:{type:'string'}}},required:['outcome','summary','evidence','questions','conflicts'],additionalProperties:false };
+const schema = { type:'object', properties:{outcome:{type:'string',enum:['pass','fail','blocked']},summary:{type:'string'},evidence:{type:'array',items:{type:'string'}},questions:{type:'array',items:{type:'string'}},conflicts:{type:'array',items:{type:'string'}},related:{type:'array',items:{type:'integer'}},specConflicts:{type:'array',items:{type:'string'}},overrides:{type:'array',items:{type:'object',properties:{ticket_id:{type:'integer'},previous:{type:'string'},new_behavior:{type:'string'},scope:{type:'string'},reason:{type:'string'},unchanged:{type:'string'}},required:['ticket_id','previous','new_behavior','scope','reason','unchanged'],additionalProperties:false}}},required:['outcome','summary','evidence','questions','conflicts'],additionalProperties:false };
 export function valid(value: any): value is AgentOutput { return value && ['pass','fail','blocked'].includes(value.outcome) && typeof value.summary==='string' && ['evidence','questions','conflicts'].every(k=>Array.isArray(value[k])&&value[k].every((x:any)=>typeof x==='string')); }
 function parseOutput(text: string): AgentOutput | undefined { const match=text.match(/\{[\s\S]*\}/); if(!match) return; try { const obj=JSON.parse(match[0]); return valid(obj)?obj:undefined; } catch { return; } }
 export async function availability() {
@@ -96,7 +99,7 @@ export async function executeAgent(input: AgentInput): Promise<AgentOutput> {
 }
 async function runProvider(input: AgentInput): Promise<AgentOutput> {
   if(input.provider==='ollama') return ollama(input);
-  const prompt=`${input.prompt}\n\nReturn ONLY a JSON object with keys outcome (pass, fail or blocked), summary (string), evidence (string array), questions (string array), conflicts (string array).`;
+  const prompt=`${input.prompt}\n\nReturn ONLY a JSON object with keys outcome (pass, fail or blocked), summary (string), evidence (string array), questions (string array), conflicts (string array). Clarification may also include related (array of ticket numbers), specConflicts (string array) and overrides (array of objects with ticket_id, previous, new_behavior, scope, reason, unchanged).`;
   let result;
   if(input.provider==='codex') {
     let args:string[];

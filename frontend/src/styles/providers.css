@@ -3,5 +3,7 @@
 .provider small{color:#8f95a8;overflow-wrap:anywhere}
 .divider{height:1px;background:#303342;margin:25px 0}
 .model-row{display:flex;flex-direction:column;gap:7px;color:#aeb2c2;font-size:11px;font-weight:700;margin-bottom:16px}
+.usage,.usage-panel,.usage-window{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.usage,.usage-panel{align-self:stretch}
 /* Provider cards keep their dark surface inside the setup guide dialog, so their text stays light. */
 .editor-dialog .provider{color:#e2e4ed}
