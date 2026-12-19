@@ -12,7 +12,7 @@ import { finishAgentAssignment } from './assignees.ts';
 import { git, keepUnfinishedWork, merging, pushBranch, setAsideLeftovers, workspace } from './git.ts';
 import { failTicket, needHuman } from './retry.ts';
 import { createPr, merge, routeConflict, routeFailedChecks } from './pull-requests.ts';
-import { clearCooldown, requeueAfterQuota } from './cooldown.ts';
+import { clearCooldown, deferTrial, pauseMark, providerSucceeded, requeueAfterQuota } from './cooldown.ts';
 import { controllers } from './run-control.ts';
 import { captureAccess, revokeCaptureGrants } from '../services/capture-grants.ts';
 import { tick } from './scheduler.ts';
@@ -49,7 +49,7 @@ export async function syncTargetBranch(ticket:any,p:any,cwd:string) {
  * Merges the target branch before testing. The tester resolves conflicts itself, with write access;
  * only if that fails the ticket goes back to the implementer. Returns false when testing cannot continue.
  */
-export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,signal:AbortSignal,capture?:ReturnType<typeof captureAccess>) {
+export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,signal:AbortSignal,capture?:ReturnType<typeof captureAccess>,mark=pauseMark()) {
   const identity=['-c','user.name=DarkFab Agent','-c','user.email=agent@darkfab.local'];
   const base=await git(['rev-parse','FETCH_HEAD'],cwd);
   const merged=await command('git',[...identity,'merge','--no-edit',base],cwd);
@@ -63,14 +63,17 @@ export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,
   const request=redact(`${record.role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`);
   if(signal.aborted) throw Error('Run cancelled by user');
   const abort=()=>command('git',['merge','--abort'],cwd);
-  if(output.outcome==='blocked') {
+  const limited=output.outcome!=='pass'&&output.errorType==='quota';
+  if(output.outcome==='blocked'||limited) {
     await abort();
-    if(output.errorType!=='quota'&&classify(output.summary)!=='quota') throw Error(output.summary);
+    if(!limited&&classify(output.summary)!=='quota') throw Error(output.summary);
     run("UPDATE runs SET status='blocked',result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?",json({...output,request}),id);
     event(id,'error',failureReport(request,output));
     requeueAfterQuota(id,ticket,record.role,output.summary);
     return false;
   }
+  if(providerSucceeded(output)) clearCooldown(record.provider,record.model,mark);
+  else deferTrial(record.provider,record.model,mark);
   if(output.outcome==='pass'&&!(await unresolvedConflicts(cwd)).length) {
     await git(['add','-A'],cwd);
     if(await merging(cwd)) await git([...identity,'commit','--no-edit'],cwd);
@@ -85,6 +88,7 @@ export async function mergeTargetForTest(ticket:any,p:any,cwd:string,record:any,
 }
 export async function perform(id:number) {
   const controller=new AbortController(); controllers.set(id,controller);
+  const mark=pauseMark();
   const record=row('SELECT * FROM runs WHERE id=?',id)!; const ticket=row('SELECT * FROM tickets WHERE id=?',record.ticket_id)!; const p=project(ticket); const role=record.role as Role;
   let cwd=resolve(p.repo_path);
   const request=redact(`${role} run for DF-${ticket.id} via ${record.provider}${record.model?` (${record.model})`:''}`);
@@ -102,7 +106,7 @@ export async function perform(id:number) {
       const currentBase=await git(['rev-parse','FETCH_HEAD'],cwd);
       const mergeBase=await git(['merge-base','HEAD','FETCH_HEAD'],cwd);
       if(currentBase!==mergeBase) {
-        if(!await mergeTargetForTest(ticket,p,cwd,record,controller.signal,capture)) return;
+        if(!await mergeTargetForTest(ticket,p,cwd,record,controller.signal,capture,mark)) return;
         await pushBranch(cwd,ticket.branch||`darkfab/ticket-${ticket.id}`);
       }
     }
@@ -122,6 +126,8 @@ export async function perform(id:number) {
     const overrides=Object.fromEntries(Object.entries(snapshot.agent?.permissions||{}).filter(([,value])=>value!==''&&value!=null));
     let output=await executeAgent({role,blockedTools:blockedServers(record.provider),provider:record.provider,model:record.model,prompt:prompt(snapshot)+extraPrompt+capture.prompt,env:capture.env,cwd,signal:controller.signal,timeout:60*60*1000,log:message=>event(id,'log',message),permissions:{...parse(setting('agentPermissions'),{}),thinkingLevel:snapshot.agent?.thinkingLevel,...overrides}});
     if(controller.signal.aborted) throw Error('Run cancelled by user');
+    // Judged before the manager's own checks below, which say nothing about the provider.
+    const succeeded=providerSucceeded(output);
     if(role==='test'&&output.outcome==='pass') {
       const head=await git(['rev-parse','HEAD'],cwd),base=await git(['rev-parse','FETCH_HEAD'],cwd);
       const checks=await structuredChecks(ticket,p,cwd,id,head,base);
@@ -138,7 +144,8 @@ export async function perform(id:number) {
     output=redactOutput(output);
     event(id,'result',output.summary);
     if(output.outcome!=='pass') event(id,'error',failureReport(request,output));
-    if(output.errorType!=='quota'&&classify(output.summary)!=='quota') clearCooldown(record.provider,record.model);
+    if(succeeded) clearCooldown(record.provider,record.model,mark);
+    else if(!hitQuota(role,output)) deferTrial(record.provider,record.model,mark);
     await applyResult(ticket,p,role,output,id,cwd);
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',output.outcome,json(output.outcome==='pass'?output:{...output,request}),id);
   } catch(e) {
@@ -146,12 +153,28 @@ export async function perform(id:number) {
     run('UPDATE runs SET status=?,result=?,ended_at=CURRENT_TIMESTAMP WHERE id=?',category==='cancelled'?'cancelled':'blocked',json({error:message,request}),id);
     event(id,'error',failureReport(request,{summary:message}));
     if(category==='quota') { requeueAfterQuota(id,ticket,role,message); return; }
+    if(category!=='cancelled') deferTrial(record.provider,record.model,mark);
     failTicket(ticket.id,role==='clarify'?'ready_check':role==='implement'?'progress':'test',category,message);
   } finally { revokeCaptureGrants(id); controllers.delete(id); publish('ticket',{ticketId:ticket.id}); void tick(); }
 }
 /** Free text from an agent is only trusted for unmistakable categories; anything else is worth a retry. */
 function reportedCategory(summary:string) { const kind=classify(summary); return kind==='quota'||kind==='prerequisite'?kind:'blocked'; }
+/** Wording that reports a limit being hit, as opposed to a finding or question that is merely about quotas. */
+const LIMIT_HIT=/(?:usage|rate)[ _-]?limit (?:was |has been )?(?:reached|exceeded|hit)|(?:hit|reached|exceeded) (?:your |the )?(?:usage|rate)[ _-]?limit|(?:exceeded|exhausted) (?:your |the )?(?:current )?quota|quota (?:was |has been )?(?:exceeded|exhausted|reached)|too many requests|\b429\b/i;
+/**
+ * Whether the result says the provider refused the work. Agents answering in their output schema send no errorType,
+ * so the summary decides. A failed test, review or implementation is a finding about the work, never a limit.
+ */
+function hitQuota(role:Role,out:AgentOutput) {
+  if(out.outcome==='pass') return false;
+  if(out.errorType) return out.errorType==='quota';
+  if(classify(out.summary)!=='quota'||(out.outcome==='fail'&&role!=='clarify')) return false;
+  return LIMIT_HIT.test(out.summary)||(out.outcome==='blocked'&&!out.questions.length&&!out.conflicts.length);
+}
 export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:number,cwd:string) {
+  // A limit error re-pauses the agent however the result is labelled; it says nothing about the ticket.
+  // Checked first: a failed clarification would otherwise be taken for a question to the user.
+  if(hitQuota(role,out)) { requeueAfterQuota(id,ticket,role,out.summary); return; }
   const latest=row('SELECT * FROM tickets WHERE id=?',ticket.id)!;
   const { agent }=parse<any>(row('SELECT snapshot FROM runs WHERE id=?',id)?.snapshot||'{}',{});
   const labels: Record<string,string> = { clarify: 'Clarification', implement: 'Implementation', test: 'Test', review: 'Review' };
@@ -177,10 +200,9 @@ export async function applyResult(ticket:any,p:any,role:Role,out:AgentOutput,id:
       finishAgentAssignment(ticket.id,role); update(ticket.id,'todo'); return;
     }
     const reason=out.errorType||reportedCategory(out.summary);
-    if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; }
     failTicket(ticket.id,'ready_check',reason==='failure'?'blocked':reason,out.summary); return;
   }
-  if(out.outcome==='blocked') { const reason=out.errorType||reportedCategory(out.summary); if(reason==='quota') { requeueAfterQuota(id,ticket,role,out.summary); return; } failTicket(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
+  if(out.outcome==='blocked') { const reason=out.errorType||reportedCategory(out.summary); failTicket(ticket.id,role==='implement'?'progress':'test',reason==='failure'?'blocked':reason,out.summary); return; }
   if(role==='implement') {
     if(out.outcome==='fail') { comment(ticket.id,author,out.summary,identity); update(ticket.id,'draft','needs_human','Implementation could not complete'); return; }
     const ticketPath=`.darkfab/tickets/DF-${ticket.id}.json`;

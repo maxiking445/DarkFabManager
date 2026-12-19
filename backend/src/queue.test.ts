@@ -73,7 +73,7 @@ test('a quota error pauses the agent, requeues the ticket and the dispatcher ski
   Object.assign(process.env, { DATA_DIR: dir, PROJECT_ROOT: dir, NODE_ENV: 'test' });
   const { app } = await import('./index.ts');
   const { run, row } = await import('./db.ts');
-  const { parseResetTime, pauseAgent, pauseReason, clearCooldown, requeueAfterQuota, cooldowns } = await import('./engine/cooldown.ts');
+  const { parseResetTime, pauseAgent, pauseReason, clearCooldown, pauseMark, requeueAfterQuota, cooldowns } = await import('./engine/cooldown.ts');
   const { queue } = await import('./engine/index.ts');
   t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -106,6 +106,6 @@ test('a quota error pauses the agent, requeues the ticket and the dispatcher ski
   assert.equal(pauseReason(provider, model), undefined, 'a probe is allowed once the pause is over');
   run("INSERT INTO runs(role,provider,model,snapshot,ticket_id,status) VALUES ('implement',?,?,'{}',?,'running')", provider, model, ticket);
   assert.match(pauseReason(provider, model)!.reason, /Checking/, 'only one probe at a time');
-  clearCooldown(provider, model);
+  clearCooldown(provider, model, pauseMark());
   assert.equal(pauseReason(provider, model), undefined);
 });

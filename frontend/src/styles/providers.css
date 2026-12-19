@@ -7,3 +7,4 @@
 .usage,.usage-panel{align-self:stretch}
 /* Provider cards keep their dark surface inside the setup guide dialog, so their text stays light. */
 .editor-dialog .provider{color:#e2e4ed}
+.provider-switch{display:flex;align-items:center;gap:6px;cursor:pointer}

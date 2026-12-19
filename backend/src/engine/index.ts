@@ -8,3 +8,4 @@ export { recover } from './runner.ts';
 
 
 export { queue } from './queue.ts';
+export { resumeAll } from './resume.ts';

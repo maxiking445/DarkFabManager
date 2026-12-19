@@ -3,9 +3,12 @@ import { Badge, Button } from '../../components/ui/index.ts';
 import { useWorkspace } from '../../context/WorkspaceContext.tsx';
 import type { SettingsSession } from '../../hooks/useSettingsSession.ts';
 import { LoginPanel } from './LoginPanel.tsx';
+import { pauseText, providerStates } from '../../lib/providers.ts';
 import { ProviderUsageSection } from './ProviderUsageSection.tsx';
 
 const PROVIDER_CARDS = ['codex', 'claude', 'ollama', 'github'];
+type AgentProvider = 'codex' | 'claude' | 'ollama';
+const isAgentProvider = (name: string): name is AgentProvider => name !== 'github';
 
 /** Availability and sign-in of every provider. */
 export function ProviderCards({ session }: { session: SettingsSession }) {
@@ -17,20 +20,32 @@ export function ProviderCards({ session }: { session: SettingsSession }) {
     setLogin({ id: result.id, provider: name, status: 'running', output: '' });
   }, 'Login started');
 
+  const setEnabled = (name: AgentProvider, enabled: boolean) => act(async () => {
+    await api.setProviderEnabled(name, enabled);
+    setProviders(current => ({ ...current, [name]: { ...current[name], enabled } }));
+  }, enabled ? 'Provider enabled' : 'Provider disabled. Running work finishes; no new work starts.');
+
   return <>
     <div className="provider-grid">{PROVIDER_CARDS.map(name => {
       const provider = providers[name];
       return <div className="provider" key={name}>
         <strong>{name[0].toUpperCase() + name.slice(1)}</strong>
-        <Badge status={provider?.available ? 'available' : 'unavailable'} />
+        {provider?.available && <Badge status="available" />}
         {provider?.available && provider?.authenticated === true && <Badge status="signed in" />}
-        {provider?.available && provider?.authenticated === false && <Badge status="login required" />}
+        {provider && providerStates(provider).map(state => <Badge key={state.status} status={state.status} label={state.label} />)}
+        {isAgentProvider(name) && <label className="provider-switch">
+          <input type="checkbox" checked={provider?.enabled !== false} disabled={!provider}
+            onChange={event => setEnabled(name, event.target.checked)} />
+          Enabled for new work
+        </label>}
         <small>{provider?.detail || 'Checking…'}</small>
         <small>{provider?.models?.join(', ')}</small>
         {provider?.paused?.map(pause => <div key={pause.model} className="summary">
-          <Badge status="paused" />
-          <small>{pause.model || 'Default model'} is paused until {new Date(pause.until).toLocaleTimeString()} ({pause.attempts}× limit): {pause.reason}</small>
-          <Button onClick={() => act(() => api.resumeModel(name, pause.model), 'Model resumed')}>Resume now</Button>
+          <small>{pauseText(pause)}</small>
+          <Button disabled={provider.enabled === false} onClick={() => act(async () => {
+            await api.resumeModel(name, pause.model);
+            setProviders(await api.providers());
+          }, 'Retry requested')}>Retry now</Button>
         </div>)}
         <ProviderUsageSection provider={name} />
         {name !== 'ollama' && <Button onClick={() => startLogin(name)}>Sign in</Button>}

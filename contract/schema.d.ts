@@ -919,8 +919,44 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** End a quota pause early so the model is used again */
+        /** Allow one trial run now; the quota pause is only removed when it succeeds */
         post: operations["resumeProviderModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/providers/{provider}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "codex" | "claude" | "ollama";
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Manually allow or block new work for a provider; running work finishes */
+        put: operations["setProviderEnabled"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workers/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry every paused model of the enabled providers once and dispatch eligible tickets */
+        post: operations["resumeAllWorkers"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1733,6 +1769,8 @@ export interface components {
             authenticated?: boolean;
             detail: string;
             models: string[];
+            /** @description Manual dispatch switch; absent for GitHub */
+            enabled?: boolean;
             /** @description Models the dispatcher does not use right now because the provider reported a quota or rate limit */
             paused?: {
                 /** @description Empty for the provider's default model */
@@ -1740,8 +1778,10 @@ export interface components {
                 /** @description ISO time when one probe run is allowed again */
                 until: string;
                 reason: string;
-                /** @description Consecutive limit errors; the pause grows with it */
+                /** @description Consecutive limit errors or inconclusive trials; the pause grows with it */
                 attempts: number;
+                /** @description True when no result has shown yet whether the provider accepts work again */
+                unverified: boolean;
             }[];
         };
         ProviderUsage: {
@@ -3095,6 +3135,54 @@ export interface operations {
         };
         responses: {
             200: components["responses"]["Ok"];
+            409: components["responses"]["Error"];
+        };
+    };
+    setProviderEnabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "codex" | "claude" | "ollama";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Ok"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    resumeAllWorkers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was retried */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Paused models that may run one trial now */
+                        retried: number;
+                        /** @description True when nothing starts until the scheduler is resumed */
+                        schedulerPaused: boolean;
+                    };
+                };
+            };
         };
     };
     getQueue: {
